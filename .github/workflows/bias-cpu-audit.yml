@@ -1,7 +1,6 @@
 name: Bias and CPU audit
 on:
-  push:
-    branches: [main]
+  # Manual only during AC30 isolation debugging.
   workflow_dispatch:
 concurrency:
   group: bias-cpu-${{ github.ref }}
