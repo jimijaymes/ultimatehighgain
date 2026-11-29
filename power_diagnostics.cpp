@@ -39,4 +39,13 @@ for(int mode:{0,1,3})for(int network:{0,1})for(int tube:{-1,0,1,2,3})for(int pat
  }
 for(int mode:{0,3})for(double gain:{20.,25.,30.,35.,40.})for(int path:{0,1})for(double v:{.775,2.,4.,8.,16.})
  ok=run<uhg::Engine>(uhg::PowerModel::VHT,mode,path,false,48000,1000,v,0,-1,0,gain)&&ok;
+
+// Matched drive and tube substitutions across all non-VHT architectures.
+// VHT already has this matrix above, including both network variants.
+for(int m=0;m<10;++m){if(m==4)continue;
+ for(int mode:{0,1,3})for(int tube:{0,1,2,3})for(int path:{0,2}){
+ if(mode==1&&path==2)continue;
+ for(double v:{.1,.775,2.,3.,4.,6.,8.,12.,16.})
+ ok=run<uhg::Engine>(static_cast<uhg::PowerModel>(m),mode,path,false,48000,1000,v,0,tube)&&ok;
+ }}
 return ok?0:1;}
