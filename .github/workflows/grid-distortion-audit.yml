@@ -1,0 +1,75 @@
+name: True grid distortion audit
+on:
+  push:
+    paths:
+      - '.github/workflows/grid-distortion-audit.yml'
+  workflow_dispatch:
+jobs:
+  grid:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9]
+        light: [0,1]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c0c9900757d777fada61c7e8bb61e68a79200f42
+      - name: Compile isolated diagnostic
+        run: |
+          mkdir -p results
+          git rev-parse HEAD > results/sha.txt
+          # Instrument only the ephemeral checkout. Fixed-bias injection must retain DC bias.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('Amp.h')
+          s=p.read_text()
+          old='if(directGrid){g1=v-cathodeV;g2=-v-cathodeV;}'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,'if(directGrid){g1=v+(cathodeBias?0.:bias)-cathodeV;g2=-v+(cathodeBias?0.:bias)-cathodeV;}'))
+          PY
+          git diff > results/instrumentation.diff
+          cat > grid_audit.cpp <<'CPP'
+          #define UHG_ISOLATION
+          #include "Amp.h"
+          #include <iostream>
+          #include <fstream>
+          #include <iomanip>
+          #include <array>
+          #include <cmath>
+          #include <cstdlib>
+          int main(int argc,char** argv){
+            int m=std::atoi(argv[1]),light=std::atoi(argv[2]);
+            constexpr double tau=6.283185307179586,rate=48000;
+            std::ofstream trace("results/trace.csv");
+            trace<<"path,drive,sample,output,grid1,grid2,plate1,plate2,screen_current,bplus,screen,cathode,primary_residual,screen_residual\n";
+            std::cout<<std::setprecision(12)<<"model,light,path,drive,watts,fund_watts,thd,thdn,idle_bias,mean_plate1,mean_plate2,mean_screen_current,conduction1,conduction2,max_primary_residual,max_screen_residual,h2,h3,h4,h5,h6,h7,h8,h9,h10\n";
+            for(int path:{0,1,2})for(int k=0;k<=40;++k){
+              double drive=k==0?0.:.01*std::pow(10000.,(k-1)/39.);
+              uhg::Engine e;e.controls.linkPower=false;e.controls.power=static_cast<uhg::PowerModel>(m);e.controls.powerOnly=true;e.controls.benchDirect=true;e.controls.benchResistive=true;e.controls.light=light;e.controls.disableFeedback=path!=2;e.directGrid=path==0;e.prepare(rate);
+              double sum=0,sq=0,p1=0,p2=0,sc=0,c1=0,c2=0,pr=0,sr=0;std::array<double,10> re{},im{};
+              constexpr int warm=24000,n=4800;
+              for(int i=0;i<warm+n;++i){
+                double w=tau*1000*i/rate;e.step(drive*std::sqrt(2.)*std::sin(w)/5.493063);
+                if(i<warm)continue;
+                double y=e.fb;sum+=y;sq+=y*y;p1+=e.measuredPlate1;p2+=e.measuredPlate2;sc+=e.measuredScreen;c1+=e.measuredPlate1>1e-4;c2+=e.measuredPlate2>1e-4;pr=std::max(pr,e.testPrimaryResidual);sr=std::max(sr,e.testScreenResidual);
+                for(int h=1;h<=10;++h){re[h-1]+=y*std::cos(h*w);im[h-1]+=y*std::sin(h*w);}
+                if(i<warm+96)trace<<path<<','<<drive<<','<<i-warm<<','<<y<<','<<e.testGrid1<<','<<e.testGrid2<<','<<e.measuredPlate1<<','<<e.measuredPlate2<<','<<e.measuredScreen<<','<<e.supply<<','<<e.screen<<','<<e.cathodeV<<','<<e.testPrimaryResidual<<','<<e.testScreenResidual<<'\n';
+              }
+              double ac=std::max(0.,sq/n-sum*sum/(double(n)*n)),fund=2*(re[0]*re[0]+im[0]*im[0])/(double(n)*n),harm=0;for(int h=1;h<10;++h)harm+=2*(re[h]*re[h]+im[h]*im[h])/(double(n)*n);
+              std::cout<<m<<','<<light<<','<<path<<','<<drive<<','<<ac/e.circuit.load<<','<<fund/e.circuit.load<<','<<(fund>1e-20?100*std::sqrt(harm/fund):-1)<<','<<(fund>1e-20?100*std::sqrt(std::max(0.,ac-fund)/fund):-1)<<','<<e.bias<<','<<p1/n<<','<<p2/n<<','<<sc/n<<','<<360*c1/n<<','<<360*c2/n<<','<<pr<<','<<sr;
+              for(int h=1;h<10;++h)std::cout<<','<<std::sqrt(2*(re[h]*re[h]+im[h]*im[h]))/n;
+              std::cout<<std::endl;
+            }
+          }
+          CPP
+          g++ -std=c++17 -O3 -I. grid_audit.cpp -o grid_audit
+      - name: Run sweep
+        run: ./grid_audit ${{ matrix.model }} ${{ matrix.light }} > results/sweep.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: grid-${{ matrix.model }}-${{ matrix.light }}
+          path: results/
