@@ -185,3 +185,6 @@ Run bias_audit and four-mode light_compare in separate Linux Release jobs on mai
 
 ## v0.3.47
 AC30: individual screen resistance 100 ohms; selectable shared cathode resistance 47/50/80/82 ohms in detailed engines, retaining 250 uF. Economy uses a linear approximation and does not simulate cathode resistance. Bias audit sweeps AC30 resistance and reports actual idle cathode voltage (unavailable in Economy). No other power amp topology changed.
+
+## 0.3.48
+- AC30 detailed output stages: restore physical PI plate AC polarity before cut and grid coupling; isolation showed stable direct grid drive and instability only with PI connected. Validation pending.

@@ -189,3 +189,6 @@ AC30: individual screen resistance 100 ohms; selectable shared cathode resistanc
 
 ### AC30 isolation diagnostic (v0.3.47)
 Dedicated workflow; compile-time UHG_ISOLATION instrumentation only. Six cumulative stages: fixed rails/direct grid/resistive load, dynamic cathode, dynamic screen, dynamic B+, reactive load, native PI. Three sample rates, Standard/Light, idle and 10mV. Screen residual is maximum iterative fallback residual across trial branches, not final-only; trace rail values are post-update. No production DSP change.
+
+### AC30 isolation finding, 2026-11-29
+Run 46221170361, SHA 766a9375: 48k Standard stage 4 idle B+ 301.4748 V, cathode 9.2983 V, each plate 43.951 mA; stage 5 B+ 262.402–319.157 V, cathode 3.103–15.551 V, each plate 0–200.017 mA. PI outputs dc minus plate, so sag drives both grids positive, creating regenerative common-mode coupling. Restore plate minus dc for AC30 only (no global NFB). Test hypothesis with successor isolation. No component changes.
