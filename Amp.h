@@ -56,6 +56,10 @@ struct LightEmissionTable {
 };
 inline const LightEmissionTable lightEmission{};
 struct Engine {
+#ifdef UHG_STAGE_TRACE
+double tracePIIn=0,traceFeedback=0,tracePI1=0,tracePI2=0,traceGrid1=0,traceGrid2=0,traceI1=0,traceI2=0,traceCharge1=0,traceCharge2=0,tracePrimary=0,tracePrimaryResidual=0,traceScreenResidual=0,traceFeedbackResidual=0; bool traceDirect=false;
+#endif
+
 #ifdef UHG_ISOLATION
  bool freezeCath=false,freezeScreen=false,freezeSupply=false,directGrid=false;
  double testCath=10.,testScreen=310.,testSupply=320.,testGrid1=0.,testGrid2=0.,testPrimaryResidual=0.,testScreenResidual=0.;
@@ -128,7 +132,15 @@ struct Engine {
  const double oldSupply=supply,oldScreen=screen,oldCath=cathodeV,oldMag=magI,oldFlux=flux,oldCap=capV,oldInd=indI,oldCoil=coilI,oldPeak=peakPlate,oldCut=cutState,oldModern=modernState;
  auto trial=[&](double terminal){pi=oldPI;presenceNet=oldPresence;grid1=oldGrid1;grid2=oldGrid2;supply=oldSupply;screen=oldScreen;cathodeV=oldCath;magI=oldMag;flux=oldFlux;capV=oldCap;indI=oldInd;coilI=oldCoil;peakPlate=oldPeak;cutState=oldCut;modernState=oldModern;return detailedTrial(v,m,q,t,ps,cathodeBias,target,terminal);};
  double lo=-4096.,hi=4096.,estimate=std::clamp(fb,lo,hi),fl=0.,fh=0.;bool haveL=false,haveH=false;
- for(int k=0;k<32;++k){double y=trial(estimate);double f=fb-estimate;if(std::abs(f)<1e-5)return y;if(f>0){lo=estimate;fl=f;haveL=true;}else{hi=estimate;fh=f;haveH=true;}double next=haveL&&haveH?lo+(hi-lo)*fl/(fl-fh):std::clamp(estimate+f*.25,lo,hi);if(k%4==3||!(next>lo&&next<hi))next=(lo+hi)*.5;estimate=next;}return trial(estimate);
+ for(int k=0;k<32;++k){double y=trial(estimate);double f=fb-estimate;
+#ifdef UHG_STAGE_TRACE
+traceFeedbackResidual=std::abs(f);
+#endif
+if(std::abs(f)<1e-5)return y;if(f>0){lo=estimate;fl=f;haveL=true;}else{hi=estimate;fh=f;haveH=true;}double next=haveL&&haveH?lo+(hi-lo)*fl/(fl-fh):std::clamp(estimate+f*.25,lo,hi);if(k%4==3||!(next>lo&&next<hi))next=(lo+hi)*.5;estimate=next;}double finalY=trial(estimate);
+#ifdef UHG_STAGE_TRACE
+traceFeedbackResidual=std::abs(fb-estimate);
+#endif
+return finalY;
  }
  double detailedTrial(double v,PowerModel m,const Circuit& q,const TubeData& t,const PhaseInverterSpec& ps,bool cathodeBias,double target,double terminal){
 #ifdef UHG_ISOLATION
@@ -138,16 +150,32 @@ struct Engine {
  testScreenResidual=0.;
 #endif
  double feedback=(controls.disableFeedback||activePower==PowerModel::RectoModern||activePower==PowerModel::AC30)?0.:presenceNet.process(terminal*coeff.feedbackScale,dt,q.feedbackR,q.feedbackGround,coeff.presenceR,q.presenceC,nativeDepth(m,controls.evhVoice)?controls.resonance:0.);
- double d1,d2;if(controls.inverterOnly){pi.process(v,0.,supply*.72,dt,d1,d2,ps,controls.eco);return (d1-d2)/100.*0.251188643150958;}pi.process(v,feedback,supply*.72,dt,d1,d2,ps,controls.eco);
+ 
+#ifdef UHG_STAGE_TRACE
+tracePIIn=v;traceFeedback=feedback;traceScreenResidual=0;traceFeedbackResidual=0;
+#endif
+ double d1,d2;if(controls.inverterOnly){pi.process(v,0.,supply*.72,dt,d1,d2,ps,controls.eco);
+#ifdef UHG_STAGE_TRACE
+tracePI1=d1;tracePI2=d2;
+#endif
+return (d1-d2)/100.*0.251188643150958;}pi.process(v,feedback,supply*.72,dt,d1,d2,ps,controls.eco);
  if(m==PowerModel::AC30){d1=-d1;d2=-d2; // Physical plate AC polarity; native open loop has no feedback sign dependency.
  double diff=d1-d2;double sourceR=100000.;double a=coeff.cutA;double i=(diff-cutState)/coeff.cutDen;cutState+=a*i;d1-=i*sourceR*.5;d2+=i*sourceR*.5;}
  // Modern presence belongs to the preamp; no invented PI high-cut in power-only or modular mode.
  
- double g1=grid1.process(d1,cathodeBias?0:bias,dt,ps,cathodeV)-cathodeV,g2=grid2.process(d2,cathodeBias?0:bias,dt,ps,cathodeV)-cathodeV;
+ 
+#ifdef UHG_STAGE_TRACE
+tracePI1=d1;tracePI2=d2;if(traceDirect){d1=v;d2=-v;}
+#endif
+double g1=grid1.process(d1,cathodeBias?0:bias,dt,ps,cathodeV)-cathodeV,g2=grid2.process(d2,cathodeBias?0:bias,dt,ps,cathodeV)-cathodeV;
 
 #ifdef UHG_ISOLATION
  if(directGrid){g1=v-cathodeV;g2=-v-cathodeV;}
  testGrid1=g1;testGrid2=g2;
+#endif
+
+#ifdef UHG_STAGE_TRACE
+traceGrid1=g1;traceGrid2=g2;traceI1=std::max(0.,g1)/ps.gridStop;traceI2=std::max(0.,g2)/ps.gridStop;traceCharge1=grid1.charge;traceCharge2=grid2.charge;
 #endif
  // Solve plate/screen current against the same instantaneous reflected voltage.
  struct Branch {double ip,is;};
@@ -157,7 +185,11 @@ struct Engine {
 #ifdef UHG_ISOLATION
  testScreenResidual=std::max(testScreenResidual,std::abs(vs+lastScreenCurrent*q.screenR-screen));
 #endif
- const double knee=(1-expPlate)/coeff.plateRef;const double slope=std::max(0.,1+(p-t.va)/coeff.plateSlopeDen);return Branch{lastEmission*knee*slope,lastScreenCurrent};};
+ 
+#ifdef UHG_STAGE_TRACE
+traceScreenResidual=std::max(traceScreenResidual,std::abs(vs+lastScreenCurrent*q.screenR-screen));
+#endif
+const double knee=(1-expPlate)/coeff.plateRef;const double slope=std::max(0.,1+(p-t.va)/coeff.plateSlopeDen);return Branch{lastEmission*knee*slope,lastScreenCurrent};};
  // Implicit quasi-static primary load line; speaker dynamic state remains explicit.
  const double loadHistory=coeff.capG*capV-indI;
  const double reflectedHistory=controls.benchResistive?0.:(loadHistory*coeff.invG-coeff.coilG*coilI)/coeff.invRatio;
@@ -173,6 +205,10 @@ struct Engine {
  
 #ifdef UHG_ISOLATION
  testPrimaryResidual=std::abs(((i1-i2)*q.pairs*.5-magI/magDen+reflectedHistory/loadZ)*reflectedZ-primaryV);
+#endif
+
+#ifdef UHG_STAGE_TRACE
+tracePrimary=primaryV;tracePrimaryResidual=std::abs(((i1-i2)*q.pairs*.5-magI/magDen+reflectedHistory/loadZ)*reflectedZ-primaryV);
 #endif
  peakPlate=std::max(peakPlate,std::max(i1,i2)*supply);
  double screens=(a1.is+a2.is)*q.pairs;measuredPlate1=i1;measuredPlate2=i2;measuredScreen=screens;if(cathodeBias){double ck=250e-6;cathodeV=clamp((cathodeV+dt*((i1+i2)*q.pairs+screens)/ck)/(1+dt/(controls.ac30CathodeR*ck)),0.,80.);}double current=(i1+i2)*q.pairs+screens+.008;
@@ -198,13 +234,21 @@ struct Engine {
  auto trial=[&](double terminal){pi=oldPI;presenceNet=oldPresence;economyLow=low;economyCap=cap;economyInd=ind;economyCoil=coil;cutState=cut;modernState=modern;
  double feedback=closed?presenceNet.process(terminal*coeff.feedbackScale,dt,q.feedbackR,q.feedbackGround,coeff.presenceR,q.presenceC,nativeDepth(m,controls.evhVoice)?controls.resonance:0.):0.;
  double a,b;pi.process(input,feedback,supply*.72,dt,a,b,ps,true);
+#ifdef UHG_STAGE_TRACE
+tracePIIn=input;traceFeedback=feedback;tracePI1=a;tracePI2=b;
+#endif
+
  if(m==PowerModel::AC30){double i=(a-b-cutState)/coeff.cutDen;cutState+=coeff.cutA*i;a-=i*50000.;b+=i*50000.;}
  // Modern presence belongs to the preamp; no invented PI high-cut in power-only or modular mode.
  return economyPower(a-b,m,q);};
  if(!closed)return trial(0.);
  // Implicit feedback: evaluate from identical old states, commit only the accepted trial.
  double lo=-4096.,hi=4096.,x=std::clamp(fb,lo,hi),y=0.,fl=0.,fh=0.;bool haveL=false,haveH=false;
- for(int k=0;k<32;++k){y=trial(x);double f=fb-x;if(std::abs(f)<1e-5)return y;if(f>0){lo=x;fl=f;haveL=true;}else{hi=x;fh=f;haveH=true;}double next=haveL&&haveH?lo+(hi-lo)*fl/(fl-fh):std::clamp(x+f*.25,lo,hi);if(k%4==3||!(next>lo&&next<hi))next=(lo+hi)*.5;x=next;}return trial(x);
+ for(int k=0;k<32;++k){y=trial(x);double f=fb-x;if(std::abs(f)<1e-5)return y;if(f>0){lo=x;fl=f;haveL=true;}else{hi=x;fh=f;haveH=true;}double next=haveL&&haveH?lo+(hi-lo)*fl/(fl-fh):std::clamp(x+f*.25,lo,hi);if(k%4==3||!(next>lo&&next<hi))next=(lo+hi)*.5;x=next;}double finalY=trial(x);
+#ifdef UHG_STAGE_TRACE
+traceFeedbackResidual=std::abs(fb-x);
+#endif
+return finalY;
  }
  double economyPower(double v,PowerModel m,const Circuit& q){
  // Linear Thevenin source into passive speaker impedance; no nonlinear tube solver.

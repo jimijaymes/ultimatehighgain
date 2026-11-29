@@ -1,0 +1,24 @@
+name: Stage saturation diagnostics
+on:
+  push:
+    branches: ['diagnostics/stage-saturation']
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9]
+    steps:
+      - uses: actions/checkout@v4
+      - run: c++ -std=c++17 -O3 -DUHG_STAGE_TRACE stage_saturation.cpp -o stage_saturation
+      - run: |
+          set -o pipefail
+          ./stage_saturation ${{ matrix.model }} | tee stage-${{ matrix.model }}.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage-${{ matrix.model }}
+          path: stage-${{ matrix.model }}.csv
