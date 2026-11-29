@@ -1,10 +1,11 @@
 name: Bias and CPU audit
 on:
-  # Manual only during AC30 isolation debugging.
+  push:
+    branches: ['diagnostics/stage-saturation']
   workflow_dispatch:
 concurrency:
   group: bias-cpu-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   audit:
     runs-on: ubuntu-latest
