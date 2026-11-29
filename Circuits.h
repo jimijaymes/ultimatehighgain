@@ -54,7 +54,7 @@ struct PhaseInverter {
  }
  return i;
  }
- double feedbackCap=0;
+ double feedbackCap=0; double gridReference=0;
  double tailEstimate=0, cachedDt=0, alpha=0, cachedBias=0,cachedTail=0,gridFactor=0;
  void process(double input,double feedback,double supply,double dt,double &o1,double &o2,PhaseInverterSpec spec={},bool eco=false){
  if(cachedDt!=dt){cachedDt=dt;alpha=1-std::exp(-6.283185307*2*dt);}if(cachedBias!=spec.biasR||cachedTail!=spec.tail){cachedBias=spec.biasR;cachedTail=spec.tail;gridFactor=1-spec.biasR/spec.tail;}
@@ -65,7 +65,7 @@ struct PhaseInverter {
  double cath=initialized?std::clamp(tailEstimate,lo,hi):supply*.03;
  double prevCath=0.,prevF=0.;bool havePrev=false;
  for(int k=0;k<(eco?14:20);++k){
- double gridDC=(cath-feedback)*gridFactor;
+ double gridDC=initialized?gridReference:(cath-feedback)*gridFactor;
  i1=current(input+gridDC,cath,supply,spec.plate1);
  i2=current(gridFeedback+gridDC,cath,supply,spec.plate2);
  double f=feedback+(i1+i2)*spec.tail-cath;
@@ -77,6 +77,8 @@ struct PhaseInverter {
  prevCath=cath;prevF=f;havePrev=true;cath=next;
  }
  tailEstimate=cath;
+ if(!initialized) gridReference=(cath-feedback)*gridFactor;
+ else gridReference += dt/(0.022+dt)*((cath-feedback)*gridFactor-gridReference);
  double p1=supply-i1*spec.plate1,p2=supply-i2*spec.plate2;if(!initialized){dc1=p1;dc2=p2;initialized=true;}dc1+=alpha*(p1-dc1);dc2+=alpha*(p2-dc2);o1=dc1-p1;o2=dc2-p2;
  }
 

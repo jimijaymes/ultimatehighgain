@@ -1,0 +1,106 @@
+name: Marshall full power presence audit
+on:
+  push:
+    paths:
+      - '.github/workflows/marshall-presence-audit.yml'
+  workflow_dispatch:
+jobs:
+  pi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        presence: [0,25,50,75,100]
+        frequency: [100,1000,4000]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile diagnostic-only harness
+        run: |
+          mkdir -p results
+          git rev-parse HEAD > results/sha.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('Amp.h')
+          s=p.read_text()
+          a='double d1,d2;if(controls.inverterOnly)'
+          assert s.count(a)==1
+          s=s.replace(a,'double d1,d2;if(controls.inverterOnly)')
+          a='double g1=grid1.process'
+          assert s.count(a)==1
+          s=s.replace(a,'testPI1=d1;testPI2=d2;testPIInput=v;testPIFeedback=feedback;double g1=grid1.process')
+          a='bool freezeCath=false'
+          assert s.count(a)==1
+          s=s.replace(a,'double testPI1=0,testPI2=0,testPIInput=0,testPIFeedback=0; bool freezeCath=false')
+          p.write_text(s)
+          PY
+          git diff > results/instrumentation.diff
+          cat > pi_audit.cpp <<'CPP'
+          #define UHG_ISOLATION
+          #include "Amp.h"
+          #include <iostream>
+          #include <fstream>
+          #include <array>
+          #include <cmath>
+          #include <iomanip>
+          #include <cstdlib>
+          #include <algorithm>
+          struct Meter{
+            double sum=0,sq=0,lo=1e99,hi=-1e99;std::array<double,10> re{},im{};
+            void add(double y,double w){sum+=y;sq+=y*y;lo=std::min(lo,y);hi=std::max(hi,y);for(int h=1;h<=10;++h){re[h-1]+=y*std::cos(h*w);im[h-1]+=y*std::sin(h*w);}}
+            void print(int n){double f=std::hypot(re[0],im[0])*std::sqrt(2.)/n,h=0;for(int j=1;j<10;++j)h+=2*(re[j]*re[j]+im[j]*im[j])/(double(n)*n);std::cout<<','<<sum/n<<','<<lo<<','<<hi<<','<<f<<','<<(f>1e-12?100*std::sqrt(h)/f:-1);for(int j=1;j<10;++j)std::cout<<','<<std::hypot(re[j],im[j])*std::sqrt(2.)/n;}
+          };
+          int main(int argc,char**argv){
+            int m=0; double presence=std::atof(argv[1])/100., frequency=std::atof(argv[2]);constexpr double rate=48000,tau=6.283185307179586;constexpr int warm=24000,n=2400;
+            std::cout<<std::setprecision(12)<<"presence,frequency,model,mode,drive,rail,bias,plate1_r,plate2_r,tail_r,bias_r,coupling,grid_leak,grid_stop";
+            for(auto label:{"pi1","pi2","diff","grid1","grid2","grid_diff","speaker"}){for(auto field:{"dc","min","max","fund","thd","h2","h3","h4","h5","h6","h7","h8","h9","h10"})std::cout<<','<<label<<'_'<<field;}std::cout<<'\n';
+            std::ofstream tr("results/trace.csv");tr<<"mode,drive,sample,pi1,pi2,grid1,grid2,output,rail,feedback\n";
+            for(int mode:{2}){if(mode==3&&m!=4)continue;
+              for(int k=0;k<33;++k){
+                double drive=.01*std::pow(3200.,k/32.);
+                uhg::Engine e;e.controls.linkPower=false;e.controls.power=static_cast<uhg::PowerModel>(m);e.controls.light=true;e.controls.presence=presence;e.controls.powerOnly=true;e.controls.benchDirect=true;e.controls.benchResistive=true;e.controls.disableFeedback=mode!=2;if(mode==3)e.controls.vhtCathodyne=false;e.prepare(rate);
+                e.step(0.);auto ps=e.coeff.ps;
+                double rail=e.piRail(e.controls.power);uhg::Engine isolated;isolated.controls=e.controls;isolated.supply=e.supply;
+                double za=0,zb=0; isolated.splitPhase(0.,0.,e.controls.power,ps,false,za,zb);
+                std::array<Meter,7> meters{};
+                for(int i=0;i<warm+n;++i){
+                  double w=tau*frequency*i/rate,v=drive*std::sqrt(2.)*std::sin(w),a=0,b=0,g1=0,g2=0,y=0;
+                  if(mode==0){isolated.splitPhase(v,0.,e.controls.power,ps,false,a,b);}
+                  else{e.step(v/5.493063);a=e.testPI1;b=e.testPI2;g1=e.testGrid1;g2=e.testGrid2;y=e.fb;}
+                  if(i<warm)continue;
+                  std::array<double,7> x{a,b,a-b,g1,g2,g1-g2,y};for(int j=0;j<7;++j)meters[j].add(x[j],w);
+                  if(i<warm+96)tr<<mode<<','<<drive<<','<<i-warm<<','<<a<<','<<b<<','<<g1<<','<<g2<<','<<y<<','<<e.piRail(e.controls.power)<<','<<e.testPIFeedback<<'\n';
+                }
+                std::cout<<presence<<','<<frequency<<','<<m<<','<<mode<<','<<drive<<','<<(mode==0?rail:e.piRail(e.controls.power))<<','<<e.bias<<','<<ps.plate1<<','<<ps.plate2<<','<<ps.tail<<','<<ps.biasR<<','<<ps.coupling<<','<<ps.gridLeak<<','<<ps.gridStop;for(auto& meter:meters)meter.print(n);std::cout<<std::endl;
+              }
+            }
+          }
+          CPP
+          g++ -std=c++17 -O3 -I. pi_audit.cpp -o pi_audit
+      - name: Execute PI sweep
+        run: ./pi_audit ${{ matrix.presence }} ${{ matrix.frequency }} > results/pi.csv
+      - name: Render plots
+        run: |
+          python3 -m pip install matplotlib pandas
+          python3 - <<'PY'
+          import pandas as pd
+          import matplotlib
+          matplotlib.use('Agg')
+          import matplotlib.pyplot as plt
+          d=pd.read_csv('results/pi.csv')
+          d['watts']=d.speaker_fund**2/8
+          for x in ['drive','watts']:
+              for y in ['speaker_thd','diff_thd','grid_diff_thd','watts','diff_fund','grid_diff_fund']:
+                  if x==y: continue
+                  fig,ax=plt.subplots()
+                  ax.semilogx(d[x],d[y],marker='.')
+                  ax.set(xlabel=x,ylabel=y,title=f"Marshall presence {d.presence.iloc[0]*10:g}/10, {d.frequency.iloc[0]:g} Hz")
+                  ax.grid(True)
+                  fig.savefig(f'results/{y}_vs_{x}.png',dpi=150)
+                  plt.close(fig)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: marshall-${{ matrix.presence }}-${{ matrix.frequency }}
+          path: results/
