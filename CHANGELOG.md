@@ -181,3 +181,7 @@ Run bias_audit and four-mode light_compare in separate Linux Release jobs on mai
 ## 0.3.46 — Four-mode feedback regression coverage
 - Expand bias audit to all ten power models and power diagnostics to Light alongside Standard, Economy and Max; no AC30 failure exemption in standalone exit status.
 - Add independent Linux full/power/PI-path idle, driven and recovery CSV across four modes, feedback on/off, 44.1/48/96 kHz and linked presence/depth sweeps. Full path uses default preamp with independently selected power model. Cancel superseded Linux audit runs. No DSP changes; AC30 correction pending circuit verification. Build and results pending.
+
+
+## v0.3.47
+AC30: individual screen resistance 100 ohms; selectable shared cathode resistance 47/50/80/82 ohms in detailed engines, retaining 250 uF. Economy uses a linear approximation and does not simulate cathode resistance. Bias audit sweeps AC30 resistance and reports actual idle cathode voltage (unavailable in Economy). No other power amp topology changed.
