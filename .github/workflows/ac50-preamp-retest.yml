@@ -1,4 +1,4 @@
-name: AC50 corrected bright networks and third stage
+name: AC50 cascade and high gain attenuation retest
 on:
   push:
     paths:

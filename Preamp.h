@@ -216,9 +216,9 @@ struct AC50Preamp {
  auto tone=[&](int n,double v,double b,double t){if(dc[n]==0)dc[n]=v;dc[n]+=dt/(.022+dt)*(v-dc[n]);return eq[n].process(v-dc[n],dt,b,t,c.shift[n],c.depth[n],c.eq[n]);};
  auto link=[&](int slot,double v,double cap,double pot,double bright,double series,double shunt,double leak,int dest,double peaker=0.){return links[slot].process(v,dt,cap,audioPot(pot),bright,series,shunt,leak,s[dest].cath,peaker);};
  if(c.architecture==0){double a=inputStage(0,0,input),b=inputStage(1,1,input);a=driver(2,link(0,a,c.brilliance?500e-12:22e-9,g1,caps[c.bright[0]],0,0,1e6,2));b=driver(3,link(1,b,500e-12,g2,caps[c.bright[1]],0,0,1e6,3));return (tone(0,a,b1,t1)+tone(1,b,c.bass2,c.treble2))/(2.+.47);}
- int n=c.order?1:0;double v=inputStage(0,n,input);double shunt=c.tight==2?220000.:c.tight==1?470000.:0.;
- v=link(0,v,c.architecture==2?cc[std::max(0,c.coupling-2)]:cc[c.coupling],g1,caps[c.bright[n]],c.architecture==2?1000000.:0.,shunt,470000.,1,pk[c.peak]);v=inputStage(1,1-n,v);
- if(c.architecture==2){v=link(1,v,cc[c.coupling2],g2,caps[c.bright[1-n]],1000000.,0,220000.,4);v=s[4].process(v,rail2,dt,r[c.extraR],c.extraR==4?0.:ec[c.extraC]);const double smoothCaps[]={0,250e-12,500e-12,1000e-12};double tau=38000.*smoothCaps[std::clamp(c.smooth,0,3)];if(extraPlate==0)extraPlate=v;extraPlate+=(dt/(dt+tau))*(v-extraPlate);v=links[2].process(extraPlate,dt,22e-9,1.,0,470000.,0,470000.,s[2].cath,0.,1e12);}
+ int n=c.order?1:0;double v=inputStage(0,n,input);double shunt=c.architecture==2?(c.tight==2?220000.:c.tight==1?470000.:0.):0.;
+ v=link(0,v,c.architecture==2?cc[std::max(0,c.coupling-2)]:(c.coupling==3?3.3e-9:cc[c.coupling]),g1,caps[c.bright[n]],c.architecture==2?500000.:0.,shunt,470000.,1,pk[c.peak]);v=inputStage(1,1-n,v);
+ if(c.architecture==2){v=link(1,v,cc[c.coupling2],g2,caps[c.bright[1-n]],500000.,0,220000.,4);v=s[4].process(v,rail2,dt,r[c.extraR],c.extraR==4?0.:ec[c.extraC]);const double smoothCaps[]={0,250e-12,500e-12,1000e-12};double tau=38000.*smoothCaps[std::clamp(c.smooth,0,3)];if(extraPlate==0)extraPlate=v;extraPlate+=(dt/(dt+tau))*(v-extraPlate);v=links[2].process(extraPlate,dt,22e-9,1.,0,235000.,0,470000.,s[2].cath,0.,1e12);}
  else v=link(1,v,cc[c.coupling2],g2,caps[c.bright[1-n]],0,0,1e6,2);
  return tone(0,driver(2,v),b1,t1);
  }
