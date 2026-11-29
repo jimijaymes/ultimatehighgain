@@ -73,3 +73,7 @@ target_compile_features(bias_audit PRIVATE cxx_std_17)
 
 add_executable(feedback_stability feedback_stability.cpp)
 target_compile_features(feedback_stability PRIVATE cxx_std_17)
+
+add_executable(ac30_isolation ac30_isolation.cpp)
+target_compile_features(ac30_isolation PRIVATE cxx_std_17)
+target_compile_definitions(ac30_isolation PRIVATE UHG_ISOLATION=1)

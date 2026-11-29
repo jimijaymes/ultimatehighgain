@@ -186,3 +186,6 @@ Run bias_audit and four-mode light_compare in separate Linux Release jobs on mai
 
 ## v0.3.47
 AC30: individual screen resistance 100 ohms; selectable shared cathode resistance 47/50/80/82 ohms in detailed engines, retaining 250 uF. Economy uses a linear approximation and does not simulate cathode resistance. Bias audit sweeps AC30 resistance and reports actual idle cathode voltage (unavailable in Economy). No other power amp topology changed.
+
+### AC30 isolation diagnostic (v0.3.47)
+Dedicated workflow; compile-time UHG_ISOLATION instrumentation only. Six cumulative stages: fixed rails/direct grid/resistive load, dynamic cathode, dynamic screen, dynamic B+, reactive load, native PI. Three sample rates, Standard/Light, idle and 10mV. Screen residual is maximum iterative fallback residual across trial branches, not final-only; trace rail values are post-update. No production DSP change.

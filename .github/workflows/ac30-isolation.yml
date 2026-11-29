@@ -1,0 +1,22 @@
+name: AC30 isolation
+on:
+  push:
+    branches: [main]
+    paths: ['ac30_isolation.cpp', 'Amp.h', '.github/workflows/ac30-isolation.yml']
+  workflow_dispatch:
+jobs:
+  isolate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --target ac30_isolation --parallel 2
+      - run: |
+          set -o pipefail
+          ./build/ac30_isolation | tee ac30_isolation.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ac30_isolation
+          path: ac30_isolation.csv
