@@ -200,7 +200,21 @@ const double knee=(1-expPlate)/coeff.plateRef;const double slope=std::max(0.,1+(
  Branch cachedA{},cachedB{};double cachedV=0;bool cached=false;
  auto residual=[&](double v){auto a=branch(supply-v*.5,g1),b=branch(supply+v*.5,g2);cachedA=a;cachedB=b;cachedV=v;cached=true;return ((a.ip-b.ip)*q.pairs*.5-magI/magDen+reflectedHistory/loadZ)*reflectedZ-v;};
  double primaryV=0;
- double trialV=(lo+hi)*.5,oldV=0.,oldF=0.;for(int k=0;k<24;++k){double v=trialV;double f=residual(v);if(std::abs(f)<.00001){lo=hi=v;break;}if(f>0)lo=v;else hi=v;trialV=(lo+hi)*.5;if(controls.light&&k>0&&k%4!=3&&f!=oldF){double next=v-f*(v-oldV)/(f-oldF);if(next>lo&&next<hi)trialV=next;}oldV=v;oldF=f;}
+ // Light experiment: bracket the same physical equation, then use a
+ // local linear interpolation (secant) with periodic bisection safeguards.
+ double trialV=(lo+hi)*.5,oldV=0.,oldF=0.;
+ if(controls.light){
+   double fl=residual(lo),fh=residual(hi);
+   for(int j=0;j<16 && (fl<0. || fh>0.);++j){
+     if(fl<0.){lo*=2.;fl=residual(lo);}
+     if(fh>0.){hi*=2.;fh=residual(hi);}
+   }
+   if(fl>=0. && fh<=0. && fl!=fh){
+     double guess=lo+(hi-lo)*fl/(fl-fh);
+     if(guess>lo && guess<hi)trialV=guess;
+   }
+ }
+ for(int k=0;k<(controls.light?48:24);++k){double v=trialV;double f=residual(v);if(std::abs(f)<.00001){lo=hi=v;break;}if(f>0)lo=v;else hi=v;trialV=(lo+hi)*.5;if(controls.light&&k>0&&k%4!=3&&f!=oldF){double next=v-f*(v-oldV)/(f-oldF);if(next>lo&&next<hi)trialV=next;}oldV=v;oldF=f;}
  primaryV=(lo+hi)*.5;const bool reuse=cached&&cachedV==primaryV;auto a1=reuse?cachedA:branch(supply-primaryV*.5,g1),a2=reuse?cachedB:branch(supply+primaryV*.5,g2);double i1=a1.ip,i2=a2.ip;
  
 #ifdef UHG_ISOLATION
