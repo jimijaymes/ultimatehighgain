@@ -1,0 +1,69 @@
+name: Frozen response stage A
+on:
+  push:
+    paths: ['.github/workflows/frozen-response-stage-a.yml']
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [0,1,2,3,4,5,6,7,8,9,10,11]
+        rate: [48000,96000]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 53f345c7317873325155815c62f5d0479903895a
+      - name: Build standalone harness
+        run: |
+          mkdir -p results
+          git rev-parse HEAD > results/sha.txt
+          cat > response_audit.cpp <<'CPP'
+          #define UHG_ISOLATION
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <chrono>
+          #include <array>
+          #include <cstdlib>
+          int main(int argc,char**argv){
+            int model=std::atoi(argv[1]),rate=std::atoi(argv[2]);
+            constexpr double tau=6.283185307179586;
+            std::cout<<std::setprecision(12)<<"model,voice,rate,eco,frequency_hz,input_peak_fs,input_rms_volts,control,position,dc_volts,rms_volts,peak_volts,fund_volts,gain_db,thd_percent,harmonic_count,ns_per_sample,nonfinite";
+            for(int h=2;h<=10;++h)std::cout<<",h"<<h<<"_vrms";std::cout<<'\n';
+            int voices=model==1?7:model==9?12:model==10?5:1;
+            for(int voice=0;voice<voices;++voice)for(int eco:{0,1}){
+              auto measure=[&](double freq,double drive,int control,int pos){
+                uhg::Engine e;e.controls.preamp=static_cast<uhg::PreampModel>(model);e.controls.eco=eco;
+                if(model==1)e.controls.joseArchitecture=static_cast<uhg::JoseArchitecture>(voice);
+                if(model==9)e.controls.rectoVoice=static_cast<uhg::RectoVoice>(voice);
+                if(model==10)e.controls.evhVoice=static_cast<uhg::EVHVoice>(voice);
+                double v=pos/10.;switch(control){case 0:e.controls.gain=v;break;case 1:e.controls.joseGain2=v;break;case 2:e.controls.bass=v;break;case 3:e.controls.mid=v;break;case 4:e.controls.treble=v;break;case 5:e.controls.presence=v;break;case 6:e.controls.volume=v;break;case 7:e.controls.ac50.bass2=v;break;case 8:e.controls.ac50.treble2=v;break;}
+                e.prepare(rate);
+                int n=rate/10,bin=std::max(1,int(std::round(freq*n/rate)));double f=double(bin)*rate/n;
+                int warm=rate/2;double sum=0,sq=0,peak=0;int bad=0;std::array<double,10> re{},im{};
+                int hc=std::min(10,int(std::ceil(rate/(2*f)))-1);
+                auto start=std::chrono::steady_clock::now();double elapsed=0;
+                for(int i=0;i<warm+n;++i){double w=tau*bin*i/n;auto t=std::chrono::steady_clock::now();double y=e.preampOnlyStep(drive*std::sin(w))*30./0.251188643150958;elapsed+=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-t).count();if(!std::isfinite(y)){++bad;continue;}if(i<warm)continue;sum+=y;sq+=y*y;peak=std::max(peak,std::abs(y));for(int h=1;h<=hc;++h){re[h-1]+=y*std::cos(h*w);im[h-1]+=y*std::sin(h*w);}}
+                std::array<double,10> a{};double hs=0;for(int h=0;h<hc;++h){a[h]=std::sqrt(2.)*std::hypot(re[h],im[h])/n;if(h)hs+=a[h]*a[h];}
+                double input=drive*.775/std::pow(10.,-14./20.);
+                std::cout<<model<<','<<voice<<','<<rate<<','<<eco<<','<<f<<','<<drive<<','<<input<<','<<control<<','<<pos<<','<<sum/n<<','<<std::sqrt(sq/n)<<','<<peak<<','<<a[0]<<','<<(a[0]>0?20*std::log10(a[0]/input):-999)<<','<<(hc>=2&&a[0]>1e-12?100*std::sqrt(hs)/a[0]:-1)<<','<<hc-1<<','<<elapsed/(warm+n)<<','<<bad;
+                for(int h=1;h<10;++h){std::cout<<',';if(h<hc)std::cout<<a[h];}std::cout<<std::endl;
+              };
+              for(int k=0;k<=30;++k)for(double drive:{.002,.02,.2})measure(20*std::pow(1000.,k/30.),drive,-1,-1);
+              for(int k=0;k<10;++k)measure(1000,.001*std::pow(1000.,k/9.),-1,-1);
+              for(int c=0;c<(model==11?9:7);++c)for(int p=0;p<=10;++p)for(double f:{100.,1000.,5000.})measure(f,.02,c,p);
+            }
+          }
+          CPP
+          g++ -std=c++17 -O3 -I. response_audit.cpp -o response_audit
+          cp response_audit.cpp results/
+      - name: Run baseline and independent control sweeps
+        run: ./response_audit ${{ matrix.family }} ${{ matrix.rate }} > results/preamp.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: preamp-${{ matrix.family }}-${{ matrix.rate }}
+          path: results/
