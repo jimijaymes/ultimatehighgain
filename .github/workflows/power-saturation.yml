@@ -1,0 +1,44 @@
+name: Power saturation comparison
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/power-saturation.yml']
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build focused saturation sweep
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          s = Path('power_diagnostics.cpp').read_text().split('int main(){')[0]
+          s += r'''
+          int main(int argc,char** argv){
+            int m=std::stoi(argv[1]); bool ok=true;
+            std::cout<<std::setprecision(10)<<"model,cpu,path,no_feedback,rate,hz,input_vrms,dc,ac_rms,peak,fund_rms,thd_pct,thdn_pct,watts_resistive,bplus_min,bplus_max,screen,bias,seconds,ok,setting,tube\n";
+            for(int mode:{0,1,2,3}) for(int hz:{100,1000}) for(double v:{.01,.1,.25,.5,.775,1.,2.,4.,8.,16.,32.}){
+              if(mode==2) ok=run<uhg_max032::Engine>(static_cast<uhg_max032::PowerModel>(m),mode,0,false,48000,hz,v)&&ok;
+              else ok=run<uhg::Engine>(static_cast<uhg::PowerModel>(m),mode,0,false,48000,hz,v)&&ok;
+            }
+            return ok?0:1;
+          }
+          '''
+          Path('power_saturation.cpp').write_text(s)
+          PY
+          c++ -std=c++17 -O3 power_saturation.cpp -o power_saturation
+      - name: Sweep native power stage
+        run: |
+          set -o pipefail
+          ./power_saturation ${{ matrix.model }} | tee saturation-${{ matrix.model }}.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: saturation-${{ matrix.model }}
+          path: saturation-${{ matrix.model }}.csv
