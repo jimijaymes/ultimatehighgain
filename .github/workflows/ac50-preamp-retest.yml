@@ -1,4 +1,4 @@
-name: AC50 cascade and high gain attenuation retest
+name: AC50 native cascade driver retest
 on:
   push:
     paths:
