@@ -26,8 +26,8 @@ template<class E,class M> bool run(M model,int mode,int path,bool nofb,int rate,
 int main(int argc,char** argv){const bool full=argc>1&&std::string(argv[1])=="--full";bool ok=true;std::cout<<std::setprecision(10)<<"model,cpu,path,no_feedback,rate,hz,input_vrms,dc,ac_rms,peak,fund_rms,thd_pct,thdn_pct,watts_resistive,bplus_min,bplus_max,screen,bias,seconds,ok,setting,tube,network,vht_gain\n";
  // Focused feedback comparison; full matrix retained below via --full.
  if(!full){
- for(int m:{2,3})for(int mode:{0,3})for(bool nofb:{false,true})for(double v:{.01,.025,.05,.1,.2,.4,.775,1.,2.,3.,4.,6.,8.,12.,16.,24.,32.})
- ok=run<uhg::Engine>(static_cast<uhg::PowerModel>(m),mode,2,nofb,48000,1000,v)&&ok;
+ for(int m:{0})for(int tube:{0,2})for(int mode:{0,3})for(bool nofb:{false,true})for(double v:{.01,.025,.05,.1,.2,.4,.775,1.,2.,3.,4.,6.,8.,12.,16.,24.,32.})
+ ok=run<uhg::Engine>(static_cast<uhg::PowerModel>(m),mode,2,nofb,48000,1000,v,0,tube)&&ok;
  return ok?0:1;
  }
  for(int m=0;m<10;++m)for(int mode:{0,1,2,3})for(int path:{0,1,2}){if(mode==1&&path==2)continue;for(bool nofb:{false,true}){if(path==1&&nofb)continue;for(int rate:{44100,48000,96000})for(int hz:{100,1000,4000}){if((rate!=48000||hz!=1000)&&(path!=0||nofb))continue;for(double v:{0.,.001,.01,.1,.775,2.}){if((rate!=48000||hz!=1000)&&v!=.01&&v!=.775)continue;if(mode==2)ok=run<uhg_max032::Engine>(static_cast<uhg_max032::PowerModel>(m),mode,path,nofb,rate,hz,v)&&ok;else ok=run<uhg::Engine>(static_cast<uhg::PowerModel>(m),mode,path,nofb,rate,hz,v)&&ok;}}}}for(int m=0;m<10;++m)for(int mode:{0,1,2,3})for(int setting:{1,2,4,8,15})for(int tube:{-1,0,1,2,3}){if(tube!=-1&&setting!=15)continue;for(double v:{0.,.01,.775}){if(mode==2)ok=run<uhg_max032::Engine>(static_cast<uhg_max032::PowerModel>(m),mode,0,false,48000,1000,v,setting,tube)&&ok;else ok=run<uhg::Engine>(static_cast<uhg::PowerModel>(m),mode,0,false,48000,1000,v,setting,tube)&&ok;}}
