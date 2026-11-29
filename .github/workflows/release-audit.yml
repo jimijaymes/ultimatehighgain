@@ -1,0 +1,59 @@
+name: Release regression and frequency audit
+on:
+  push:
+    paths:
+      - '.github/workflows/release-audit.yml'
+  workflow_dispatch:
+jobs:
+  existing-diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [bias_audit, feedback_stability, ac30_isolation, preamp_test, architecture_test, evh_test, stability_test, light_compare, power_diagnostics]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile frozen target
+        run: |
+          mkdir -p results
+          git rev-parse HEAD > results/sha.txt
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target ${{ matrix.target }} --parallel 2
+      - name: Execute and preserve output
+        shell: bash
+        run: |
+          set +e
+          args=()
+          if [[ "${{ matrix.target }}" == power_diagnostics ]]; then args+=(--full); fi
+          stdbuf -oL ./build/${{ matrix.target }} "${args[@]}" > results/output.txt 2>&1
+          rc=$?
+          echo "$rc" > results/exit-code.txt
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regression-${{ matrix.target }}
+          path: results/
+
+  frequency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14]
+        section: [0,1,2,3,4]
+        rate: [48000,96000]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p results
+          git rev-parse HEAD > results/sha.txt
+          g++ -std=c++17 -O3 -I. release_frequency.cpp -o sweep
+          ./sweep ${{ matrix.model }} ${{ matrix.section }} ${{ matrix.rate }} > results/sweep.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frequency-${{ matrix.model }}-${{ matrix.section }}-${{ matrix.rate }}
+          path: results/
