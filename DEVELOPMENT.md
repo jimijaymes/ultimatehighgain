@@ -195,3 +195,6 @@ Run 46221170361, SHA 766a9375: 48k Standard stage 4 idle B+ 301.4748 V, cathode 
 
 ### Experimental Light primary solve (diagnostic branch)
 Light only: expand the initial primary voltage bracket when endpoint signs are invalid, seed with linear interpolation and retain safeguarded secant/bisection with a 48-iteration ceiling. Standard/Max/Economy and circuit values unchanged. Compare stage CSV residuals and timing before merging. This is not a hardware validation or a guarantee of convergence; expansion is bounded and existing residual instrumentation must be checked.
+
+### Light primary residual recovery
+Run 46232305725: native configurations converge below 10 microvolts; remaining failures in open-loop/direct Marshall, AC50 and Mini Recto. Hypothesis: approximate screen branch transitions introduce residual discontinuities. Retry failed Light primary solves with tightly converged screen bisection and bracketed primary bisection. Standard/Max/Economy unchanged. Validate residuals and runtime before promotion; no hardware accuracy claim.

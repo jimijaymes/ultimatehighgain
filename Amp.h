@@ -179,9 +179,10 @@ traceGrid1=g1;traceGrid2=g2;traceI1=std::max(0.,g1)/ps.gridStop;traceI2=std::max
 #endif
  // Solve plate/screen current against the same instantaneous reflected voltage.
  struct Branch {double ip,is;};
+ bool preciseScreen=false;
  const double screenAvailable=std::max(0.,screen-cathodeV);
  const double gridBase1=coeff.u0+g1-t.vg,gridBase2=coeff.u0+g2-t.vg;
- auto branch=[&](double vp,double vg){const double plateV=vp-cathodeV;const double p=std::max(0.,plateV);const double expPlate=valveExp.get(p/t.knee);const double collect=1+2*expPlate;const double gridBase=vg==g1?gridBase1:gridBase2;auto emit=[&](double vs){double u=std::max(0.,gridBase+(vs-t.vs)/t.mu);return t.ia*(u/coeff.u0)*std::sqrt(u/coeff.u0);};double lastEmission=0.;auto screenAt=[&](double vs){lastEmission=emit(vs);return lastEmission*coeff.share*collect/coeff.ref*std::max(0.,vs)/t.vs;};if(controls.light&&screenAvailable>1e-6){const double a=coeff.share*collect/coeff.ref/t.vs;const double scale=screenAvailable/t.mu;const double w=(gridBase+(screenAvailable-t.vs)/t.mu)/scale;const double k=q.screenR*a*t.ia*std::pow(scale/coeff.u0,1.5);if(w<=0)return Branch{0.,0.};if(w<=16&&k>=0&&k<=64){double z=screenAvailable*lightEmission.get(w,k);const double cur=screenAt(z);if(std::abs(z+q.screenR*cur-screenAvailable)<.05)return Branch{lastEmission*(1-expPlate)/coeff.plateRef*std::max(0.,1+(p-t.va)/coeff.plateSlopeDen),cur};}}double low=0,high=screen,fl=-screen,fh=screenAt(screenAvailable)*q.screenR;double vs=screen,lastScreenCurrent=0;for(int j=0;j<(controls.eco?3:6);++j){vs=(fh>fl)?low+(high-low)*(-fl)/(fh-fl):low;lastScreenCurrent=screenAt(std::max(0.,vs-cathodeV));double f=vs+lastScreenCurrent*q.screenR-screen;if(std::abs(f)<.05)break;if(f>0){high=vs;fh=f;fl*=.5;}else{low=vs;fl=f;fh*=.5;}} 
+ auto branch=[&](double vp,double vg){const double plateV=vp-cathodeV;const double p=std::max(0.,plateV);const double expPlate=valveExp.get(p/t.knee);const double collect=1+2*expPlate;const double gridBase=vg==g1?gridBase1:gridBase2;auto emit=[&](double vs){double u=std::max(0.,gridBase+(vs-t.vs)/t.mu);return t.ia*(u/coeff.u0)*std::sqrt(u/coeff.u0);};double lastEmission=0.;auto screenAt=[&](double vs){lastEmission=emit(vs);return lastEmission*coeff.share*collect/coeff.ref*std::max(0.,vs)/t.vs;};if(controls.light&&!preciseScreen&&screenAvailable>1e-6){const double a=coeff.share*collect/coeff.ref/t.vs;const double scale=screenAvailable/t.mu;const double w=(gridBase+(screenAvailable-t.vs)/t.mu)/scale;const double k=q.screenR*a*t.ia*std::pow(scale/coeff.u0,1.5);if(w<=0)return Branch{0.,0.};if(w<=16&&k>=0&&k<=64){double z=screenAvailable*lightEmission.get(w,k);const double cur=screenAt(z);if(std::abs(z+q.screenR*cur-screenAvailable)<.05)return Branch{lastEmission*(1-expPlate)/coeff.plateRef*std::max(0.,1+(p-t.va)/coeff.plateSlopeDen),cur};}}double low=0,high=screen,fl=-screen,fh=screenAt(screenAvailable)*q.screenR;double vs=screen,lastScreenCurrent=0;for(int j=0;j<(preciseScreen?48:(controls.eco?3:6));++j){vs=preciseScreen?(low+high)*.5:((fh>fl)?low+(high-low)*(-fl)/(fh-fl):low);lastScreenCurrent=screenAt(std::max(0.,vs-cathodeV));double f=vs+lastScreenCurrent*q.screenR-screen;if(std::abs(f)<(preciseScreen?1e-10:.05))break;if(f>0){high=vs;fh=f;fl*=.5;}else{low=vs;fl=f;fh*=.5;}} 
 #ifdef UHG_ISOLATION
  testScreenResidual=std::max(testScreenResidual,std::abs(vs+lastScreenCurrent*q.screenR-screen));
 #endif
@@ -215,7 +216,19 @@ const double knee=(1-expPlate)/coeff.plateRef;const double slope=std::max(0.,1+(
    }
  }
  for(int k=0;k<(controls.light?48:24);++k){double v=trialV;double f=residual(v);if(std::abs(f)<.00001){lo=hi=v;break;}if(f>0)lo=v;else hi=v;trialV=(lo+hi)*.5;if(controls.light&&k>0&&k%4!=3&&f!=oldF){double next=v-f*(v-oldV)/(f-oldF);if(next>lo&&next<hi)trialV=next;}oldV=v;oldF=f;}
- primaryV=(lo+hi)*.5;const bool reuse=cached&&cachedV==primaryV;auto a1=reuse?cachedA:branch(supply-primaryV*.5,g1),a2=reuse?cachedB:branch(supply+primaryV*.5,g2);double i1=a1.ip,i2=a2.ip;
+ primaryV=(lo+hi)*.5;
+ // A discontinuous approximate screen solution can defeat even a valid primary bracket.
+ // Retry only failed Light samples with a consistent, tightly converged screen solve.
+ if(controls.light && std::abs(residual(primaryV))>1e-5){
+   preciseScreen=true;lo=-2*supply;hi=2*supply;
+   double fl=residual(lo),fh=residual(hi);
+   for(int j=0;j<16&&(fl<0.||fh>0.);++j){if(fl<0.){lo*=2.;fl=residual(lo);}if(fh>0.){hi*=2.;fh=residual(hi);}}
+   if(fl>=0.&&fh<=0.){
+     for(int j=0;j<64;++j){double v=(lo+hi)*.5,f=residual(v);if(std::abs(f)<1e-5){lo=hi=v;break;}if(f>0.)lo=v;else hi=v;}
+     primaryV=(lo+hi)*.5;
+   }
+ }
+ const bool reuse=cached&&cachedV==primaryV;auto a1=reuse?cachedA:branch(supply-primaryV*.5,g1),a2=reuse?cachedB:branch(supply+primaryV*.5,g2);double i1=a1.ip,i2=a2.ip;
  
 #ifdef UHG_ISOLATION
  testPrimaryResidual=std::abs(((i1-i2)*q.pairs*.5-magI/magDen+reflectedHistory/loadZ)*reflectedZ-primaryV);
