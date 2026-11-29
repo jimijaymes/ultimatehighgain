@@ -3,7 +3,7 @@
 #include "JoseClip.h"
 #include <array>
 namespace uhg {
-enum class PreampModel { Marshall, Jose, Peavey5150, RectoOrange, RectoRed, RectoMulti, VHT, EVHBlue, EVHRed, DualRectifier, EVH5150III };
+enum class PreampModel { Marshall, Jose, Peavey5150, RectoOrange, RectoRed, RectoMulti, VHT, EVHBlue, EVHRed, DualRectifier, EVH5150III, AC50 };
 enum class EVHVoice { Blue, Red, BlueEL34, BlueStealth, RedStealth };
 inline PreampModel resolveEVH(PreampModel m,EVHVoice v){return m==PreampModel::EVH5150III?((v==EVHVoice::Red||v==EVHVoice::RedStealth)?PreampModel::EVHRed:PreampModel::EVHBlue):m;}
 enum class RectoVoice { EarlyOrange, EarlyRed, MultiWattModern, EarlyOrangeModern, EarlyRedVintage, MultiOrangeVintage, MultiOrangeModern, MultiRedVintage, RoadKing3Vintage, RoadKing3Modern, RoadKing4Vintage, RoadKing4Modern };
@@ -141,6 +141,38 @@ struct PreampStage {
  cath=next;i=solve(vg,cath,true);
  }else cath=i*s.rk;
  double plate=supply-i*s.rp;if(s.rk==39000&&s.rp==100000){if(plateFiltered==0)plateFiltered=plate;plateFiltered+=(dt/(dt+100000*1e-9))*(plate-plateFiltered);return plateFiltered;}return plate;
+ }
+};
+// AC50 OS/072-inspired circuit, independent implementation. Custom/Hot are provisional modifications.
+struct AC50Controls {int architecture=0,order=0,coupling=3,coupling2=2,tight=0,peak=0,extraR=1,extraC=1;bool brilliance=false,masterBypass=false;std::array<int,2> bright{0,2},shift{1,1},depth{2,2},eq{0,0},bypass{0,0};double bass2=.5,treble2=.5;};
+struct AC50EQ {
+ double h[3]{};
+ double process(double in,double dt,double bass,double treble,int shift,int depth,int mode){
+ if(mode==3)return in;
+ const double ct[]={22e-12,47e-12,100e-12,220e-12},rm[]={4700,6800,10000,15000};
+ double a[5][6]{};
+ auto stamp=[&](int i,int j,double g,double rhs=0.){if(i>=0){a[i][i]+=g;a[i][5]+=rhs;}if(j>=0){a[j][j]+=g;a[j][5]-=rhs;}if(i>=0&&j>=0){a[i][j]-=g;a[j][i]-=g;}};
+ auto cap=[&](int i,int j,double c,int k,double src=0.){double g=c/dt;stamp(i,j,g,g*(h[k]+src));};
+ stamp(0,-1,1./100000.,in/100000.);cap(1,-1,ct[std::clamp(shift,0,3)],0,in);cap(0,2,22e-9,1);cap(0,3,22e-9,2);
+ double b=audioPot(bass);stamp(2,3,1./(100+1e6*b));if(mode==0)stamp(3,-1,1./(100+1e6*(1-b)));if(mode!=2)stamp(3,-1,1./rm[std::clamp(depth,0,3)]);if(mode==1)stamp(2,-1,1./1e6);
+ stamp(1,4,1./(100+1e6*(1-treble)));stamp(4,2,1./(100+1e6*treble));stamp(4,-1,1./1.47e6);
+ for(int k=0;k<5;++k){int p=k;for(int j=k+1;j<5;++j)if(std::abs(a[j][k])>std::abs(a[p][k]))p=j;for(int j=k;j<6;++j)std::swap(a[k][j],a[p][j]);double d=a[k][k];if(std::abs(d)<1e-15)return 0.;for(int j=k;j<6;++j)a[k][j]/=d;for(int i=0;i<5;++i)if(i!=k){double f=a[i][k];for(int j=k;j<6;++j)a[i][j]-=f*a[k][j];}}
+ h[0]=a[1][5]-in;h[1]=a[0][5]-a[2][5];h[2]=a[0][5]-a[3][5];return a[4][5];
+ }
+};
+struct AC50Preamp {
+ std::array<PreampStage,7> s{};std::array<AC50EQ,2> eq{};double dc[2]{},mixDC=0;int active=-1,order=-1;
+ double process(double input,double supply,double dt,double g1,double g2,double b1,double t1,const AC50Controls& c,bool eco){
+ if(active!=c.architecture||order!=c.order){*this=AC50Preamp{};active=c.architecture;order=c.order;}
+ const double caps[]={0,47e-12,100e-12,120e-12,220e-12,470e-12,680e-12,1e-9,2.2e-9,4.7e-9},cc[]={470e-12,1e-9,2.2e-9,4.7e-9,10e-9,22e-9,47e-9},ck[]={0,0,.68e-6,4.7e-6,22e-6},r[]={820,1500,2700},ec[]={0,.68e-6,1e-6,4.7e-6,22e-6},pk[]={0,220e-12,470e-12,680e-12,1e-9,2.2e-9};
+ auto first=[&](int n,double v,double cap,double pot,double atten=1.){StageSpec p{100e3,n?1500.:2700.,c.bypass[n]?ck[c.bypass[n]]:(n?25e-6:0.),cap,470e3,atten,0};return s[n].process(v,supply,dt,p,audioPot(pot),caps[c.bright[n]],true,eco);};
+ auto driver=[&](int n,double v,double cap,double pot,int bright,double atten=1.){StageSpec p{100e3,1500,25e-6,cap,470e3,atten,0};return s[2+n].process(v,supply,dt,p,audioPot(pot),caps[bright],true,eco);};
+ auto tone=[&](int n,double v,double b,double t){double lo=0,hi=supply;for(int j=0;j<20;++j){double k=(lo+hi)*.5;if(triodeCurrent(supply-k,v-k)>k/56000.)lo=k;else hi=k;}double f=(lo+hi)*.5;if(dc[n]==0)dc[n]=f;dc[n]+=dt/(.022+dt)*(f-dc[n]);return eq[n].process(f-dc[n],dt,b,t,c.shift[n],c.depth[n],c.eq[n]);};
+ // Volumes after first stage; independent 470k mixing resistors into nominal 1M PI load.
+ if(c.architecture==0){StageSpec p{100e3,2700,c.bypass[0]?ck[c.bypass[0]]:0.,22e-9,1e6,1,0},q{100e3,1500,c.bypass[1]?ck[c.bypass[1]]:25e-6,22e-9,1e6,1,0};double a=s[0].process(input,supply,dt,p,1,0,false,eco),b=s[1].process(input,supply,dt,q,1,0,false,eco);a=driver(0,a,c.brilliance?500e-12:22e-9,g1,c.bright[0]);b=driver(1,b,500e-12,g2,c.bright[1]);return (tone(0,a,b1,t1)+tone(1,b,c.bass2,c.treble2))/(2.+.47);}
+ int n=c.order?1:0;StageSpec p{100e3,n?1500.:2700.,c.bypass[n]?ck[c.bypass[n]]:(n?25e-6:0.),22e-9,1e6,1,0};double v=s[0].process(input,supply,dt,p,1,0,false,eco);
+ StageSpec q{100e3,n?2700.:1500.,c.bypass[1-n]?ck[c.bypass[1-n]]:(n?0.:25e-6),cc[c.coupling],470e3,c.tight==2?.32:c.tight==1?.5:1.,pk[c.peak]};v=s[1].process(v,supply,dt,q,audioPot(g1),caps[c.bright[n]],true,eco);
+ if(c.architecture==2){StageSpec extra{100e3,r[c.extraR],ec[c.extraC],cc[c.coupling2],220e3,.319,0};v=s[4].process(v,supply,dt,extra,audioPot(g2),caps[c.bright[1-n]],true,eco);v=driver(0,v,22e-9,1,0);}else v=driver(0,v,cc[c.coupling2],g2,c.bright[1-n]);return tone(0,v,b1,t1);
  }
 };
 struct Preamp {
