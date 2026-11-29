@@ -69,7 +69,19 @@ struct Engine {
  // Provisional EL84 local rail conditioning; native EL84 hosts remain unchanged.
  double el84PlateDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::AC30&&m!=PowerModel::MiniRecto?std::max(0.,q.B-350.):0.;}
  double el84ScreenDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::AC30&&m!=PowerModel::MiniRecto?std::max(0.,q.screen-330.):0.;}
+ // Provisional native idle dissipation targets; validate against revision-specific bench data.
+ double nativeBiasFraction(PowerModel m) const {switch(m){case PowerModel::Peavey:return .35;case PowerModel::RectoVintage:case PowerModel::RectoModern:return .45;case PowerModel::VHT:return .50;case PowerModel::EVH:return .50;case PowerModel::MiniRecto:return .55;case PowerModel::AC50:return .60;case PowerModel::SLO:return .55;default:return .60;}}
  double biasFor(TubeData t,double v,double s){double lo=-200,hi=0;double target=std::min(t.idle,.65*t.rating/std::max(1.,v));for(int i=0;i<32;++i){double m=(lo+hi)*.5;if(plate(t,v,m,s)>target)hi=m;else lo=m;}return (lo+hi)*.5;}
+ double nativeFixedBias(PowerModel m,Tube chosen,TubeData t,const Circuit& q,double target){
+  double lo=-200.,hi=0.;
+  for(int i=0;i<32;++i){double vg=(lo+hi)*.5,ip=0.,is=0.,b=target;
+   for(int j=0;j<40;++j){double vp=std::max(1.,b-el84PlateDrop(m,chosen,q));double bus=std::max(0.,b-(q.B-q.screen)-2*q.pairs*is*100-el84ScreenDrop(m,chosen,q));double sl=0.,sh=bus;
+    for(int k=0;k<24;++k){double vs=(sl+sh)*.5;if(vs+q.screenR*screenCurrent(t,vp,vg,vs)>bus)sh=vs;else sl=vs;}
+    double vs=(sl+sh)*.5;ip=.5*ip+.5*plate(t,vp,vg,vs);is=.5*is+.5*screenCurrent(t,vp,vg,vs);b=.5*b+.5*std::clamp(target-q.supplyR*(2*q.pairs*(ip+is)+.008),target*.45,target);
+   }
+   double watts=ip*std::max(1.,b-el84PlateDrop(m,chosen,q));if(watts>nativeBiasFraction(m)*t.rating)hi=vg;else lo=vg;
+  }return (lo+hi)*.5;
+ }
  mutable bool railValid=false,railSpongy=false,railRect=false;
  mutable PreampModel railModel=PreampModel::Marshall;
  mutable double railValue=0.;
@@ -114,7 +126,7 @@ struct Engine {
  coeff.valid=true;coeff.dt=dt;coeff.model=m;coeff.tubeRect=controls.tubeRect;coeff.spongy=controls.spongy;
  auto chosen=controls.autoTube?(m==PowerModel::EVH&&controls.evhVoice==EVHVoice::BlueEL34?Tube::EL34:nativeTube(m)):controls.tube;
  if(!coeff.tubeValid||coeff.tube!=chosen){coeff.tubeValid=true;coeff.tube=chosen;coeff.tubeData=data(chosen);const auto& t=coeff.tubeData;coeff.share=t.is/t.ia;coeff.ref=1+2*valveExp.get(t.va/t.knee);coeff.u0=1.5*t.ia/t.gm;coeff.plateRef=1-valveExp.get(t.va/t.knee);coeff.plateSlopeDen=t.rp*t.ia;}
- const auto& t=coeff.tubeData;auto ps=coeff.ps;if(m==PowerModel::VHT&&controls.vhtReferenceNetwork){ps.coupling=47e-9;ps.gridLeak=100000.;}bool cathodeBias=m==PowerModel::AC30;double target=coeff.target;if(!ready||active!=chosen){auto biasData=t;if(m==PowerModel::VHT&&chosen==Tube::EL34)biasData.idle=.035;bias=biasFor(biasData,std::max(1.,target-el84PlateDrop(m,chosen,q)),std::max(1.,q.screen*target/q.B-el84ScreenDrop(m,chosen,q)));cathodeV=cathodeBias?-bias:0;grid1.charge=cathodeBias?0:-bias;grid2.charge=grid1.charge;active=chosen;ready=true;}
+ const auto& t=coeff.tubeData;auto ps=coeff.ps;if(m==PowerModel::VHT&&controls.vhtReferenceNetwork){ps.coupling=47e-9;ps.gridLeak=100000.;}bool cathodeBias=m==PowerModel::AC30;double target=coeff.target;if(!ready||active!=chosen){auto biasData=t;if(m==PowerModel::VHT&&chosen==Tube::EL34)biasData.idle=.035;bias=cathodeBias?biasFor(biasData,std::max(1.,target-el84PlateDrop(m,chosen,q)),std::max(1.,q.screen*target/q.B-el84ScreenDrop(m,chosen,q))):nativeFixedBias(m,chosen,t,q,target);cathodeV=cathodeBias?-bias:0;grid1.charge=cathodeBias?0:-bias;grid2.charge=grid1.charge;active=chosen;ready=true;}
  // 0 dBu = .775 Vrms; -14 dBFS sine = .1995 peak.
  double v=x*5.493063;
  if(!controls.powerOnly){
