@@ -144,7 +144,7 @@ struct PreampStage {
  }
 };
 // AC50 OS/072-inspired circuit, independent implementation. Custom/Hot are provisional modifications.
-struct AC50Controls {int architecture=0,order=0,coupling=3,coupling2=2,tight=0,peak=0,extraR=1,extraC=1;bool brilliance=false,masterBypass=false;std::array<int,2> bright{0,2},shift{1,1},depth{2,2},eq{0,0},bypass{0,0};double bass2=.5,treble2=.5;};
+struct AC50Controls {int solver=0,architecture=0,order=0,coupling=3,coupling2=2,tight=0,peak=0,extraR=1,extraC=1;bool brilliance=false,masterBypass=false;std::array<int,2> bright{0,2},shift{1,1},depth{2,2},eq{0,0},bypass{0,0};double bass2=.5,treble2=.5;};
 struct AC50EQ {
  double h[3]{};
  double process(double in,double dt,double bass,double treble,int shift,int depth,int mode){
@@ -172,24 +172,39 @@ struct AC50Link {
  }
 };
 struct AC50Triode {
- double cath=0,plate=0,follower=0;bool ready=false;
- double process(double grid,double supply,double dt,double rk,double ck,bool driveFollower=false){
- auto solve=[&](double k){double lo=0,hi=supply;for(int j=0;j<24;++j){double p=(lo+hi)*.5,ig=0;if(driveFollower){double fl=0,fh=supply;for(int z=0;z<16;++z){double f=(fl+fh)*.5;double gi=std::max(0.,p-f-.5)/68000.;if(triodeCurrent(supply-f,p-f)+gi>f/56000.)fl=f;else fh=f;}follower=(fl+fh)*.5;ig=std::max(0.,p-follower-.5)/68000.;}double i=triodeCurrent(p-k,grid-k);if((supply-p)/100000.>i+ig)lo=p;else hi=p;}return (lo+hi)*.5;};
- if(!ready){double lo=0,hi=20;for(int j=0;j<20;++j){double k=(lo+hi)*.5,p=solve(k);if(triodeCurrent(p-k,grid-k)>k/rk)lo=k;else hi=k;}cath=(lo+hi)*.5;ready=true;}
- if(ck>0){plate=solve(cath);double i=triodeCurrent(plate-cath,grid-cath);cath=(cath+dt*i/ck)/(1+dt/(rk*ck));}
- else{double lo=0,hi=std::max(20.,grid+10.);for(int j=0;j<20;++j){double k=(lo+hi)*.5,p=solve(k);if(triodeCurrent(p-k,grid-k)>k/rk)lo=k;else hi=k;}cath=(lo+hi)*.5;}
- plate=solve(cath);return driveFollower?follower:plate;
+ double cath=0,plate=0,follower=0,current=0;bool ready=false;
+ // Warm-started safeguarded Newton solve, with analytic derivative of the existing triode law.
+ static double solveCurrent(double grid,double supply,double base,double resistance,double cathR,double guess){
+ constexpr double K=.0012/(1.125*1.0606601717798212);
+ double lo=0,hi=std::max(0.,(supply-base)/resistance),i=std::clamp(guess,lo,hi);
+ for(int n=0;n<16;++n){double vp=supply-base-resistance*i,vg=grid-base-cathR*i,u=std::max(0.,1.125+vg+2+(vp-250)/100),root=std::sqrt(u),knee=std::clamp(vp/10.,0.,1.);double f=K*u*root*knee-i;if(std::abs(f)<1e-10)break;if(f>0)lo=i;else hi=i;double d=1+1.5*K*root*(cathR+resistance/100)*knee;if(vp>0&&vp<10)d+=K*u*root*resistance/10.;double next=i+f/d;i=next>lo&&next<hi?next:(lo+hi)*.5;}return i;
+ }
+ double process(double grid,double supply,double dt,double rk,double ck,bool driveFollower=false,bool coupled=false){
+ if(!ready){current=solveCurrent(0,supply,0,100000.+rk,rk,0);cath=current*rk;plate=supply-current*100000.;follower=plate;ready=true;}
+ double base=0,cr=rk;if(ck>0){double h=dt/ck,den=1+h/rk;base=cath/den;cr=h/den;}
+ // Default: original independent gain-stage and follower approach.
+ current=solveCurrent(grid,supply,base,100000.+cr,cr,current);
+ double p=supply-100000.*current;
+ if(driveFollower){
+ auto follow=[&](double v,double guess){double lo=0,hi=supply,k=std::clamp(guess,lo,hi);for(int j=0;j<12;++j){double gi=coupled?std::max(0.,v-k-.5)/68000.:0.;double f=triodeCurrent(supply-k,v-k)+gi-k/56000.;if(std::abs(f)<1e-10)break;if(f>0)lo=k;else hi=k;double eps=.01,d=(triodeCurrent(supply-k-eps,v-k-eps)-triodeCurrent(supply-k,v-k))/eps-1./56000.-(gi>0?1./68000.:0.);double next=k-f/d;k=next>lo&&next<hi?next:(lo+hi)*.5;}return k;};
+ follower=follow(p,follower);
+ if(coupled){ // Solve plate KCL including follower grid current, warm-started.
+ double lo=0,hi=supply;
+ for(int j=0;j<12;++j){follower=follow(p,follower);double ig=std::max(0.,p-follower-.5)/68000.;double k=base+cr*current;double ip=triodeCurrent(p-k,grid-k);double residual=(supply-p)/100000.-ip-ig;if(std::abs(residual)<1e-9){current=ip;break;}if(residual>0)lo=p;else hi=p;double eps=.01;double f2=follow(std::min(supply,p+eps),follower);double ig2=std::max(0.,p+eps-f2-.5)/68000.;double d=-1./100000.-(triodeCurrent(p+eps-k,grid-k)-ip)/eps-(ig2-ig)/eps;double next=p-residual/d;p=next>lo&&next<hi?next:(lo+hi)*.5;current=ip;}follower=follow(p,follower);current=std::max(0.,(supply-p)/100000.-std::max(0.,p-follower-.5)/68000.);
+ }
+ }
+ cath=base+cr*current;plate=p;return driveFollower?follower:plate;
  }
 };
 struct AC50Preamp {
- std::array<AC50Triode,5> s{};std::array<AC50Link,5> links{};std::array<AC50EQ,2> eq{};double dc[2]{},mixDC=0;int active=-1,order=-1;
+ std::array<AC50Triode,5> s{};std::array<AC50Link,5> links{};std::array<AC50EQ,2> eq{};double dc[2]{},mixDC=0;int active=-1,order=-1,solver=-1;
  double process(double input,double supply,double dt,double g1,double g2,double b1,double t1,const AC50Controls& c,bool eco){
- (void)eco;if(active!=c.architecture||order!=c.order){*this=AC50Preamp{};active=c.architecture;order=c.order;}
+ (void)eco;if(active!=c.architecture||order!=c.order||solver!=c.solver){*this=AC50Preamp{};active=c.architecture;order=c.order;solver=c.solver;}
  const double caps[]={0,47e-12,100e-12,120e-12,220e-12,470e-12,680e-12,1e-9,2.2e-9,4.7e-9},cc[]={470e-12,1e-9,2.2e-9,4.7e-9,10e-9,22e-9,47e-9},ck[]={0,0,.68e-6,4.7e-6,22e-6},r[]={820,1500,2700},ec[]={0,.68e-6,1e-6,4.7e-6,22e-6},pk[]={0,220e-12,470e-12,680e-12,1e-9,2.2e-9};
  // Separate nominal rail nodes; scale together with existing preamp supply.
  double rail1=supply*(300./390.),rail2=supply;
  auto inputStage=[&](int slot,int n,double v){return s[slot].process(v,rail1,dt,2700.,c.bypass[n]?ck[c.bypass[n]]:0.);};
- auto driver=[&](int slot,double v){return s[slot].process(v,rail2,dt,1500.,25e-6,true);};
+ auto driver=[&](int slot,double v){return s[slot].process(v,rail2,dt,1500.,25e-6,true,c.solver==1);};
  auto tone=[&](int n,double v,double b,double t){if(dc[n]==0)dc[n]=v;dc[n]+=dt/(.022+dt)*(v-dc[n]);return eq[n].process(v-dc[n],dt,b,t,c.shift[n],c.depth[n],c.eq[n]);};
  auto link=[&](int slot,double v,double cap,double pot,double bright,double series,double shunt,double leak,int dest){return links[slot].process(v,dt,cap,audioPot(pot),bright,series+38000.,shunt,leak,s[dest].cath);};
  if(c.architecture==0){double a=inputStage(0,0,input),b=inputStage(1,1,input);a=driver(2,link(0,a,c.brilliance?500e-12:22e-9,g1,caps[c.bright[0]],0,0,1e6,2));b=driver(3,link(1,b,500e-12,g2,caps[c.bright[1]],0,0,1e6,3));return (tone(0,a,b1,t1)+tone(1,b,c.bass2,c.treble2))/(2.+.47);}
