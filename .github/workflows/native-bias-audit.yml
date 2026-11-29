@@ -67,6 +67,7 @@ jobs:
             void print(int n){double f=std::hypot(re[0],im[0])*std::sqrt(2.)/n,h=0;for(int j=1;j<harmonicLimit;++j)h+=2*(re[j]*re[j]+im[j]*im[j])/(double(n)*n);std::cout<<','<<sum/n<<','<<lo<<','<<hi<<','<<f<<','<<(f>1e-12?100*std::sqrt(h)/f:-1);for(int j=1;j<10;++j)std::cout<<','<<std::hypot(re[j],im[j])*std::sqrt(2.)/n;}
           };
           int main(int argc,char**argv){
+            if(argc!=5){std::cerr<<"Expected presence frequency variant model\n";return 2;}
             int m=std::atoi(argv[4]); double presence=std::atof(argv[1])/100., frequency=std::atof(argv[2]); int variant=std::atoi(argv[3]);constexpr double rate=48000,tau=6.283185307179586; harmonicLimit=std::min(10,int((rate/2-1)/frequency));constexpr int warm=24000,n=2400;
             std::cout<<std::setprecision(12)<<"variant,presence,frequency,model,mode,drive,rail,bias,plate1_r,plate2_r,tail_r,bias_r,coupling,grid_leak,grid_stop";
             for(auto label:{"pi1","pi2","diff","grid1","grid2","grid_diff","speaker"}){for(auto field:{"dc","min","max","fund","thd","h2","h3","h4","h5","h6","h7","h8","h9","h10"})std::cout<<','<<label<<'_'<<field;}std::cout<<'\n';
@@ -94,7 +95,7 @@ jobs:
           CPP
           g++ -std=c++17 -O3 -I. pi_audit.cpp -o pi_audit
       - name: Execute PI sweep
-        run: ./pi_audit ${{ matrix.presence }} ${{ matrix.frequency }} ${{ matrix.variant }} > results/pi.csv
+        run: ./pi_audit ${{ matrix.presence }} ${{ matrix.frequency }} ${{ matrix.variant }} ${{ matrix.model }} > results/pi.csv
       - name: Render plots
         run: |
           python3 -m pip install matplotlib pandas
@@ -118,5 +119,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bias-${{ matrix.model }}-${{ matrix.presence }}-${{ matrix.frequency }}-${{ matrix.variant }} ${{ matrix.model }}
+          name: bias-${{ matrix.model }}-${{ matrix.presence }}-${{ matrix.frequency }}-${{ matrix.variant }}
           path: results/
