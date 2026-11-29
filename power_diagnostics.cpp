@@ -26,7 +26,7 @@ template<class E,class M> bool run(M model,int mode,int path,bool nofb,int rate,
 int main(int argc,char** argv){const bool full=argc>1&&std::string(argv[1])=="--full";bool ok=true;std::cout<<std::setprecision(10)<<"model,cpu,path,no_feedback,rate,hz,input_vrms,dc,ac_rms,peak,fund_rms,thd_pct,thdn_pct,watts_resistive,bplus_min,bplus_max,screen,bias,seconds,ok,setting,tube,network,vht_gain\n";
  // Focused feedback comparison; full matrix retained below via --full.
  if(!full){
- for(int m:{0})for(int tube:{0,2})for(int mode:{0,3})for(bool nofb:{false,true})for(double v:{.01,.025,.05,.1,.2,.4,.775,1.,2.,3.,4.,6.,8.,12.,16.,24.,32.})
+ for(int m:{0,2,3,6,7})for(int tube:{1})for(int mode:{0,3})for(bool nofb:{false,true})for(double v:{.01,.025,.05,.1,.2,.4,.775,1.,2.,3.,4.,6.,8.,12.,16.,24.,32.})
  ok=run<uhg::Engine>(static_cast<uhg::PowerModel>(m),mode,2,nofb,48000,1000,v,0,tube)&&ok;
  return ok?0:1;
  }
