@@ -1,4 +1,4 @@
-name: AC50 classic versus coupled solver tightened high gain
+name: AC50 corrected bright networks and third stage
 on:
   push:
     paths:

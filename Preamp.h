@@ -144,7 +144,7 @@ struct PreampStage {
  }
 };
 // AC50 OS/072-inspired circuit, independent implementation. Custom/Hot are provisional modifications.
-struct AC50Controls {int solver=0,architecture=0,order=0,coupling=3,coupling2=2,tight=0,peak=0,extraR=1,extraC=1;bool brilliance=false,masterBypass=false;std::array<int,2> bright{0,2},shift{1,1},depth{2,2},eq{0,0},bypass{0,0};double bass2=.5,treble2=.5;};
+struct AC50Controls {int solver=0,architecture=0,order=0,coupling=3,coupling2=2,tight=0,peak=0,extraR=2,extraC=2,smooth=2;bool brilliance=false,masterBypass=false;std::array<int,2> bright{0,2},shift{1,1},depth{2,2},eq{0,0},bypass{0,0};double bass2=.5,treble2=.5;};
 struct AC50EQ {
  double h[3]{};
  double process(double in,double dt,double bass,double treble,int shift,int depth,int mode){
@@ -162,13 +162,21 @@ struct AC50EQ {
 };
 // AC50-specific coupling and volume network. Backward Euler, explicit source and shunt loads.
 struct AC50Link {
- double charge=0,brightCharge=0;bool ready=false;
- double process(double in,double dt,double cap,double pos,double bright,double series,double shunt,double gridLeak,double cath){
+ double charge=0,brightCharge=0,peakCharge=0;bool ready=false;
+ double process(double in,double dt,double cap,double pos,double bright,double series,double shunt,double gridLeak,double cath,double peaker=0.,double potR=470000.,double sourceR=38000.){
  if(!ready){charge=in;ready=true;}
- double gc=cap/dt,gb=bright/dt,gt=1./std::max(1.,series+470000.*(1-pos)),gl=1./std::max(1.,470000.*pos)+1./gridLeak+(shunt>0?1./shunt:0.);
- double g=gt+gb,den=gc+g,rhs=gc*(in-charge),effective=g*gc/den,drive=g*rhs/den-gb*brightCharge*gc/den;
- double v=drive/(effective+gl),threshold=cath+.5;if(v>threshold)v=(drive+threshold/68000.)/(effective+gl+1./68000.);
- double node=(rhs+g*v+gb*brightCharge)/den;charge=in-node;brightCharge=node-v;return v;
+ // Source -> coupling cap -> source resistance -> series resistor (peaker)
+ // -> volume upper leg (bright cap) -> grid, lower pot and grid leak.
+ double gc=cap/dt,gp=peaker/dt,gb=bright/dt;
+ double gs=1./std::max(1.,sourceR),gr=1./std::max(1.,series),gt=1./std::max(1.,potR*(1-pos));
+ double gl=1./std::max(1.,potR*pos)+1./gridLeak+(shunt>0?1./shunt:0.);
+ // Reduce series companion branches to equivalent Norton source.
+ double z0=1./gc,z1=1./gs,z2=1./(gr+gp),z3=1./(gt+gb);
+ double emf=in-charge-gp*peakCharge*z2-gb*brightCharge*z3;
+ double g=1./(z0+z1+z2+z3),drive=g*emf;
+ double v=drive/(g+gl),threshold=cath+.5;
+ if(v>threshold)v=(drive+threshold/68000.)/(g+gl+1./68000.);
+ double i=g*(emf-v);charge+=i*z0;peakCharge=(i+gp*peakCharge)*z2;brightCharge=(i+gb*brightCharge)*z3;return v;
  }
 };
 struct AC50Triode {
@@ -197,20 +205,20 @@ struct AC50Triode {
  }
 };
 struct AC50Preamp {
- std::array<AC50Triode,5> s{};std::array<AC50Link,5> links{};std::array<AC50EQ,2> eq{};double dc[2]{},mixDC=0;int active=-1,order=-1,solver=-1;
+ std::array<AC50Triode,5> s{};std::array<AC50Link,5> links{};std::array<AC50EQ,2> eq{};double dc[2]{},mixDC=0,extraPlate=0;int active=-1,order=-1,solver=-1;
  double process(double input,double supply,double dt,double g1,double g2,double b1,double t1,const AC50Controls& c,bool eco){
  (void)eco;if(active!=c.architecture||order!=c.order||solver!=c.solver){*this=AC50Preamp{};active=c.architecture;order=c.order;solver=c.solver;}
- const double caps[]={0,47e-12,100e-12,120e-12,220e-12,470e-12,680e-12,1e-9,2.2e-9,4.7e-9},cc[]={470e-12,1e-9,2.2e-9,4.7e-9,10e-9,22e-9,47e-9},ck[]={0,0,.68e-6,4.7e-6,22e-6},r[]={820,1500,2700},ec[]={0,.68e-6,1e-6,4.7e-6,22e-6},pk[]={0,220e-12,470e-12,680e-12,1e-9,2.2e-9};
+ const double caps[]={0,47e-12,100e-12,120e-12,220e-12,470e-12,680e-12,1e-9,2.2e-9,4.7e-9},cc[]={470e-12,1e-9,2.2e-9,4.7e-9,10e-9,22e-9,47e-9},ck[]={0,0,.68e-6,4.7e-6,22e-6},r[]={820,1500,2700,3000,10000},ec[]={0,.68e-6,1e-6,4.7e-6,22e-6},pk[]={0,220e-12,470e-12,680e-12,1e-9,2.2e-9};
  // Separate nominal rail nodes; scale together with existing preamp supply.
  double rail1=supply*(300./390.),rail2=supply;
  auto inputStage=[&](int slot,int n,double v){return s[slot].process(v,rail1,dt,2700.,c.bypass[n]?ck[c.bypass[n]]:0.);};
- auto driver=[&](int slot,double v){return s[slot].process(v,rail2,dt,1500.,25e-6,true,c.solver==1);};
+ auto driver=[&](int slot,double v){return s[slot].process(v,rail2,dt,1500.,c.architecture==0?25e-6:0.,true,c.solver==1);};
  auto tone=[&](int n,double v,double b,double t){if(dc[n]==0)dc[n]=v;dc[n]+=dt/(.022+dt)*(v-dc[n]);return eq[n].process(v-dc[n],dt,b,t,c.shift[n],c.depth[n],c.eq[n]);};
- auto link=[&](int slot,double v,double cap,double pot,double bright,double series,double shunt,double leak,int dest){return links[slot].process(v,dt,cap,audioPot(pot),bright,series+38000.,shunt,leak,s[dest].cath);};
+ auto link=[&](int slot,double v,double cap,double pot,double bright,double series,double shunt,double leak,int dest,double peaker=0.){return links[slot].process(v,dt,cap,audioPot(pot),bright,series,shunt,leak,s[dest].cath,peaker);};
  if(c.architecture==0){double a=inputStage(0,0,input),b=inputStage(1,1,input);a=driver(2,link(0,a,c.brilliance?500e-12:22e-9,g1,caps[c.bright[0]],0,0,1e6,2));b=driver(3,link(1,b,500e-12,g2,caps[c.bright[1]],0,0,1e6,3));return (tone(0,a,b1,t1)+tone(1,b,c.bass2,c.treble2))/(2.+.47);}
  int n=c.order?1:0;double v=inputStage(0,n,input);double shunt=c.tight==2?220000.:c.tight==1?470000.:0.;
- v=link(0,v,c.architecture==2?cc[std::max(0,c.coupling-2)]:cc[c.coupling],g1,caps[c.bright[n]]+pk[c.peak],c.architecture==2?1000000.:0.,shunt,470000.,1);v=inputStage(1,1-n,v);
- if(c.architecture==2){v=link(1,v,cc[c.coupling2],g2,caps[c.bright[1-n]],1000000.,0,220000.,4);v=s[4].process(v,rail2,dt,r[c.extraR],ec[c.extraC]);v=link(2,v,22e-9,1.,0,0,0,1e6,2);}
+ v=link(0,v,c.architecture==2?cc[std::max(0,c.coupling-2)]:cc[c.coupling],g1,caps[c.bright[n]],c.architecture==2?1000000.:0.,shunt,470000.,1,pk[c.peak]);v=inputStage(1,1-n,v);
+ if(c.architecture==2){v=link(1,v,cc[c.coupling2],g2,caps[c.bright[1-n]],1000000.,0,220000.,4);v=s[4].process(v,rail2,dt,r[c.extraR],c.extraR==4?0.:ec[c.extraC]);const double smoothCaps[]={0,250e-12,500e-12,1000e-12};double tau=38000.*smoothCaps[std::clamp(c.smooth,0,3)];if(extraPlate==0)extraPlate=v;extraPlate+=(dt/(dt+tau))*(v-extraPlate);v=links[2].process(extraPlate,dt,22e-9,1.,0,470000.,0,470000.,s[2].cath,0.,1e12);}
  else v=link(1,v,cc[c.coupling2],g2,caps[c.bright[1-n]],0,0,1e6,2);
  return tone(0,driver(2,v),b1,t1);
  }
