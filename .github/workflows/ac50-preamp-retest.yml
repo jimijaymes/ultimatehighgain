@@ -1,4 +1,4 @@
-name: AC50 classic versus coupled solver
+name: AC50 classic versus coupled solver tightened high gain
 on:
   push:
     paths:
