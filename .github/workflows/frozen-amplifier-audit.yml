@@ -1,0 +1,40 @@
+name: Frozen amplifier audit stage 1
+on:
+  push:
+    paths:
+      - '.github/workflows/frozen-amplifier-audit.yml'
+  workflow_dispatch:
+jobs:
+  existing-diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        baseline: [c0c9900757d777fada61c7e8bb61e68a79200f42, cc71932c52c5734addf9d9a1ed8bde428a8f0bf4]
+        target: [bias_audit, feedback_stability, ac30_isolation, preamp_test, architecture_test, evh_test, stability_test, light_compare, power_diagnostics]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.baseline }}
+      - name: Compile frozen target
+        run: |
+          mkdir -p results
+          git rev-parse HEAD > results/sha.txt
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target ${{ matrix.target }} --parallel 2
+      - name: Execute and preserve output
+        shell: bash
+        run: |
+          set +e
+          args=()
+          if [[ "${{ matrix.target }}" == power_diagnostics ]]; then args+=(--full); fi
+          stdbuf -oL ./build/${{ matrix.target }} "${args[@]}" > results/output.txt 2>&1
+          rc=$?
+          echo "$rc" > results/exit-code.txt
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audit-${{ matrix.baseline }}-${{ matrix.target }}
+          path: results/
