@@ -34,7 +34,7 @@ default: break;}return q;}
 inline bool nativeDepth(PowerModel m,EVHVoice voice){return m==PowerModel::VHT||m==PowerModel::Peavey||m==PowerModel::SLO||(m==PowerModel::EVH&&(voice==EVHVoice::BlueEL34||voice==EVHVoice::BlueStealth||voice==EVHVoice::RedStealth));}
 inline Tube nativeTube(PowerModel m){switch(m){case PowerModel::VHT:return Tube::KT88;case PowerModel::AC30:case PowerModel::MiniRecto:return Tube::EL84;case PowerModel::Peavey:case PowerModel::RectoVintage:case PowerModel::RectoModern:case PowerModel::EVH:case PowerModel::SLO:return Tube::L6;default:return Tube::EL34;}}
 inline PhaseInverterSpec inverterSpec(PowerModel m){PhaseInverterSpec p;switch(m){case PowerModel::RectoVintage:case PowerModel::RectoModern:p.coupling=47e-9;p.gridStop=1500;break;case PowerModel::AC30:p.plate1=100000;p.plate2=100000;p.tail=48200;p.biasR=1200;p.coupling=150e-9;p.gridStop=1500;break;case PowerModel::MiniRecto:case PowerModel::Peavey:case PowerModel::EVH:p.coupling=47e-9;p.gridStop=1500;break;case PowerModel::VHT:case PowerModel::SLO:p.coupling=100e-9;p.gridStop=2200;break;default:break;}return p;}
-struct Controls {bool vhtBuffered=true;double ac30CathodeR=47.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::Marshall;double resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::Marshall; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; JoseArchitecture joseArchitecture=JoseArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; RectoVoice rectoVoice=RectoVoice::EarlyRed; EVHVoice evhVoice=EVHVoice::Blue;};
+struct Controls {bool vhtBuffered=true;bool vhtCathodyne=true;double ac30CathodeR=47.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::Marshall;double resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::Marshall; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; JoseArchitecture joseArchitecture=JoseArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; RectoVoice rectoVoice=RectoVoice::EarlyRed; EVHVoice evhVoice=EVHVoice::Blue;};
 struct Triode {
  double cap=0, blocking=0;
  double process(double input,double dt,double supply,double cathodeR){
@@ -134,6 +134,22 @@ struct Engine {
  // Bias supply and exact driver load line require revision-specific schematic validation.
  double piRail(PowerModel m) const {return m==PowerModel::VHT&&controls.vhtBuffered?375.*supply/500.:supply*.72;}
  double vhtDriver(double drive) const {const double swing=std::max(1.,0.24*supply);const double x=0.97*drive;const double knee=0.85*swing;const double a=std::abs(x);if(a<=knee)return x;const double room=swing-knee;return std::copysign(knee+room*(-std::expm1(-(a-knee)/room)),x);}
+ // Reduced-order VHT reference: voltage amplifier followed by a balanced split-load triode.
+ // Provisional AC operating point, not verified factory component values.
+ void splitPhase(double input,double feedback,PowerModel m,const PhaseInverterSpec& ps,bool eco,double& a,double& b){
+  if(m!=PowerModel::VHT||!controls.vhtCathodyne){pi.process(input,feedback,piRail(m),dt,a,b,ps,eco);return;}
+  const double rail=piRail(m);
+  // Equal plate/cathode loads; reserve plate-cathode voltage at maximum current.
+  const double idleDrop=rail*0.225, minPlateCath=rail*0.10;
+  const double positiveRoom=(rail-minPlateCath)*0.5-idleDrop;
+  const double negativeRoom=idleDrop;
+  const double drive=32.0*(input-feedback);
+  // Linear central region, smooth approach to physical swing limits.
+  const auto softSwing=[](double x,double limit){const double knee=0.8*limit;return x<=knee?x:knee+(limit-knee)*(-std::expm1(-(x-knee)/(limit-knee)));};
+  const double split=drive>=0.?softSwing(0.97*drive,positiveRoom):-softSwing(-0.97*drive,negativeRoom);
+  // Match existing engine polarity so global feedback remains negative.
+  a=split;b=-split;
+ }
  double detailedTrial(double v,PowerModel m,const Circuit& q,const TubeData& t,const PhaseInverterSpec& ps,bool cathodeBias,double target,double terminal){
 #ifdef UHG_ISOLATION
  if(freezeCath)cathodeV=testCath;
@@ -142,7 +158,7 @@ struct Engine {
  testScreenResidual=0.;
 #endif
  double feedback=(controls.disableFeedback||activePower==PowerModel::RectoModern||activePower==PowerModel::AC30)?0.:presenceNet.process(terminal*coeff.feedbackScale,dt,q.feedbackR,q.feedbackGround,coeff.presenceR,q.presenceC,nativeDepth(m,controls.evhVoice)?controls.resonance:0.);
- double d1,d2;if(controls.inverterOnly){pi.process(v,0.,piRail(m),dt,d1,d2,ps,controls.eco);return (d1-d2)/100.*0.251188643150958;}pi.process(v,feedback,piRail(m),dt,d1,d2,ps,controls.eco);
+ double d1,d2;if(controls.inverterOnly){splitPhase(v,0.,m,ps,controls.eco,d1,d2);return (d1-d2)/100.*0.251188643150958;}splitPhase(v,feedback,m,ps,controls.eco,d1,d2);
  if(m==PowerModel::AC30){d1=-d1;d2=-d2; // Physical plate AC polarity; native open loop has no feedback sign dependency.
  double diff=d1-d2;double sourceR=100000.;double a=coeff.cutA;double i=(diff-cutState)/coeff.cutDen;cutState+=a*i;d1-=i*sourceR*.5;d2+=i*sourceR*.5;}
  // Modern presence belongs to the preamp; no invented PI high-cut in power-only or modular mode.
@@ -203,7 +219,7 @@ struct Engine {
  const double low=economyLow,cap=economyCap,ind=economyInd,coil=economyCoil,cut=cutState,modern=modernState;
  auto trial=[&](double terminal){pi=oldPI;presenceNet=oldPresence;economyLow=low;economyCap=cap;economyInd=ind;economyCoil=coil;cutState=cut;modernState=modern;
  double feedback=closed?presenceNet.process(terminal*coeff.feedbackScale,dt,q.feedbackR,q.feedbackGround,coeff.presenceR,q.presenceC,nativeDepth(m,controls.evhVoice)?controls.resonance:0.):0.;
- double a,b;pi.process(input,feedback,piRail(m),dt,a,b,ps,true);
+ double a,b;splitPhase(input,feedback,m,ps,true,a,b);
  if(m==PowerModel::VHT&&controls.vhtBuffered){a=vhtDriver(a);b=vhtDriver(b);}
  if(m==PowerModel::AC30){double i=(a-b-cutState)/coeff.cutDen;cutState+=coeff.cutA*i;a-=i*50000.;b+=i*50000.;}
  // Modern presence belongs to the preamp; no invented PI high-cut in power-only or modular mode.
