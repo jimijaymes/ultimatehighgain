@@ -1,0 +1,26 @@
+name: AC50 preamp correction retest
+on:
+  push:
+    paths:
+      - '.github/workflows/ac50-preamp-retest.yml'
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [8,10,11]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p results
+          git rev-parse HEAD > results/sha.txt
+          g++ -std=c++17 -O3 -I. release_frequency.cpp -o sweep
+          ./sweep ${{ matrix.model }} 1 48000 > results/sweep.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ac50-retest-${{ matrix.model }}
+          path: results/
