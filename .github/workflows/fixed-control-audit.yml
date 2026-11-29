@@ -1,0 +1,48 @@
+name: Fixed input amplifier control audit
+on:
+  push:
+    paths:
+      - '.github/workflows/fixed-control-audit.yml'
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14]
+        section: [0,1,2,3,5]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p results
+          git rev-parse HEAD > results/sha.txt
+          g++ -std=c++17 -O3 -I. fixed_control_audit.cpp -o sweep
+          for g in $(seq 0 10); do
+            ./sweep ${{ matrix.model }} ${{ matrix.section }} 48000 0 "$g" > "results/gain-$g.csv"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gain-${{ matrix.model }}-${{ matrix.section }}
+          path: results/
+  eq:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14]
+        control: [1,2,3,4,5]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p results
+          g++ -std=c++17 -O3 -I. fixed_control_audit.cpp -o sweep
+          ./sweep ${{ matrix.model }} 0 48000 ${{ matrix.control }} 5 > results/eq.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eq-${{ matrix.model }}-${{ matrix.control }}
+          path: results/
