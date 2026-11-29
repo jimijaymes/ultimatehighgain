@@ -133,7 +133,7 @@ struct Engine {
  // Provisional AC-equivalent 12AT7 follower: finite swing and source impedance.
  // Bias supply and exact driver load line require revision-specific schematic validation.
  double piRail(PowerModel m) const {return m==PowerModel::VHT&&controls.vhtBuffered?375.*supply/500.:supply*.72;}
- double vhtDriver(double drive) const {const double swing=0.24*supply;return swing*std::tanh(0.97*drive/std::max(1.,swing));}
+ double vhtDriver(double drive) const {const double swing=std::max(1.,0.24*supply);const double x=0.97*drive;const double knee=0.85*swing;const double a=std::abs(x);if(a<=knee)return x;const double room=swing-knee;return std::copysign(knee+room*(-std::expm1(-(a-knee)/room)),x);}
  double detailedTrial(double v,PowerModel m,const Circuit& q,const TubeData& t,const PhaseInverterSpec& ps,bool cathodeBias,double target,double terminal){
 #ifdef UHG_ISOLATION
  if(freezeCath)cathodeV=testCath;
