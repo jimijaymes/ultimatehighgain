@@ -126,5 +126,22 @@ struct PhaseInverter {
   o1=dc1-a[0];o2=dc2-b[0];
  }
 };
-struct GridCoupling {double charge=0,keyDt=0,keyC=0,keyR=0,keyRs=0,gc=0,g=0,conductingG=0;double process(double drive,double bias,double dt,PhaseInverterSpec spec={},double threshold=0){double c=spec.coupling,r=spec.gridLeak,rs=spec.gridStop;if(dt!=keyDt||c!=keyC||r!=keyR||rs!=keyRs){keyDt=dt;keyC=c;keyR=r;keyRs=rs;gc=c/dt;g=1/r+gc;conductingG=g+1/rs;}const double rhs=bias/r+gc*(drive-charge);double v=rhs/g; if(v>threshold)v=(rhs+threshold/rs)/conductingG;charge=drive-v;return v;}};
+struct GridCoupling {
+ double charge=0,keyDt=0,keyC=0,keyR=0,keyRs=0,keySource=-1,gc=0,g=0,conductingG=0,capG=0;
+ double process(double drive,double bias,double dt,PhaseInverterSpec spec={},double threshold=0,double sourceR=0){
+  const double c=spec.coupling,r=spec.gridLeak,rs=spec.gridStop;
+  if(dt!=keyDt||c!=keyC||r!=keyR||rs!=keyRs||sourceR!=keySource){
+   keyDt=dt;keyC=c;keyR=r;keyRs=rs;keySource=sourceR;
+   gc=c/dt;capG=1/(sourceR+1/gc);g=1/r+capG;conductingG=g+1/rs;
+  }
+  const double rhs=bias/r+capG*(drive-charge);
+  double node=rhs/g;
+  if(node>threshold)node=(rhs+threshold/rs)/conductingG;
+  const double current=capG*(drive-charge-node);
+  charge+=current/gc;
+  // The grid stopper lies between the bias-return node and conducting grid.
+  // Retain the existing ideal conduction approximation for this A/B.
+  return node;
+ }
+};
 }
