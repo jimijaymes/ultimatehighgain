@@ -251,9 +251,11 @@ struct Preamp {
  if(model==PreampModel::Jose&&joseAdd&&arch!=JoseArchitecture::Stock&&p.count==3){
  for(int k=p.count;k>1;--k)p.stages[k]=p.stages[k-1];
  p.stages[1]=preampSpec(PreampModel::Jose).stages[1];
- // Pre-EQ master variant: additional interstage attenuation before the added triode.
- // Provisional 6 dB reduction of the unloaded divider ratio; preserve grid loading.
- if(!postEQ)p.stages[1].atten*=0.5;
+ // Both master positions: pad the input and output of the optional triode.
+ // Nominal 6 dB unloaded divider reduction per side; actual loading is solved.
+ // These local stage specs are modified only while the optional triode is inserted.
+ p.stages[1].atten*=0.5;
+ p.stages[2].atten*=0.5;
  ++p.count;
  }
  const bool low=lowInput&&(model==PreampModel::Marshall||(model==PreampModel::Jose&&arch==JoseArchitecture::Stock));
