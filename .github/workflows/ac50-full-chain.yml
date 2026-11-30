@@ -1,0 +1,46 @@
+name: AC50 full amplifier gain and master audit
+on:
+  push:
+    paths: ['.github/workflows/ac50-full-chain.yml']
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [0, 1, 2]
+        modern: [0, 1]
+        gain1: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4c0c4a7b631f2880dfbdb2ff3beb3129591e384e
+      - name: Compile
+        run: |
+          cat > full.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <chrono>
+          #include <array>
+          using namespace uhg;
+          int main(int argc,char**argv){
+            int arch=atoi(argv[1]),modern=atoi(argv[2]),g1=atoi(argv[3]);
+            std::cout<<std::setprecision(10)<<"arch,modern,tight,gain1,gain2,master,hz,input_peak_fs,fund_rms,ac_rms,peak,thd_pct,preamp_meter_rms,bplus_min,bplus_max,finite,seconds,h2,h3,h4,h5,h6,h7,h8,h9,h10\n";
+            for(int tight=0;tight<=(arch==2);++tight)for(int g2=0;g2<=10;++g2)for(int mv=0;mv<=10;++mv)for(int hz:{80,1000,4000})for(double drive:{.002,.02}){
+              Engine e;auto& c=e.controls;c.preamp=PreampModel::AC50;c.power=PowerModel::AC50;c.linkPower=false;c.ac50.architecture=arch;c.ac50Modern=modern;c.ac50.lateTight=tight;c.gain=g1*.1;c.joseGain2=g2*.1;c.master=mv*.1;c.presence=.5;c.resonance=.5;c.eco=false;c.light=true;e.prepare(48000);
+              constexpr int warm=24000,n=4800;double sq=0,sum=0,peak=0,ps=0,bmin=1e9,bmax=-1e9;std::array<double,10> re{},im{};bool ok=true;auto start=std::chrono::steady_clock::now();
+              for(int i=0;i<warm+n;++i){double ph=6.283185307179586*hz*i/48000.;double y=e.process(drive*sin(ph));if(!std::isfinite(y)){ok=false;break;}if(i>=warm){sq+=y*y;sum+=y;peak=std::max(peak,std::abs(y));ps+=e.debugPreamp*e.debugPreamp;bmin=std::min(bmin,e.supply);bmax=std::max(bmax,e.supply);for(int h=1;h<=10&&h*hz<24000;++h){re[h-1]+=y*cos(h*ph);im[h-1]+=y*sin(h*ph);}}}
+              std::array<double,10> h{};for(int j=0;j<10;++j)h[j]=hypot(re[j],im[j])*1.41421356237/n;double hs=0;for(int j=1;j<10;++j)hs+=h[j]*h[j];
+              std::cout<<arch<<','<<modern<<','<<tight<<','<<g1<<','<<g2<<','<<mv<<','<<hz<<','<<drive<<','<<h[0]<<','<<sqrt(std::max(0.,sq/n-sum*sum/(double(n)*n)))<<','<<peak<<','<<(h[0]>1e-12?100*sqrt(hs)/h[0]:-1)<<','<<sqrt(ps/n)<<','<<bmin<<','<<bmax<<','<<ok<<','<<std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();for(int j=1;j<10;++j)std::cout<<','<<h[j];std::cout<<'\n';
+            }
+          }
+          CPP
+          g++ -O3 -std=c++17 -I. full.cpp -o full
+      - name: Sweep
+        run: ./full ${{ matrix.arch }} ${{ matrix.modern }} ${{ matrix.gain1 }} > full.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ matrix.arch }}-${{ matrix.modern }}-${{ matrix.gain1 }}
+          path: full.csv
