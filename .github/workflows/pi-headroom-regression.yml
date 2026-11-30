@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         ref: ['35e2a46a4996b0ef7f05edee91a1e50dbf26f0eb^','35e2a46a4996b0ef7f05edee91a1e50dbf26f0eb','4c0c4a7b631f2880dfbdb2ff3beb3129591e384e','5ac5fff9b9fdd48f9b386824e5f791386c3cc083']
-        power: [0,1,2,3]
+        power: [0,1,2,3,6,7]
     steps:
       - uses: actions/checkout@v4
         with:
