@@ -267,7 +267,7 @@ struct Preamp {
  double bright=first&&(model==PreampModel::Marshall||model==PreampModel::Jose)?(brightMode==8?native:caps[std::clamp(brightMode,0,7)]):0.;
  const bool revF=isRecto(model)&&(model==PreampModel::RectoOrange||model==PreampModel::RectoRed);
  if(revF&&first)bright=1e-9;
- v=stages[i].process(v,supply,dt,p.stages[i],pos,low?0.:bright,first||second,eco,1.,false,revF&&first);
+ v=stages[i].process(v,supply,dt,p.stages[i],pos,low?0.:bright,first||second,eco,1.,false,revF&&first,revF&&first?250000.:1000000.);
  }
 
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
