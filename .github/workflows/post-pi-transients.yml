@@ -1,0 +1,57 @@
+name: Post PI transient and spectral audit
+on:
+  push:
+    paths: ['.github/workflows/post-pi-transients.yml']
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        power: [0,1,2,3,4,5,6,7,8,9,10]
+        rate: [48000,96000]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e2e773e2986d3dade5f6fc9b65f7413b10158493
+      - name: Instrument diagnostic copy
+        run: |
+          git rev-parse HEAD > sha.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('Amp.h');s=p.read_text()
+          s=s.replace('double testCath=10.', 'double testPI1=0.,testPI2=0.; double testCath=10.')
+          s=s.replace('testGrid1=g1;testGrid2=g2;', 'testGrid1=g1;testGrid2=g2;testPI1=d1;testPI2=d2;')
+          s=s.replace('if(directGrid){g1=v-cathodeV;g2=-v-cathodeV;}', 'if(directGrid){g1=v+(cathodeBias?0:bias)-cathodeV;g2=-v+(cathodeBias?0:bias)-cathodeV;}')
+          assert 'testPI1=d1' in s
+          p.write_text(s)
+          PY
+          cat > transient.cpp <<'CPP'
+          #define UHG_ISOLATION
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          using namespace uhg;
+          int main(int argc,char**argv){
+          int p=atoi(argv[1]),rate=atoi(argv[2]);bool modern=p==10;if(modern)p=8;
+          std::cout<<std::setprecision(9)<<"power,modern,rate,direct,stimulus,drive,time,input,pi1,pi2,grid1,grid2,charge1,charge2,ip1,ip2,bias,cath,supply,screen,output,residual,finite\n";
+          for(int direct:{0,1})for(int stim:{0,1,2})for(double drive:{1.,4.,12.,32.}){
+          Engine e;auto& c=e.controls;c.linkPower=false;c.power=static_cast<PowerModel>(p);c.ac50Modern=modern;c.preamp=PreampModel::DualRectifier;c.powerOnly=true;c.master=1.;c.light=true;c.presence=c.resonance=.5;c.disableFeedback=direct;e.prepare(rate);e.directGrid=direct;
+          for(int i=0;i<rate/2;++i)e.step(0.);
+          for(int i=0;i<rate*2;++i){double t=double(i)/rate,amp=t<.25?.1:t<.75?drive:t<1.75?.1:0.;double v=amp*sqrt(2.)*(stim==0?sin(6.283185307179586*1000*t):stim==1?sin(6.283185307179586*80*t):(.5*sin(6.283185307179586*400*t)+.5*sin(6.283185307179586*1700*t)));
+          e.step(v/5.493063/(modern?.7943282347242815:1.));bool ok=std::isfinite(e.fb)&&std::isfinite(e.testGrid1)&&std::isfinite(e.testGrid2);
+          std::cout<<p<<','<<modern<<','<<rate<<','<<direct<<','<<stim<<','<<drive<<','<<t<<','<<v<<','<<e.testPI1<<','<<e.testPI2<<','<<e.testGrid1<<','<<e.testGrid2<<','<<e.grid1.charge<<','<<e.grid2.charge<<','<<e.measuredPlate1<<','<<e.measuredPlate2<<','<<e.bias<<','<<e.cathodeV<<','<<e.supply<<','<<e.screen<<','<<e.fb<<','<<e.testPrimaryResidual<<','<<ok<<'\n';if(!ok)break;
+          }}}
+          CPP
+          g++ -O3 -std=c++17 -I. transient.cpp -o transient
+      - run: ./transient ${{ matrix.power }} ${{ matrix.rate }} | gzip -1 > waveforms.csv.gz
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: transient-${{ matrix.power }}-${{ matrix.rate }}
+          path: |
+            waveforms.csv.gz
+            sha.txt
+            transient.cpp
+            Amp.h
