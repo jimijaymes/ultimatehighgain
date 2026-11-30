@@ -138,7 +138,7 @@ struct Engine {
  if(m==PowerModel::AC50&&controls.ac50Modern)v*=0.7943282347242815; // -2 dB input pad before PI
  debugPreamp=std::isfinite(v)?std::clamp(v/30.,-1.,1.):0.;
  if(controls.eco&&!controls.benchDirect&&!controls.inverterOnly)return economyClosedLoop(v,m,q,ps);
- const bool closed=!controls.disableFeedback&&!controls.inverterOnly&&m!=PowerModel::RectoModern&&m!=PowerModel::AC30;
+ const bool closed=!controls.disableFeedback&&!controls.inverterOnly&&m!=PowerModel::RectoModern&&m!=PowerModel::AC30&&!(m==PowerModel::AC50&&!controls.ac50Modern);
  if(!closed)return detailedTrial(v,m,q,t,ps,cathodeBias,target,0.);
  // Same implicit bracketed feedback algorithm as Economy; replay physical state.
  const auto oldPI=pi;const auto oldPresence=presenceNet;const auto oldGrid1=grid1,oldGrid2=grid2;
@@ -178,7 +178,7 @@ struct Engine {
  if(freezeSupply)supply=testSupply;
  testScreenResidual=0.;
 #endif
- double feedback=(controls.disableFeedback||activePower==PowerModel::RectoModern||activePower==PowerModel::AC30)?0.:presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?220000.:m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:q.feedbackR),q.feedbackGround,coeff.presenceR,q.presenceC,(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))?controls.resonance:0.);
+ double feedback=(controls.disableFeedback||activePower==PowerModel::RectoModern||activePower==PowerModel::AC30||(m==PowerModel::AC50&&!controls.ac50Modern))?0.:presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?150000.:m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:q.feedbackR),q.feedbackGround,coeff.presenceR,q.presenceC,(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))?controls.resonance:0.);
  double d1,d2;if(controls.inverterOnly){splitPhase(v,0.,m,ps,controls.eco,d1,d2);return (d1-d2)/100.*0.251188643150958;}splitPhase(v,feedback,m,ps,controls.eco,d1,d2);
  if(m==PowerModel::AC30){d1=-d1;d2=-d2; // Physical plate AC polarity; native open loop has no feedback sign dependency.
  double diff=d1-d2;double sourceR=100000.;double a=coeff.cutA;double i=(diff-cutState)/coeff.cutDen;cutState+=a*i;d1-=i*sourceR*.5;d2+=i*sourceR*.5;}
@@ -237,11 +237,11 @@ struct Engine {
 
  double economyLow=0,economyHigh=0,economyCap=0,economyInd=0,economyCoil=0;
  double economyClosedLoop(double input,PowerModel m,const Circuit& q,const PhaseInverterSpec& ps){
- const bool closed=!controls.disableFeedback&&m!=PowerModel::RectoModern&&m!=PowerModel::AC30;
+ const bool closed=!controls.disableFeedback&&m!=PowerModel::RectoModern&&m!=PowerModel::AC30&&!(m==PowerModel::AC50&&!controls.ac50Modern);
  const auto oldPI=pi;const auto oldPresence=presenceNet;
  const double low=economyLow,cap=economyCap,ind=economyInd,coil=economyCoil,cut=cutState,modern=modernState;
  auto trial=[&](double terminal){pi=oldPI;presenceNet=oldPresence;economyLow=low;economyCap=cap;economyInd=ind;economyCoil=coil;cutState=cut;modernState=modern;
- double feedback=closed?presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?220000.:m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:q.feedbackR),q.feedbackGround,coeff.presenceR,q.presenceC,(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))?controls.resonance:0.):0.;
+ double feedback=closed?presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?150000.:m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:q.feedbackR),q.feedbackGround,coeff.presenceR,q.presenceC,(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))?controls.resonance:0.):0.;
  double a,b;splitPhase(input,feedback,m,ps,true,a,b);
  if(m==PowerModel::VHT&&controls.vhtBuffered){a=vhtDriver(a);b=vhtDriver(b);}
  if(m==PowerModel::AC30){double i=(a-b-cutState)/coeff.cutDen;cutState+=coeff.cutA*i;a-=i*50000.;b+=i*50000.;}
