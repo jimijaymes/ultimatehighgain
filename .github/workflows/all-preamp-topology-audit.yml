@@ -1,0 +1,172 @@
+name: All preamp topology audit
+on:
+  push:
+    paths: ['.github/workflows/all-preamp-topology-audit.yml']
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - family: 0
+            voice: 0
+            rate: 48000
+          - family: 1
+            voice: 0
+            rate: 48000
+          - family: 1
+            voice: 1
+            rate: 48000
+          - family: 1
+            voice: 2
+            rate: 48000
+          - family: 1
+            voice: 3
+            rate: 48000
+          - family: 1
+            voice: 4
+            rate: 48000
+          - family: 1
+            voice: 5
+            rate: 48000
+          - family: 1
+            voice: 6
+            rate: 48000
+          - family: 9
+            voice: 0
+            rate: 48000
+          - family: 9
+            voice: 1
+            rate: 48000
+          - family: 9
+            voice: 2
+            rate: 48000
+          - family: 9
+            voice: 3
+            rate: 48000
+          - family: 9
+            voice: 4
+            rate: 48000
+          - family: 9
+            voice: 5
+            rate: 48000
+          - family: 9
+            voice: 6
+            rate: 48000
+          - family: 9
+            voice: 7
+            rate: 48000
+          - family: 9
+            voice: 8
+            rate: 48000
+          - family: 9
+            voice: 9
+            rate: 48000
+          - family: 9
+            voice: 10
+            rate: 48000
+          - family: 9
+            voice: 11
+            rate: 48000
+          - family: 11
+            voice: 0
+            rate: 48000
+          - family: 11
+            voice: 1
+            rate: 48000
+          - family: 11
+            voice: 2
+            rate: 48000
+          - family: 2
+            voice: 0
+            rate: 48000
+          - family: 6
+            voice: 0
+            rate: 48000
+          - family: 7
+            voice: 0
+            rate: 48000
+          - family: 8
+            voice: 0
+            rate: 48000
+          - family: 10
+            voice: 0
+            rate: 48000
+          - family: 1
+            voice: 1
+            rate: 48000
+            option: extra
+          - family: 1
+            voice: 4
+            rate: 48000
+            option: extra
+          - family: 1
+            voice: 5
+            rate: 48000
+            option: extra
+          - family: 1
+            voice: 6
+            rate: 48000
+            option: extra
+          - family: 0
+            voice: 0
+            rate: 48000
+            option: low
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: eeabdb8ff9f3c55a64942d8fd46f1c98f494e5c5
+      - name: Build standalone harness
+        run: |
+          mkdir -p results
+          git rev-parse HEAD > results/sha.txt
+          cat > response_audit.cpp <<'CPP'
+          #define UHG_ISOLATION
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <chrono>
+          #include <array>
+          #include <cstdlib>
+          #include <string>
+          int main(int argc,char**argv){
+            int model=std::atoi(argv[1]),rate=std::atoi(argv[2]);
+            constexpr double tau=6.283185307179586;
+            std::cout<<std::setprecision(12)<<"model,voice,rate,eco,frequency_hz,input_peak_fs,input_rms_volts,control,position,dc_volts,rms_volts,peak_volts,fund_volts,gain_db,thd_percent,harmonic_count,ns_per_sample,nonfinite";
+            for(int j=0;j<5;++j)std::cout<<",stage"<<j<<"_plate_dc,stage"<<j<<"_plate_ac_rms,stage"<<j<<"_cath_dc,stage"<<j<<"_current_dc";for(int h=2;h<=10;++h)std::cout<<",h"<<h<<"_vrms";std::cout<<'\n';
+            int voices=model==1?7:model==9?12:model==11?3:1;
+            for(int voice=std::atoi(argv[3]);voice==std::atoi(argv[3]);++voice)for(int eco:{0,1}){
+              auto measure=[&](double freq,double drive,int control,int pos){
+                uhg::Engine e;e.controls.preamp=static_cast<uhg::PreampModel>(model);e.controls.eco=eco;e.controls.joseAdd=argc>4&&std::string(argv[4])=="extra";e.controls.marshallLow=argc>4&&std::string(argv[4])=="low";
+                if(model==1)e.controls.joseArchitecture=static_cast<uhg::JoseArchitecture>(voice);
+                if(model==9)e.controls.rectoVoice=static_cast<uhg::RectoVoice>(voice);
+                if(model==10)e.controls.evhVoice=static_cast<uhg::EVHVoice>(voice);
+                if(model==11)e.controls.ac50.architecture=voice;
+                double v=pos/10.;switch(control){case 0:e.controls.gain=v;break;case 1:e.controls.joseGain2=v;break;case 2:e.controls.bass=v;break;case 3:e.controls.mid=v;break;case 4:e.controls.treble=v;break;case 5:e.controls.presence=v;break;case 6:e.controls.volume=v;break;case 7:e.controls.ac50.bass2=v;break;case 8:e.controls.ac50.treble2=v;break;case 9:e.controls.master=v;break;}
+                e.prepare(rate);
+                int n=rate/10,bin=std::max(1,int(std::round(freq*n/rate)));double f=double(bin)*rate/n;
+                int warm=rate/2;double sum=0,sq=0,peak=0;int bad=0;std::array<double,10> re{},im{};
+                std::array<double,5> ps{},pq{},cs{},is{};int hc=std::min(10,int(std::ceil(rate/(2*f)))-1);
+                auto start=std::chrono::steady_clock::now();double elapsed=0;
+                for(int i=0;i<warm+n;++i){double w=tau*bin*i/n;auto t=std::chrono::steady_clock::now();double y=e.preampOnlyStep(drive*std::sin(w))*30./0.251188643150958;elapsed+=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-t).count();if(!std::isfinite(y)){++bad;continue;}if(i<warm)continue;for(int j=0;j<5;++j){double p=0,c=0,cur=0;if(model==11){auto &s=e.ac50Preamp.s[j];if(s.ready){p=s.plate;c=s.cath;cur=s.current;}}else{auto &s=e.preamp.stages[j];if(s.init){c=s.cath;cur=s.lastCurrent;auto spec=model==1?uhg::joseSpec(e.preamp.archActive,e.controls.joseBias,e.controls.joseBypass):uhg::modifiedSpec(e.preamp.active,e.controls.coldBias,e.controls.coldBypass);p=e.preampSupply()-cur*spec.stages[j].rp;}}ps[j]+=p;pq[j]+=p*p;cs[j]+=c;is[j]+=cur;}sum+=y;sq+=y*y;peak=std::max(peak,std::abs(y));for(int h=1;h<=hc;++h){re[h-1]+=y*std::cos(h*w);im[h-1]+=y*std::sin(h*w);}}
+                std::array<double,10> a{};double hs=0;for(int h=0;h<hc;++h){a[h]=std::sqrt(2.)*std::hypot(re[h],im[h])/n;if(h)hs+=a[h]*a[h];}
+                double input=drive*.775/std::pow(10.,-14./20.);
+                std::cout<<model<<','<<voice<<','<<rate<<','<<eco<<','<<f<<','<<drive<<','<<input<<','<<control<<','<<pos<<','<<sum/n<<','<<std::sqrt(sq/n)<<','<<peak<<','<<a[0]<<','<<(a[0]>0?20*std::log10(a[0]/input):-999)<<','<<(hc>=2&&a[0]>1e-12?100*std::sqrt(hs)/a[0]:-1)<<','<<hc-1<<','<<elapsed/(warm+n)<<','<<bad;
+                for(int j=0;j<5;++j)std::cout<<','<<ps[j]/n<<','<<std::sqrt(std::max(0.,pq[j]/n-ps[j]*ps[j]/n/n))<<','<<cs[j]/n<<','<<is[j]/n;for(int h=1;h<10;++h){std::cout<<',';if(h<hc)std::cout<<a[h];}std::cout<<std::endl;
+              };
+              for(int c: {0,1,2,3,4,6,7,8}) {if(model!=11 && c>=7)continue;if(model!=1 && model!=11 && c==1)continue;for(int p=0;p<=10;++p)for(int k=0;k<=30;++k)for(double d:{.002,.02})measure(20*std::pow(1000.,k/30.),d,c,p);}
+            }
+          }
+          CPP
+          g++ -std=c++17 -O3 -I. response_audit.cpp -o response_audit
+          cp response_audit.cpp results/
+      - name: Run baseline and independent control sweeps
+        run: ./response_audit ${{ matrix.family }} ${{ matrix.rate }} ${{ matrix.voice }} '${{ matrix.option }}' > results/preamp.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: targeted-${{ matrix.family }}-${{ matrix.voice }}-${{ matrix.rate }}${{ matrix.option }}
+          path: results/
