@@ -247,7 +247,15 @@ struct Preamp {
  if(arch==JoseArchitecture::Legacy)arch=extraStage?JoseArchitecture::HBE:JoseArchitecture::Classic;
  if(!initialized||addActive!=joseAdd||lowActive!=lowInput||active!=model||evhActive!=evh||(biasActive!=bias||bypassActive!=bypass||(model==PreampModel::Jose && archActive!=arch))){*this=Preamp{};active=model;evhActive=evh;extraActive=extraStage;addActive=joseAdd;lowActive=lowInput;archActive=arch;biasActive=bias;bypassActive=bypass;initialized=true;}
  auto p=model==PreampModel::Jose?joseSpec(arch,bias,bypass):(evhFamily?evhSpec(evh,bias,bypass):modifiedSpec(model,bias,bypass)); double v=input;
- if(model==PreampModel::Jose&&joseAdd&&arch!=JoseArchitecture::Stock&&p.count==3){for(int k=p.count;k>1;--k)p.stages[k]=p.stages[k-1];p.stages[1]=preampSpec(PreampModel::Jose).stages[1];++p.count;}
+ // Insert the optional triode upstream of the follower and either master position.
+ if(model==PreampModel::Jose&&joseAdd&&arch!=JoseArchitecture::Stock&&p.count==3){
+ for(int k=p.count;k>1;--k)p.stages[k]=p.stages[k-1];
+ p.stages[1]=preampSpec(PreampModel::Jose).stages[1];
+ // Pre-EQ master variant: additional interstage attenuation before the added triode.
+ // Provisional 6 dB reduction of the unloaded divider ratio; preserve grid loading.
+ if(!postEQ)p.stages[1].atten*=0.5;
+ ++p.count;
+ }
  const bool low=lowInput&&(model==PreampModel::Marshall||(model==PreampModel::Jose&&arch==JoseArchitecture::Stock));
  if(model==PreampModel::VHT){if(!pittHi){p.stages[2]=p.stages[3];p.count=3;}if(pittBoost)p.stages[1].atten*=1.7;if(pittEdge)p.stages[1].peakC=470e-12;if(pittShift){p.ct*=1.5;p.cb*=1.5;p.cm*=1.5;}}
  // Shared gain stages: avoid artificial channel gain differences. Treble capacitor values are secondary schematic reports; Multi-Watt follows mode.
