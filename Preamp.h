@@ -64,21 +64,23 @@ inline PreampSpec evhSpec(EVHVoice voice,ColdBias bias,CathodeBypass bypass){
 }
 inline double audioPot(double x){x=std::clamp(x,0.,1.);return x<=.5?.2*x:.1+1.8*(x-.5);}
 struct PreampStage {
- double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0; bool init=false;
+ double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0; bool init=false;
  std::array<double,8> coeffKey{};bool coeffReady=false;double gc=0,gp=0,gr=0,gl=0,link=0,den=0,effective=0;
  double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6){
  // Implicit coupling capacitor/grid leak and piecewise grid conduction.
  // Backward-Euler nodal solve: coupling cap, series peaker, pot and grid load.
- const std::array<double,8> key{dt,s.cc,s.rg,s.atten,s.peakC+bright,pot,rectoGain?2.:usePot?1.:0.,potR};
- if(!coeffReady||key!=coeffKey){
  const double top=usePot?std::max(1.,potR*(1.-pot)):1.;
  const double bottom=usePot?std::max(1.,potR*pot):1e12;
- const double rs=rectoGain?2200000.+470000.+top:std::max(1.,38000.+s.rg*(1./std::max(.001,s.atten)-1.)+top);
- gc=s.cc/dt;gp=(s.peakC+bright)/dt;gr=1./rs;gl=1./s.rg+1./bottom;
- link=gr+gp;den=gc+link;effective=link*gc/den;
- coeffKey=key;coeffReady=true;
- }
- if(!init){coupling=in;peak=0;}
+ const double fixed=rectoGain?2200000.:std::max(1.,s.rg*(1./std::max(.001,s.atten)-1.));
+ const double stopper=rectoGain?470000.:38000.;
+ const double cp=s.peakC/dt, cb=usePot?bright/dt:0.;
+ const double zp=1./(1./fixed+cp), zb=1./(1./top+cb), zc=dt/s.cc;
+ const double gstop=1./stopper;
+ // Nominal small-signal Miller approximation, 12AX7 mu=100, rp=62k.
+ // Unbypassed cathode degeneration reduces effective voltage gain.
+ const double av=100.*s.rp/(62000.+s.rp+(s.ck>0?0.:101.*s.rk));
+ const double cm=(2.3e-12+2.4e-12*(1.+av))/dt;
+ if(!init){coupling=in;peak=0;brightHistory=0;gridHistory=0;}
  auto solve=[&](double grid,double fixedCath,bool bypass){
  double lo=0,hi=std::max(0.,(supply-(bypass?fixedCath:0.))/(s.rp+(bypass?0.:s.rk)));
  auto residual=[&](double cur){double k=bypass?fixedCath:cur*s.rk;return triodeCurrent(supply-cur*s.rp-k,grid-k)-cur;};
@@ -102,13 +104,27 @@ struct PreampStage {
  lastCurrent=cur;return cur;};
  if(!init){cath=solve(0,0,false)*s.rk;init=true;}
  const double gd=1./68000., threshold=cath+.5;
- // Two-node companion model, capacitor across series resistance.
- const double rhs=gc*(in-coupling);
- const double drive=link*rhs/den-gp*peak*gc/den;
- double vg=drive/(effective+gl);
- if(vg>threshold)vg=(drive+gd*threshold)/(effective+gl+gd);
- const double node=(rhs+link*vg+gp*peak)/den;
- coupling=in-node;peak=node-vg;
+ // Separate pot wiper and grid; eliminate upstream series companions.
+ const double shunt=rectoGain?1./2200000.:0.;
+ // Rectifier shunt belongs before the pot; eliminate that node first.
+ const double upstream=1./(zc+zp), upper=1./zb;
+ const double e0=in-coupling-cp*peak*zp;
+ const double d0=upstream+upper+shunt;
+ const double wfeed=upper*(upstream+shunt)/d0;
+ // Equivalent Norton source: upper capacitor history enters opposite nodes.
+ const double rhsW=upper*(upstream*e0+cb*brightHistory)/d0-cb*brightHistory;
+ const double dw=wfeed+1./bottom+gstop;
+ const double gg=1./s.rg+cm+gstop-gstop*gstop/dw;
+ const double rhsG=cm*gridHistory+gstop*rhsW/dw;
+ double vg=rhsG/gg;
+ if(vg>threshold)vg=(rhsG+gd*threshold)/(gg+gd);
+ const double w=(rhsW+gstop*vg)/dw;
+ const double n=(upstream*e0+upper*w+cb*brightHistory)/d0;
+ const double current=upstream*(e0-n);
+ coupling+=current*zc;
+ peak=(current+cp*peak)*zp;
+ brightHistory=n-w;
+ gridHistory=vg;
  double i=solve(vg,cath,s.ck>0);
  if(s.ck>0 && eco){
  // Eliminate the implicit capacitor unknown analytically: cath = base + effectiveR * current.
