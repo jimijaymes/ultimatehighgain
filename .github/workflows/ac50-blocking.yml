@@ -1,4 +1,4 @@
-name: AC50 blocking and attenuation audit
+name: AC50 corrected grid solver audit
 on:
   push:
     paths: ['.github/workflows/ac50-blocking.yml']
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 4c0c4a7b631f2880dfbdb2ff3beb3129591e384e
+          ref: 983a2c7d40cac552d0419e312650ec27bb8c790f
       - name: Build and measure
         run: |
           cat > blocking.cpp <<'CPP'
@@ -24,7 +24,7 @@ jobs:
           int main(int argc,char**argv){
             int arch=atoi(argv[1]);constexpr double dt=1./48000;
             std::cout<<"arch,tight,gain1,gain2,hz,pad_db,phase,link,grid_dc,grid_rms,charge_dc,grid_conduction_fraction,plate_dc,plate_fund,cath_dc,output_fund,output_rms\n";
-            for(int tight=0;tight<=(arch==2);++tight)for(int g1:{5,8,10})for(int g2:{5,10})for(int hz:{80,1000})for(int pad:{0,2,4}){
+            for(int tight=0;tight<=(arch==2);++tight)for(int g1:{5,8,10})for(int g2:{5,10})for(int hz:{80,1000})for(int pad:{0}){
               AC50Preamp p;AC50Controls c;c.architecture=arch;c.lateTight=tight;
               for(int phase=0;phase<12;++phase){
                 int n=4800;std::array<double,5> grid{},gsq{},charge{},cond{},plate{},pr{},pi{},cath{};double re=0,im=0,sq=0;
