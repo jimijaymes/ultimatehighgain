@@ -1,0 +1,135 @@
+name: Rev F stage isolation
+on:
+  push:
+    paths: ['.github/workflows/rev-f-stage-isolation.yml']
+  workflow_dispatch:
+concurrency:
+  group: rev-f-stage-isolation
+  cancel-in-progress: true
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [4]
+        rate: [48000]
+        revision: [legacy, separated, stage3, stage4, all, taper20, linear]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 53f345c7317873325155815c62f5d0479903895a
+      - name: Apply experimental network in disposable checkout
+        run: |
+          REVISION=${{ matrix.revision }} python3 - <<'PY'
+          from pathlib import Path
+          p=Path("Preamp.h")
+          s=p.read_text()
+          import os
+          rev=os.environ["REVISION"]
+          marker=" double process(double in,double supply,double dt,const StageSpec& s,"
+          assert s.count(marker)==1
+          s=s.replace(marker," double revCharge=0,revPeak=0,revBright=0; bool revReady=false; std::array<double,4> revKey{}; double inv[4][4]{};\n"+marker)
+          marker=" if(!init){coupling=in;peak=0;}"
+          assert s.count(marker)==1
+          s=s.replace(marker,marker+"""
+          // Experimental Rev F network: fixed channel-independent provisional values.
+          // Four nodes: coupling output, pot top, wiper, grid. Cached inverse.
+          """)
+          start=" double vg=drive/(effective+gl);"
+          end=" coupling=in-node;peak=node-vg;"
+          i=s.index(start);j=s.index(end,i)+len(end)
+          s=s[:i]+""" double vg=0;
+          if(rectoGain){
+            const double g0=s.cc/dt, gp0=s.peakC/dt, gb=bright/dt;
+            const double gs=1./2200000., gt=1./std::max(1.,potR*(1.-pot)), gbot=1./std::max(1.,potR*pot), gg=1./470000.;
+            const std::array<double,4> key{dt,pot,s.peakC,bright};
+            if(!revReady||key!=revKey){
+              double a[4][8]{};
+              auto stamp=[&](int x,int y,double g){a[x][x]+=g;if(y>=0){a[y][y]+=g;a[x][y]-=g;a[y][x]-=g;}};
+              stamp(0,-1,g0);stamp(0,1,gs+gp0);stamp(1,-1,1./2200000.);stamp(1,2,gt+gb);stamp(2,-1,gbot);stamp(2,3,gg);stamp(3,-1,1./s.rg);
+              for(int k=0;k<4;++k)a[k][k+4]=1.;
+              for(int k=0;k<4;++k){int p=k;for(int j=k+1;j<4;++j)if(std::abs(a[j][k])>std::abs(a[p][k]))p=j;for(int j=0;j<8;++j)std::swap(a[k][j],a[p][j]);double d=a[k][k];for(int j=0;j<8;++j)a[k][j]/=d;for(int l=0;l<4;++l)if(l!=k){double f=a[l][k];for(int j=0;j<8;++j)a[l][j]-=f*a[k][j];}}
+              for(int k=0;k<4;++k)for(int j=0;j<4;++j)inv[k][j]=a[k][j+4];
+              revKey=key;if(!revReady){revCharge=in;revReady=true;}
+            }
+            double b[4]{g0*(in-revCharge)+gp0*revPeak,-gp0*revPeak+gb*revBright,-gb*revBright,0.},v[4]{};
+            for(int k=0;k<4;++k)for(int j=0;j<4;++j)v[k]+=inv[k][j]*b[j];
+            if(v[3]>threshold){double ig=gd*(v[3]-threshold)/(1.+gd*inv[3][3]);for(int k=0;k<4;++k)v[k]-=inv[k][3]*ig;}
+            vg=v[3];revCharge=in-v[0];revPeak=v[0]-v[1];revBright=v[1]-v[2];
+          }else{
+            vg=drive/(effective+gl);
+            if(vg>threshold)vg=(drive+gd*threshold)/(effective+gl+gd);
+            const double node=(rhs+link*vg+gp*peak)/den;
+            coupling=in-node;peak=node-vg;
+          }"""+s[j:]
+          if rev=="legacy":
+              s=s.replace("if(rectoGain){","if(false){")
+          if rev in ("stage3","stage4","all"):
+              if rev!="all": s=s.replace("if(rectoGain){","if(false){")
+              marker="const double rs=rectoGain?2200000.+470000.+top:std::max(1.,38000.+s.rg*(1./std::max(.001,s.atten)-1.)+top);"
+              assert marker in s
+              s=s.replace(marker,marker.replace("const double rs","double rs")+("""
+              if(s.rk==39000 && s.rp==100000)rs=470000.;
+              """ if rev in ("stage3","all") else "")+("""
+              if(s.rp==220000 && s.rg==330000){rs=220000.;}
+              """ if rev in ("stage4","all") else ""))
+          if rev=="taper20": s=s.replace("x<=.5?.2*x:.1+1.8*(x-.5)","x<=.5?.4*x:.2+1.6*(x-.5)")
+          if rev=="linear": s=s.replace("x<=.5?.2*x:.1+1.8*(x-.5)","x")
+          s=s.replace(" double revCharge"," double traceIn=0,traceGrid=0,tracePlate=0; double revCharge")
+          s=s.replace(" double i=solve(vg,cath,s.ck>0);"," traceIn=in;traceGrid=vg; double i=solve(vg,cath,s.ck>0);")
+          s=s.replace("return plateFiltered;}return plate;","tracePlate=plateFiltered;return plateFiltered;}tracePlate=plate;return plate;")
+          p.write_text(s)
+          PY
+      - name: Build standalone harness
+        run: |
+          mkdir -p results
+          git rev-parse HEAD > results/sha.txt
+          cat > response_audit.cpp <<'CPP'
+          #define UHG_ISOLATION
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <chrono>
+          #include <array>
+          #include <cstdlib>
+          int main(int argc,char**argv){
+            int model=std::atoi(argv[1]),rate=std::atoi(argv[2]);
+            constexpr double tau=6.283185307179586;
+            std::cout<<std::setprecision(12)<<"model,voice,rate,eco,frequency_hz,input_peak_fs,input_rms_volts,control,position,dc_volts,rms_volts,peak_volts,fund_volts,gain_db,thd_percent,harmonic_count,ns_per_sample,nonfinite";
+            for(int j=0;j<4;++j){for(auto q:{"input","grid","plate","cath","current"})std::cout<<",s"<<j+1<<"_"<<q<<"_dc,s"<<j+1<<"_"<<q<<"_rms";for(auto q:{"input","grid","plate"})std::cout<<",s"<<j+1<<"_"<<q<<"_fund,s"<<j+1<<"_"<<q<<"_thd";}for(int h=2;h<=10;++h)std::cout<<",h"<<h<<"_vrms";std::cout<<'\n';
+            int voices=model==1?7:model==9?12:model==10?5:1;
+            for(int voice=0;voice<voices;++voice)for(int eco:{0}){
+              auto measure=[&](double freq,double drive,int control,int pos){
+                uhg::Engine e;e.controls.preamp=static_cast<uhg::PreampModel>(model);e.controls.eco=eco;e.controls.light=false;e.controls.rectoVoice=uhg::RectoVoice::EarlyRed;
+                if(model==1)e.controls.joseArchitecture=static_cast<uhg::JoseArchitecture>(voice);
+                if(model==9)e.controls.rectoVoice=static_cast<uhg::RectoVoice>(voice);
+                if(model==10)e.controls.evhVoice=static_cast<uhg::EVHVoice>(voice);
+                double v=pos/10.;switch(control){case 0:e.controls.gain=v;break;case 1:e.controls.joseGain2=v;break;case 2:e.controls.bass=v;break;case 3:e.controls.mid=v;break;case 4:e.controls.treble=v;break;case 5:e.controls.presence=v;break;case 6:e.controls.volume=v;break;case 7:e.controls.ac50.bass2=v;break;case 8:e.controls.ac50.treble2=v;break;}
+                e.prepare(rate);
+                int n=rate/10,bin=std::max(1,int(std::round(freq*n/rate)));double f=double(bin)*rate/n;
+                int warm=rate/2;double sum=0,sq=0,peak=0;int bad=0;std::array<double,10> re{},im{}; double sr[4][3][10]{},si[4][3][10]{},sd[4][5]{},ss[4][5]{};
+                int hc=std::min(10,int(std::ceil(rate/(2*f)))-1);
+                auto start=std::chrono::steady_clock::now();double elapsed=0;
+                for(int i=0;i<warm+n;++i){double w=tau*bin*i/n;auto t=std::chrono::steady_clock::now();double y=e.preampOnlyStep(drive*std::sin(w))*30./0.251188643150958;elapsed+=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-t).count();if(!std::isfinite(y)){++bad;continue;}if(i<warm)continue;for(int j=0;j<4;++j){auto &s=e.preamp.stages[j];double v[]={s.traceIn,s.traceGrid,s.tracePlate,s.cath,s.lastCurrent};for(int q=0;q<5;++q){sd[j][q]+=v[q];ss[j][q]+=v[q]*v[q];}for(int q=0;q<3;++q)for(int h=1;h<=hc;++h){sr[j][q][h-1]+=v[q]*std::cos(h*w);si[j][q][h-1]+=v[q]*std::sin(h*w);}}sum+=y;sq+=y*y;peak=std::max(peak,std::abs(y));for(int h=1;h<=hc;++h){re[h-1]+=y*std::cos(h*w);im[h-1]+=y*std::sin(h*w);}}
+                std::array<double,10> a{};double hs=0;for(int h=0;h<hc;++h){a[h]=std::sqrt(2.)*std::hypot(re[h],im[h])/n;if(h)hs+=a[h]*a[h];}
+                double input=drive*.775/std::pow(10.,-14./20.);
+                std::cout<<model<<','<<voice<<','<<rate<<','<<eco<<','<<f<<','<<drive<<','<<input<<','<<control<<','<<pos<<','<<sum/n<<','<<std::sqrt(sq/n)<<','<<peak<<','<<a[0]<<','<<(a[0]>0?20*std::log10(a[0]/input):-999)<<','<<(hc>=2&&a[0]>1e-12?100*std::sqrt(hs)/a[0]:-1)<<','<<hc-1<<','<<elapsed/(warm+n)<<','<<bad;
+                for(int j=0;j<4;++j){for(int q=0;q<5;++q)std::cout<<','<<sd[j][q]/n<<','<<std::sqrt(std::max(0.,ss[j][q]/n-std::pow(sd[j][q]/n,2)));for(int q=0;q<3;++q){double f=std::sqrt(2.)*std::hypot(sr[j][q][0],si[j][q][0])/n,hs=0;for(int h=1;h<hc;++h)hs+=2*(sr[j][q][h]*sr[j][q][h]+si[j][q][h]*si[j][q][h])/(double(n)*n);std::cout<<','<<f<<','<<(f>1e-12?100*std::sqrt(hs)/f:-1);}}for(int h=1;h<10;++h){std::cout<<',';if(h<hc)std::cout<<a[h];}std::cout<<std::endl;
+              };
+              for(int k=0;k<=30;k+=3)for(double drive:{.002,.02,.2})measure(20*std::pow(1000.,k/30.),drive,-1,-1);
+              for(int k=0;k<10;++k)measure(1000,.001*std::pow(1000.,k/9.),-1,-1);
+              for(int c=0;c<1;++c)for(int p=0;p<=10;++p)for(double f:{100.,1000.,5000.})for(double d:{.002,.02,.2})measure(f,d,c,p);
+            }
+          }
+          CPP
+          g++ -std=c++17 -O3 -I. response_audit.cpp -o response_audit
+          cp response_audit.cpp results/
+      - name: Run baseline and independent control sweeps
+        run: ./response_audit ${{ matrix.family }} ${{ matrix.rate }} > results/preamp.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: revf-${{ matrix.family }}-${{ matrix.rate }}-${{ matrix.revision }}
+          path: results/
