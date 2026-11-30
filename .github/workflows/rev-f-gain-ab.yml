@@ -3,6 +3,9 @@ on:
   push:
     paths: ['.github/workflows/rev-f-gain-ab.yml']
   workflow_dispatch:
+concurrency:
+  group: rev-f-gain-ab
+  cancel-in-progress: true
 jobs:
   sweep:
     runs-on: ubuntu-latest
@@ -10,8 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        family: [3,4]
-        rate: [48000,96000]
+        family: [4]
+        rate: [48000]
         revision: [legacy, separated]
     steps:
       - uses: actions/checkout@v4
@@ -80,9 +83,9 @@ jobs:
             std::cout<<std::setprecision(12)<<"model,voice,rate,eco,frequency_hz,input_peak_fs,input_rms_volts,control,position,dc_volts,rms_volts,peak_volts,fund_volts,gain_db,thd_percent,harmonic_count,ns_per_sample,nonfinite";
             for(int h=2;h<=10;++h)std::cout<<",h"<<h<<"_vrms";std::cout<<'\n';
             int voices=model==1?7:model==9?12:model==10?5:1;
-            for(int voice=0;voice<voices;++voice)for(int eco:{0,1}){
+            for(int voice=0;voice<voices;++voice)for(int eco:{0}){
               auto measure=[&](double freq,double drive,int control,int pos){
-                uhg::Engine e;e.controls.preamp=static_cast<uhg::PreampModel>(model);e.controls.eco=eco;
+                uhg::Engine e;e.controls.preamp=static_cast<uhg::PreampModel>(model);e.controls.eco=eco;e.controls.light=false;e.controls.rectoVoice=uhg::RectoVoice::EarlyRed;
                 if(model==1)e.controls.joseArchitecture=static_cast<uhg::JoseArchitecture>(voice);
                 if(model==9)e.controls.rectoVoice=static_cast<uhg::RectoVoice>(voice);
                 if(model==10)e.controls.evhVoice=static_cast<uhg::EVHVoice>(voice);
