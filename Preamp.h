@@ -13,7 +13,7 @@ inline PreampModel resolveRecto(PreampModel m, RectoVoice v){if(m!=PreampModel::
 enum class JoseArchitecture { Legacy, Classic, HBE, Snorkler, Stock, JosePostEQ, Molecular };
 enum class ColdBias { Native, Warm, Modified, Marshall, Cold, Soldano, Custom47k };
 enum class CathodeBypass { Native, Off, Small, Medium, Large };
-struct StageSpec { double rp,rk,ck,cc,rg,atten,peakC; };
+struct StageSpec { double rp,rk,ck,cc,rg,atten,peakC; double plateC=0.; };
 struct PreampSpec { std::array<StageSpec,5> stages; int count; int gainAfter; double slope,ct,cb,cm,clip; };
 // Marshall values are reference-based; other configurations are provisional engineering seeds, not schematic transcriptions.
 inline PreampSpec preampSpec(PreampModel m){
@@ -156,7 +156,7 @@ struct PreampStage {
  }
  cath=next;i=solve(vg,cath,true);
  }else cath=i*s.rk;
- double plate=supply-i*s.rp;if(s.rk==39000&&s.rp==100000){if(plateFiltered==0)plateFiltered=plate;plateFiltered+=(dt/(dt+100000*1e-9))*(plate-plateFiltered);return plateFiltered;}return plate;
+ double plate=supply-i*s.rp;const double plateTau=s.plateC>0.? (s.rp*62000./(s.rp+62000.))*s.plateC : (s.rk==39000&&s.rp==100000?100000*1e-9:0.);if(plateTau>0.){if(plateFiltered==0)plateFiltered=plate;plateFiltered+=(dt/(dt+plateTau))*(plate-plateFiltered);return plateFiltered;}return plate;
  }
 };
 // AC50 OS/072-inspired circuit, independent implementation. Custom/Hot are provisional modifications.
@@ -256,6 +256,10 @@ struct Preamp {
  // These local stage specs are modified only while the optional triode is inserted.
  p.stages[1].atten*=0.5;
  p.stages[2].atten*=0.5;
+ // Optional triode only: modest bass tightening before clipping, HF smoothing after it.
+ p.stages[1].cc=10e-9;
+ p.stages[1].ck=0.47e-6;
+ p.stages[1].plateC=220e-12;
  ++p.count;
  }
  const bool low=lowInput&&(model==PreampModel::Marshall||(model==PreampModel::Jose&&arch==JoseArchitecture::Stock));
