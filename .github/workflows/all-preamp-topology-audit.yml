@@ -11,114 +11,292 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - family: 0
-            voice: 0
-            rate: 48000
           - family: 1
             voice: 0
             rate: 48000
+            option: base
+            sha: b6c27c706c7d417fc537647976c9be7228bde8fc
+            rev: latest
           - family: 1
             voice: 1
             rate: 48000
+            option: base
+            sha: b6c27c706c7d417fc537647976c9be7228bde8fc
+            rev: latest
+          - family: 1
+            voice: 1
+            rate: 48000
+            option: extra
+            sha: b6c27c706c7d417fc537647976c9be7228bde8fc
+            rev: latest
           - family: 1
             voice: 2
             rate: 48000
+            option: base
+            sha: b6c27c706c7d417fc537647976c9be7228bde8fc
+            rev: latest
           - family: 1
             voice: 3
             rate: 48000
+            option: base
+            sha: b6c27c706c7d417fc537647976c9be7228bde8fc
+            rev: latest
           - family: 1
             voice: 4
             rate: 48000
+            option: base
+            sha: b6c27c706c7d417fc537647976c9be7228bde8fc
+            rev: latest
           - family: 1
             voice: 5
             rate: 48000
+            option: base
+            sha: b6c27c706c7d417fc537647976c9be7228bde8fc
+            rev: latest
+          - family: 1
+            voice: 5
+            rate: 48000
+            option: extra
+            sha: b6c27c706c7d417fc537647976c9be7228bde8fc
+            rev: latest
           - family: 1
             voice: 6
             rate: 48000
-          - family: 9
-            voice: 0
-            rate: 48000
-          - family: 9
-            voice: 1
-            rate: 48000
-          - family: 9
-            voice: 2
-            rate: 48000
-          - family: 9
-            voice: 3
-            rate: 48000
-          - family: 9
-            voice: 4
-            rate: 48000
-          - family: 9
-            voice: 5
-            rate: 48000
-          - family: 9
+            option: base
+            sha: b6c27c706c7d417fc537647976c9be7228bde8fc
+            rev: latest
+          - family: 1
             voice: 6
             rate: 48000
-          - family: 9
-            voice: 7
-            rate: 48000
-          - family: 9
-            voice: 8
-            rate: 48000
-          - family: 9
-            voice: 9
-            rate: 48000
-          - family: 9
-            voice: 10
-            rate: 48000
-          - family: 9
-            voice: 11
-            rate: 48000
+            option: extra
+            sha: b6c27c706c7d417fc537647976c9be7228bde8fc
+            rev: latest
           - family: 11
             voice: 0
             rate: 48000
+            option: base
+            sha: b6c27c706c7d417fc537647976c9be7228bde8fc
+            rev: latest
           - family: 11
             voice: 1
             rate: 48000
+            option: base
+            sha: b6c27c706c7d417fc537647976c9be7228bde8fc
+            rev: latest
           - family: 11
             voice: 2
             rate: 48000
-          - family: 2
-            voice: 0
+            option: base
+            sha: b6c27c706c7d417fc537647976c9be7228bde8fc
+            rev: latest
+          - family: 11
+            voice: 2
             rate: 48000
-          - family: 6
-            voice: 0
+            option: tight
+            sha: b6c27c706c7d417fc537647976c9be7228bde8fc
+            rev: latest
+          - family: 1
+            voice: 1
             rate: 48000
-          - family: 7
-            voice: 0
-            rate: 48000
-          - family: 8
-            voice: 0
-            rate: 48000
-          - family: 10
-            voice: 0
-            rate: 48000
+            option: base
+            sha: eeabdb8ff9f3c55a64942d8fd46f1c98f494e5c5
+            rev: original
           - family: 1
             voice: 1
             rate: 48000
             option: extra
+            sha: eeabdb8ff9f3c55a64942d8fd46f1c98f494e5c5
+            rev: original
           - family: 1
-            voice: 4
+            voice: 5
             rate: 48000
-            option: extra
+            option: base
+            sha: eeabdb8ff9f3c55a64942d8fd46f1c98f494e5c5
+            rev: original
           - family: 1
             voice: 5
             rate: 48000
             option: extra
+            sha: eeabdb8ff9f3c55a64942d8fd46f1c98f494e5c5
+            rev: original
+          - family: 1
+            voice: 6
+            rate: 48000
+            option: base
+            sha: eeabdb8ff9f3c55a64942d8fd46f1c98f494e5c5
+            rev: original
           - family: 1
             voice: 6
             rate: 48000
             option: extra
-          - family: 0
+            sha: eeabdb8ff9f3c55a64942d8fd46f1c98f494e5c5
+            rev: original
+          - family: 1
+            voice: 1
+            rate: 48000
+            option: base
+            sha: e6806435458a1df0a02b9fee1827c2a28fa9c9c5
+            rev: prepad
+          - family: 1
+            voice: 1
+            rate: 48000
+            option: extra
+            sha: e6806435458a1df0a02b9fee1827c2a28fa9c9c5
+            rev: prepad
+          - family: 1
+            voice: 5
+            rate: 48000
+            option: base
+            sha: e6806435458a1df0a02b9fee1827c2a28fa9c9c5
+            rev: prepad
+          - family: 1
+            voice: 5
+            rate: 48000
+            option: extra
+            sha: e6806435458a1df0a02b9fee1827c2a28fa9c9c5
+            rev: prepad
+          - family: 1
+            voice: 6
+            rate: 48000
+            option: base
+            sha: e6806435458a1df0a02b9fee1827c2a28fa9c9c5
+            rev: prepad
+          - family: 1
+            voice: 6
+            rate: 48000
+            option: extra
+            sha: e6806435458a1df0a02b9fee1827c2a28fa9c9c5
+            rev: prepad
+          - family: 1
+            voice: 1
+            rate: 48000
+            option: base
+            sha: 7d057424acc346fe42011843ddb4b42c3969dc00
+            rev: taper
+          - family: 1
+            voice: 1
+            rate: 48000
+            option: extra
+            sha: 7d057424acc346fe42011843ddb4b42c3969dc00
+            rev: taper
+          - family: 1
+            voice: 5
+            rate: 48000
+            option: base
+            sha: 7d057424acc346fe42011843ddb4b42c3969dc00
+            rev: taper
+          - family: 1
+            voice: 5
+            rate: 48000
+            option: extra
+            sha: 7d057424acc346fe42011843ddb4b42c3969dc00
+            rev: taper
+          - family: 1
+            voice: 6
+            rate: 48000
+            option: base
+            sha: 7d057424acc346fe42011843ddb4b42c3969dc00
+            rev: taper
+          - family: 1
+            voice: 6
+            rate: 48000
+            option: extra
+            sha: 7d057424acc346fe42011843ddb4b42c3969dc00
+            rev: taper
+          - family: 1
+            voice: 1
+            rate: 48000
+            option: base
+            sha: 716b6ea5328b2ae649a32c84949e06c0386e93f2
+            rev: bothpads
+          - family: 1
+            voice: 1
+            rate: 48000
+            option: extra
+            sha: 716b6ea5328b2ae649a32c84949e06c0386e93f2
+            rev: bothpads
+          - family: 1
+            voice: 5
+            rate: 48000
+            option: base
+            sha: 716b6ea5328b2ae649a32c84949e06c0386e93f2
+            rev: bothpads
+          - family: 1
+            voice: 5
+            rate: 48000
+            option: extra
+            sha: 716b6ea5328b2ae649a32c84949e06c0386e93f2
+            rev: bothpads
+          - family: 1
+            voice: 6
+            rate: 48000
+            option: base
+            sha: 716b6ea5328b2ae649a32c84949e06c0386e93f2
+            rev: bothpads
+          - family: 1
+            voice: 6
+            rate: 48000
+            option: extra
+            sha: 716b6ea5328b2ae649a32c84949e06c0386e93f2
+            rev: bothpads
+          - family: 1
+            voice: 1
+            rate: 48000
+            option: base
+            sha: 0f20cd50aa7bfea859c01cd43b4b321164be33ed
+            rev: shaping
+          - family: 1
+            voice: 1
+            rate: 48000
+            option: extra
+            sha: 0f20cd50aa7bfea859c01cd43b4b321164be33ed
+            rev: shaping
+          - family: 1
+            voice: 5
+            rate: 48000
+            option: base
+            sha: 0f20cd50aa7bfea859c01cd43b4b321164be33ed
+            rev: shaping
+          - family: 1
+            voice: 5
+            rate: 48000
+            option: extra
+            sha: 0f20cd50aa7bfea859c01cd43b4b321164be33ed
+            rev: shaping
+          - family: 1
+            voice: 6
+            rate: 48000
+            option: base
+            sha: 0f20cd50aa7bfea859c01cd43b4b321164be33ed
+            rev: shaping
+          - family: 1
+            voice: 6
+            rate: 48000
+            option: extra
+            sha: 0f20cd50aa7bfea859c01cd43b4b321164be33ed
+            rev: shaping
+          - family: 11
             voice: 0
             rate: 48000
-            option: low
+            option: base
+            sha: eeabdb8ff9f3c55a64942d8fd46f1c98f494e5c5
+            rev: original
+          - family: 11
+            voice: 1
+            rate: 48000
+            option: base
+            sha: eeabdb8ff9f3c55a64942d8fd46f1c98f494e5c5
+            rev: original
+          - family: 11
+            voice: 2
+            rate: 48000
+            option: base
+            sha: eeabdb8ff9f3c55a64942d8fd46f1c98f494e5c5
+            rev: original
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: eeabdb8ff9f3c55a64942d8fd46f1c98f494e5c5
+          ref: ${{ matrix.sha }}
       - name: Build standalone harness
         run: |
           mkdir -p results
@@ -145,6 +323,9 @@ jobs:
                 if(model==9)e.controls.rectoVoice=static_cast<uhg::RectoVoice>(voice);
                 if(model==10)e.controls.evhVoice=static_cast<uhg::EVHVoice>(voice);
                 if(model==11)e.controls.ac50.architecture=voice;
+          #ifdef UHG_LATE_TIGHT
+                e.controls.ac50.lateTight=argc>4&&std::string(argv[4])=="tight";
+          #endif
                 double v=pos/10.;switch(control){case 0:e.controls.gain=v;break;case 1:e.controls.joseGain2=v;break;case 2:e.controls.bass=v;break;case 3:e.controls.mid=v;break;case 4:e.controls.treble=v;break;case 5:e.controls.presence=v;break;case 6:e.controls.volume=v;break;case 7:e.controls.ac50.bass2=v;break;case 8:e.controls.ac50.treble2=v;break;case 9:e.controls.master=v;break;}
                 e.prepare(rate);
                 int n=rate/10,bin=std::max(1,int(std::round(freq*n/rate)));double f=double(bin)*rate/n;
@@ -161,12 +342,13 @@ jobs:
             }
           }
           CPP
-          g++ -std=c++17 -O3 -I. response_audit.cpp -o response_audit
+          flags=''; if grep -q 'lateTight' Preamp.h; then flags='-DUHG_LATE_TIGHT'; fi
+          g++ -std=c++17 -O3 -I. $flags response_audit.cpp -o response_audit
           cp response_audit.cpp results/
       - name: Run baseline and independent control sweeps
         run: ./response_audit ${{ matrix.family }} ${{ matrix.rate }} ${{ matrix.voice }} '${{ matrix.option }}' > results/preamp.csv
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: targeted-${{ matrix.family }}-${{ matrix.voice }}-${{ matrix.rate }}${{ matrix.option }}
+          name: targeted-${{ matrix.rev }}-${{ matrix.family }}-${{ matrix.voice }}-${{ matrix.rate }}-${{ matrix.option }}
           path: results/
