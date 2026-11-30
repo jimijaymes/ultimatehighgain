@@ -190,9 +190,24 @@ struct AC50Link {
  double z0=1./gc,z1=1./gs,z2=1./(gr+gp),z3=1./(gt+gb);
  double emf=in-charge-gp*peakCharge*z2-gb*brightCharge*z3;
  double g=1./(z0+z1+z2+z3),drive=g*emf;
- double cm=miller/dt;drive+=cm*gridHistory;gl+=cm;double v=drive/(g+gl),threshold=cath+.5;
- if(v>threshold)v=(drive+threshold/68000.)/(g+gl+1./68000.);
- double i=g*(emf-v);charge+=i*z0;peakCharge=(i+gp*peakCharge)*z2;brightCharge=(i+gb*brightCharge)*z3;gridHistory=v;return v;
+ // Separate wiper and grid nodes; provisional nonlinear grid current.
+ const double stop=33000., gw=g+gl, vw=drive/gw;
+ const double ge=1./(stop+1./gw), cm=miller/dt;
+ const double rhs=ge*vw+cm*gridHistory, den=ge+cm, threshold=cath+.5;
+ double v=rhs/den;
+ if(v>threshold){
+   double lo=threshold,hi=v;
+   for(int j=0;j<16;++j){
+     double u=std::max(0.,v-threshold), root=std::sqrt(u);
+     double ig=u*root/102000., f=den*v+ig-rhs;
+     if(std::abs(f)<1e-11)break;
+     if(f>0)hi=v;else lo=v;
+     double next=v-f/(den+1.5*root/102000.);
+     v=(next>lo&&next<hi)?next:(lo+hi)*.5;
+   }
+ }
+ const double w=(drive+v/stop)/(gw+1./stop);
+ double i=g*(emf-w);charge+=i*z0;peakCharge=(i+gp*peakCharge)*z2;brightCharge=(i+gb*brightCharge)*z3;gridHistory=v;return v;
  }
 };
 struct AC50Triode {
