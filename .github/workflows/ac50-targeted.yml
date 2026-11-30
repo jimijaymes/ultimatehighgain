@@ -10,9 +10,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [0, 1, 2, 3]
+        group: [3]
+        revision: [b6c27c706c7d417fc537647976c9be7228bde8fc, 4c0c4a7b631f2880dfbdb2ff3beb3129591e384e]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.revision }}
       - name: Compile standalone audit
         run: |
           cat > ac50_targeted.cpp <<'CPP'
@@ -32,12 +35,12 @@ jobs:
            for(int i=0;i<warm+n;++i){double ph=tau*hz*i/48000.,x=drive*1.41421356237*sin(ph)/5.493063;double y=power?e.process(x):e.processPreampOnly(x);if(!std::isfinite(y)){ok=false;break;}if(i>=warm){sq+=y*y;sum+=y;peak=std::max(peak,std::abs(y));for(int h=1;h<=10&&h*hz<24000;++h){re[h-1]+=y*cos(h*ph);im[h-1]+=y*sin(h*ph);}}}
            double f=hypot(re[0],im[0])*1.41421356237/n,h=0;for(int j=1;j<10;++j)h+=2*(re[j]*re[j]+im[j]*im[j])/(n*n);std::cout<<arch<<','<<modern<<','<<cpu<<','<<power<<','<<opt<<','<<val<<','<<hz<<','<<drive<<','<<f<<','<<sqrt(std::max(0.,sq/n-sum*sum/(double(n)*n)))<<','<<peak<<','<<(f>1e-12?100*sqrt(h)/f:-1)<<','<<ok<<','<<std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count()<<std::endl;
           }
-          int main(int argc,char**argv){std::cout<<std::setprecision(10)<<"arch,modern,cpu,power,option,value,hz,input_vrms,fund_rms,ac_rms,peak,thd_pct,finite,seconds\n";int group=argc>1?atoi(argv[1]):0;if(group==3){for(int m:{0,1})for(int cpu:{0,1,3}){for(double d:{.01,.1,.775,2.,4.,8.,16.})test(2,m,cpu,0,0,1000,d,true);for(int o:{23,24,25})for(int v=0;v<(o==25?2:5);++v)for(int hz:{80,1000,4000})test(2,m,cpu,o,v,hz,.1,true);}return 0;}int counts[]={1,2,3,2,7,7,10,10,6,5,5,4,4,4,4,4,4,4,5,5,2,2,2};for(int o=0;o<23;++o)for(int v=0;v<counts[o];++v)for(int hz:{80,1000,4000})for(double d:{.01,.1})test(group,0,0,o,v,hz,d,false);for(int o:{26,27})for(int v=0;v<=10;++v)for(double d:{.01,.1})test(group,0,0,o,v,1000,d,false);}
+          int main(int argc,char**argv){std::cout<<std::setprecision(10)<<"arch,modern,cpu,power,option,value,hz,input_vrms,fund_rms,ac_rms,peak,thd_pct,finite,seconds\n";int group=argc>1?atoi(argv[1]):0;if(group==3){for(int m:{0,1})for(int cpu:{0,1,3}){for(double d:{.01,.1,.775,2.,4.,8.,16.})for(int nf:{0,1})test(2,m,cpu,25,nf,1000,d,true);for(int o:{23,24,25})for(int v=0;v<(o==25?2:5);++v)for(int hz:{80,1000,4000})test(2,m,cpu,o,v,hz,.1,true);}return 0;}int counts[]={1,2,3,2,7,7,10,10,6,5,5,4,4,4,4,4,4,4,5,5,2,2,2};for(int o=0;o<23;++o)for(int v=0;v<counts[o];++v)for(int hz:{80,1000,4000})for(double d:{.01,.1})test(group,0,0,o,v,hz,d,false);for(int o:{26,27})for(int v=0;v<=10;++v)for(double d:{.01,.1})test(group,0,0,o,v,1000,d,false);}
           CPP
           g++ -O3 -std=c++17 -I. ac50_targeted.cpp -o ac50_targeted
       - name: Sweep
         run: ./ac50_targeted ${{ matrix.group }} > ac50.csv
       - uses: actions/upload-artifact@v4
         with:
-          name: ac50-targeted-${{ matrix.group }}
+          name: ac50-power-${{ matrix.revision }}
           path: ac50.csv
