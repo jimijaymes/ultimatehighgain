@@ -178,8 +178,8 @@ struct AC50EQ {
 };
 // AC50-specific coupling and volume network. Backward Euler, explicit source and shunt loads.
 struct AC50Link {
- double charge=0,brightCharge=0,peakCharge=0;bool ready=false;
- double process(double in,double dt,double cap,double pos,double bright,double series,double shunt,double gridLeak,double cath,double peaker=0.,double potR=470000.,double sourceR=38000.){
+ double charge=0,brightCharge=0,peakCharge=0,gridHistory=0;bool ready=false;
+ double process(double in,double dt,double cap,double pos,double bright,double series,double shunt,double gridLeak,double cath,double peaker=0.,double potR=470000.,double sourceR=38000.,double miller=153e-12){
  if(!ready){charge=in;ready=true;}
  // Source -> coupling cap -> source resistance -> series resistor (peaker)
  // -> volume upper leg (bright cap) -> grid, lower pot and grid leak.
@@ -190,9 +190,9 @@ struct AC50Link {
  double z0=1./gc,z1=1./gs,z2=1./(gr+gp),z3=1./(gt+gb);
  double emf=in-charge-gp*peakCharge*z2-gb*brightCharge*z3;
  double g=1./(z0+z1+z2+z3),drive=g*emf;
- double v=drive/(g+gl),threshold=cath+.5;
+ double cm=miller/dt;drive+=cm*gridHistory;gl+=cm;double v=drive/(g+gl),threshold=cath+.5;
  if(v>threshold)v=(drive+threshold/68000.)/(g+gl+1./68000.);
- double i=g*(emf-v);charge+=i*z0;peakCharge=(i+gp*peakCharge)*z2;brightCharge=(i+gb*brightCharge)*z3;return v;
+ double i=g*(emf-v);charge+=i*z0;peakCharge=(i+gp*peakCharge)*z2;brightCharge=(i+gb*brightCharge)*z3;gridHistory=v;return v;
  }
 };
 struct AC50Triode {
@@ -240,21 +240,24 @@ struct AC50Preamp {
  }
 };
 struct Preamp {
- std::array<PreampStage,5> stages{}; ToneStack tone; JoseClip jose; PreampModel active=PreampModel::Marshall; EVHVoice evhActive=EVHVoice::Blue; bool initialized=false; bool extraActive=true,gain2Ready=false; double gain1DC=0; bool gain1Ready=false; double gain2DC=0; double outputDC=0, followerDC=0; JoseArchitecture archActive=JoseArchitecture::Legacy; ColdBias biasActive=ColdBias::Native; CathodeBypass bypassActive=CathodeBypass::Native;
- double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,JoseArchitecture arch=JoseArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,RectoVoice recto=RectoVoice::EarlyRed,EVHVoice evh=EVHVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false){
+ std::array<PreampStage,5> stages{}; ToneStack tone; JoseClip jose; PreampModel active=PreampModel::Marshall; EVHVoice evhActive=EVHVoice::Blue; bool initialized=false; bool extraActive=true,addActive=false,lowActive=false,gain2Ready=false; double gain1DC=0; bool gain1Ready=false; double gain2DC=0; double outputDC=0, followerDC=0; JoseArchitecture archActive=JoseArchitecture::Legacy; ColdBias biasActive=ColdBias::Native; CathodeBypass bypassActive=CathodeBypass::Native;
+ double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,JoseArchitecture arch=JoseArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,RectoVoice recto=RectoVoice::EarlyRed,EVHVoice evh=EVHVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false,bool joseAdd=false,bool lowInput=false){
  bool evhFamily=model==PreampModel::EVH5150III; if(!evhFamily)evh=model==PreampModel::EVHRed?EVHVoice::Red:EVHVoice::Blue; model=resolveEVH(model,evh);
  model=resolveRecto(model,recto);
  if(arch==JoseArchitecture::Legacy)arch=extraStage?JoseArchitecture::HBE:JoseArchitecture::Classic;
- if(!initialized||active!=model||evhActive!=evh||(biasActive!=bias||bypassActive!=bypass||(model==PreampModel::Jose && archActive!=arch))){*this=Preamp{};active=model;evhActive=evh;extraActive=extraStage;archActive=arch;biasActive=bias;bypassActive=bypass;initialized=true;}
+ if(!initialized||addActive!=joseAdd||lowActive!=lowInput||active!=model||evhActive!=evh||(biasActive!=bias||bypassActive!=bypass||(model==PreampModel::Jose && archActive!=arch))){*this=Preamp{};active=model;evhActive=evh;extraActive=extraStage;addActive=joseAdd;lowActive=lowInput;archActive=arch;biasActive=bias;bypassActive=bypass;initialized=true;}
  auto p=model==PreampModel::Jose?joseSpec(arch,bias,bypass):(evhFamily?evhSpec(evh,bias,bypass):modifiedSpec(model,bias,bypass)); double v=input;
+ if(model==PreampModel::Jose&&joseAdd&&arch!=JoseArchitecture::Stock&&p.count==3){for(int k=p.count;k>1;--k)p.stages[k]=p.stages[k-1];p.stages[1]=preampSpec(PreampModel::Jose).stages[1];++p.count;}
+ const bool low=lowInput&&(model==PreampModel::Marshall||(model==PreampModel::Jose&&arch==JoseArchitecture::Stock));
  if(model==PreampModel::VHT){if(!pittHi){p.stages[2]=p.stages[3];p.count=3;}if(pittBoost)p.stages[1].atten*=1.7;if(pittEdge)p.stages[1].peakC=470e-12;if(pittShift){p.ct*=1.5;p.cb*=1.5;p.cm*=1.5;}}
  // Shared gain stages: avoid artificial channel gain differences. Treble capacitor values are secondary schematic reports; Multi-Watt follows mode.
  if(model==PreampModel::RectoOrange)p.ct=500e-12;
  if(model==PreampModel::RectoRed)p.ct=680e-12;
  if(model==PreampModel::RectoMulti){const bool road=recto==RectoVoice::RoadKing3Vintage||recto==RectoVoice::RoadKing3Modern||recto==RectoVoice::RoadKing4Vintage||recto==RectoVoice::RoadKing4Modern;p.ct=road?500e-12:(rectoModern(recto)?680e-12:500e-12);}
- for(int i=0;i<p.count;++i){
+ for(int i=low?1:0;i<p.count;++i){
+ if(low&&i==1){p.stages[i].atten=1.;p.stages[i].peakC=0.;p.stages[i].rg=1e6;}
  bool first=i==p.gainAfter+1;
- bool second=model==PreampModel::Jose && arch!=JoseArchitecture::Stock && arch!=JoseArchitecture::Molecular && i==2;
+ bool second=model==PreampModel::Jose && arch!=JoseArchitecture::Stock && (arch!=JoseArchitecture::Molecular||joseAdd) && i==2;
  // Approximate audio taper: 10% resistance at half rotation.
  auto audioTaper=[](double x){x=std::clamp(x,0.,1.);return x<=.5?.2*x:.1+1.8*(x-.5);};
  double pos=first?audioTaper(gain):second?audioTaper(gain2):1.;
@@ -264,7 +267,7 @@ struct Preamp {
  double bright=first&&(model==PreampModel::Marshall||model==PreampModel::Jose)?(brightMode==8?native:caps[std::clamp(brightMode,0,7)]):0.;
  const bool revF=isRecto(model)&&(model==PreampModel::RectoOrange||model==PreampModel::RectoRed);
  if(revF&&first)bright=1e-9;
- v=stages[i].process(v,supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first);
+ v=stages[i].process(v,supply,dt,p.stages[i],pos,low?0.:bright,first||second,eco,1.,false,revF&&first);
  }
 
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
