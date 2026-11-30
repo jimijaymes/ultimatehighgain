@@ -1,0 +1,49 @@
+name: AC50 cross-drive and channel volume audit
+on:
+  push:
+    paths: ['.github/workflows/ac50-cross-drive.yml']
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        power: [0,1,2,3,4,5,6,7,8,9,10]
+        pre: [-1,0,1,2,3,4,5,6]
+        exclude:
+          - {power: 5, pre: 0}
+          - {power: 6, pre: 0}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply diagnostic-only channel volume
+        run: |
+          git rev-parse HEAD > sha.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('Preamp.h')
+          s=p.read_text()
+          old='double bass2=.5,treble2=.5;'
+          assert s.count(old)==1
+          s=s.replace(old,'double bass2=.5,treble2=.5,channelVolume=1.;')
+          old='return eq[n].process(v-dc[n],dt,b,t,c.shift[n],c.depth[n],c.eq[n]);'
+          assert s.count(old)==1
+          s=s.replace(old,'return eq[n].process((v-dc[n])*(c.architecture==0?1.:c.channelVolume),dt,b,t,c.shift[n],c.depth[n],c.eq[n]);')
+          p.write_text(s)
+          PY
+          g++ -O3 -std=c++17 -I. diagnostics/ac50_cross_drive.cpp -o cross
+      - name: Sweep
+        run: |
+          p=${{ matrix.power }}
+          modern=0
+          if [ "$p" = 10 ]; then p=8; modern=1; fi
+          ./cross "$p" "$modern" ${{ matrix.pre }} > cross.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cross-${{ matrix.power }}-${{ matrix.pre }}
+          path: |
+            cross.csv
+            sha.txt
+            diagnostics/ac50_cross_drive.cpp
+            Preamp.h
