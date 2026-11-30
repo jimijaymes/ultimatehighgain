@@ -62,7 +62,7 @@ inline PreampSpec evhSpec(EVHVoice voice,ColdBias bias,CathodeBypass bypass){
  }
  return p;
 }
-inline double audioPot(double x){x=std::clamp(x,0.,1.);return x<=.5?.2*x:.1+1.8*(x-.5);}
+inline double audioPot(double x){x=std::clamp(x,0.,1.);return std::expm1(4.394449154672439*x)/80.;}
 struct PreampStage {
  double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0; bool init=false;
  std::array<double,8> coeffKey{};bool coeffReady=false;double gc=0,gp=0,gr=0,gl=0,link=0,den=0,effective=0;
