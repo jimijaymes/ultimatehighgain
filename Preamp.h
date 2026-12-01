@@ -33,7 +33,7 @@ inline PreampSpec joseSpec(JoseArchitecture arch, ColdBias bias, CathodeBypass b
  if(arch==JoseArchitecture::HBE){ // King Kong/Yeti-derived prototype; inserted cold stage is optional.
   StageSpec a{330e3,3000,1e-6,22e-9,1e6,1.,0}, b{100e3,3000,1e-6,2.2e-9,1e6,1.,0}, c{100e3,820,1e-6,22e-9,1e6,1.,560e-12}, d{100e3,10000,0.,22e-9,470e3,.5,0};
   a.stopR=33000.; b.stopR=150000.; b.gridC=1e-9; c.seriesR=470000.; d.seriesR=470000.;
-  StageSpec w{100e3,1500,1e-6,10e-9,470e3,.5,0}; w.seriesR=470000.;
+  StageSpec w{100e3,1500,22e-6,22e-9,470e3,.5,0}; w.seriesR=470000.;
   p.stages={a,b,c,c,c};int n=stageMode==-1?1:2;if(stageMode==1||(stageMode==2&&warmExtra))p.stages[n++]=w;if(add){cold=n;p.stages[n++]=d;}p.stages[n++]=c;p.count=n;p.slope=39000.;p.ct=500e-12; if(!add)return p;
  }
  if(arch==JoseArchitecture::Classic||arch==JoseArchitecture::JosePostEQ||arch==JoseArchitecture::Stock||arch==JoseArchitecture::Molecular){p=preampSpec(PreampModel::Marshall);cold=1;}
@@ -278,9 +278,10 @@ struct Preamp {
  p.stages[1].atten*=0.5;
  p.stages[2].atten*=0.5;
  // Optional triode only: modest bass tightening before clipping, HF smoothing after it.
- p.stages[1].cc=10e-9;
- p.stages[1].ck=0.47e-6;
- p.stages[1].plateC=220e-12;
+ p.stages[1].cc=22e-9;
+ p.stages[1].ck=22e-6;
+ p.stages[1].peakC=0.;
+ p.stages[1].plateC=0.;
  ++p.count;
  }
  const bool low=lowInput&&(model==PreampModel::Marshall||(model==PreampModel::Jose&&arch==JoseArchitecture::Stock));
