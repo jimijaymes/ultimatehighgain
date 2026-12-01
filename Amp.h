@@ -61,11 +61,11 @@ struct Engine {
  double testCath=10.,testScreen=310.,testSupply=320.,testGrid1=0.,testGrid2=0.,testPrimaryResidual=0.,testScreenResidual=0.;
 #endif
  struct Prepared {double dt=0;PowerModel model=PowerModel::Marshall;bool tubeRect=false,spongy=false,valid=false;double target=0;double invRatio,magStep,invFlux,capG,invG,coilG,invDen,indStep,rs,supplyStep,invSupplyR,screenAlpha,feedbackScale,reflectedZ,screenDrop,cathDen;PhaseInverterSpec ps;double cutA=0,cutDen=0,modernAlpha=0,outputAlpha=0;double presence=-1,modernGain=0,presenceR=0;Tube tube=Tube::EL34;bool tubeValid=false;TubeData tubeData{};double share=0,ref=0,u0=0,plateRef=0,plateSlopeDen=0;}; Prepared coeff{};
- Circuit circuit; Controls controls; int oversampling=1; double fs=48000,dt=1./48000; Preamp preamp; AC50Preamp ac50Preamp; PhaseInverter pi; GridCoupling grid1,grid2; double magI=0; PresenceNetwork presenceNet; double supply=450, screen=440,bias=-40, fb=0,fbLow=0,flux=0,leak=0,capV=0,indI=0,coilI=0, bassZ=0,trebleZ=0, prev=0,gridBlock=0; double sagCurrentSum=0, sagScreenSum=0; int sagCount=0; double debugPreamp=0; double outputDC=0; double screenEstimate1=440,screenEstimate2=440; double measuredPlate1=0,measuredPlate2=0,measuredScreen=0; double peakPlate=0,cathodeV=0,cutState=0,modernState=0; Tube active=Tube::EL34; bool ready=false; PowerModel activePower=PowerModel::Marshall;
+ Circuit circuit; Controls controls; int oversampling=1; double fs=48000,dt=1./48000; Preamp preamp; AC50Preamp ac50Preamp; PhaseInverter pi; double piSupplyNode=0.; GridCoupling grid1,grid2; double magI=0; PresenceNetwork presenceNet; double supply=450, screen=440,bias=-40, fb=0,fbLow=0,flux=0,leak=0,capV=0,indI=0,coilI=0, bassZ=0,trebleZ=0, prev=0,gridBlock=0; double sagCurrentSum=0, sagScreenSum=0; int sagCount=0; double debugPreamp=0; double outputDC=0; double screenEstimate1=440,screenEstimate2=440; double measuredPlate1=0,measuredPlate2=0,measuredScreen=0; double peakPlate=0,cathodeV=0,cutState=0,modernState=0; Tube active=Tube::EL34; bool ready=false; PowerModel activePower=PowerModel::Marshall;
  PowerModel selectedPower() const {if(!controls.linkPower)return controls.power; switch(controls.preamp){case PreampModel::AC50:return PowerModel::AC50;case PreampModel::Peavey5150:return PowerModel::Peavey;case PreampModel::DualRectifier:return rectoModern(controls.rectoVoice)?PowerModel::RectoModern:PowerModel::RectoVintage;case PreampModel::VHT:return PowerModel::VHT;case PreampModel::EVH5150III:return PowerModel::EVH;default:return PowerModel::Marshall;}}
 
  void prepare(double rate){fs=rate;dt=1/(oversampling*fs);reset();}
- void reset(){sagCurrentSum=sagScreenSum=0;sagCount=0;preamp={};ac50Preamp={};pi={};grid1={};grid2={};magI=0;presenceNet={};supply=circuit.B;screen=circuit.screen;fb=fbLow=flux=leak=capV=indI=coilI=bassZ=trebleZ=prev=gridBlock=peakPlate=0;active=controls.tube;outputDC=cathodeV=cutState=modernState=0;ready=false;economyLow=economyHigh=economyCap=economyInd=economyCoil=0;}
+ void reset(){sagCurrentSum=sagScreenSum=0;sagCount=0;preamp={};ac50Preamp={};pi={};piSupplyNode=0.;grid1={};grid2={};magI=0;presenceNet={};supply=circuit.B;screen=circuit.screen;fb=fbLow=flux=leak=capV=indI=coilI=bassZ=trebleZ=prev=gridBlock=peakPlate=0;active=controls.tube;outputDC=cathodeV=cutState=modernState=0;ready=false;economyLow=economyHigh=economyCap=economyInd=economyCoil=0;}
  // Provisional EL84 local rail conditioning; native EL84 hosts remain unchanged.
  double el84PlateDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::AC30&&m!=PowerModel::MiniRecto?std::max(0.,q.B-350.):0.;}
  double el84ScreenDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::AC30&&m!=PowerModel::MiniRecto?std::max(0.,q.screen-330.):0.;}
@@ -142,14 +142,33 @@ struct Engine {
  if(!closed)return detailedTrial(v,m,q,t,ps,cathodeBias,target,0.);
  // Same implicit bracketed feedback algorithm as Economy; replay physical state.
  const auto oldPI=pi;const auto oldPresence=presenceNet;const auto oldGrid1=grid1,oldGrid2=grid2;
- const double oldSupply=supply,oldScreen=screen,oldCath=cathodeV,oldMag=magI,oldFlux=flux,oldCap=capV,oldInd=indI,oldCoil=coilI,oldPeak=peakPlate,oldCut=cutState,oldModern=modernState;
- auto trial=[&](double terminal){pi=oldPI;presenceNet=oldPresence;grid1=oldGrid1;grid2=oldGrid2;supply=oldSupply;screen=oldScreen;cathodeV=oldCath;magI=oldMag;flux=oldFlux;capV=oldCap;indI=oldInd;coilI=oldCoil;peakPlate=oldPeak;cutState=oldCut;modernState=oldModern;return detailedTrial(v,m,q,t,ps,cathodeBias,target,terminal);};
+ const double oldPiSupplyNode=piSupplyNode,oldSupply=supply,oldScreen=screen,oldCath=cathodeV,oldMag=magI,oldFlux=flux,oldCap=capV,oldInd=indI,oldCoil=coilI,oldPeak=peakPlate,oldCut=cutState,oldModern=modernState;
+ auto trial=[&](double terminal){pi=oldPI;piSupplyNode=oldPiSupplyNode;presenceNet=oldPresence;grid1=oldGrid1;grid2=oldGrid2;supply=oldSupply;screen=oldScreen;cathodeV=oldCath;magI=oldMag;flux=oldFlux;capV=oldCap;indI=oldInd;coilI=oldCoil;peakPlate=oldPeak;cutState=oldCut;modernState=oldModern;return detailedTrial(v,m,q,t,ps,cathodeBias,target,terminal);};
  double lo=-4096.,hi=4096.,estimate=std::clamp(fb,lo,hi),fl=0.,fh=0.;bool haveL=false,haveH=false;
  for(int k=0;k<32;++k){double y=trial(estimate);double f=fb-estimate;if(std::abs(f)<1e-5)return y;if(f>0){lo=estimate;fl=f;haveL=true;}else{hi=estimate;fh=f;haveH=true;}double next=haveL&&haveH?lo+(hi-lo)*fl/(fl-fh):std::clamp(estimate+f*.25,lo,hi);if(k%4==3||!(next>lo&&next<hi))next=(lo+hi)*.5;estimate=next;}return trial(estimate);
  }
  // Provisional AC-equivalent 12AT7 follower: finite swing and source impedance.
  // Bias supply and exact driver load line require revision-specific schematic validation.
- double piRail(PowerModel m) const {return m==PowerModel::VHT&&controls.vhtBuffered?375.*supply/500.:supply*.72;}
+ double piRail(PowerModel m) {
+  // OS/065 AC30: 22k / 8uF. AC50: provisional OS/072-derived supply
+  // for existing LTP, pending OS/163 verification. Other models unchanged.
+  if(m!=PowerModel::AC30&&m!=PowerModel::AC50)
+   return m==PowerModel::VHT&&controls.vhtBuffered?375.*supply/500.:supply*.72;
+  const auto ps=inverterSpec(m);
+  const double r=22000.,cap=m==PowerModel::AC30?8e-6:16e-6;
+  const double upstream=m==PowerModel::AC30?supply:screen;
+  if(piSupplyNode<=0.) {
+   // Self-consistent unloaded idle estimate, without changing live PI history.
+   PhaseInverter idle;
+   double a=0.,b=0.,v=upstream;
+   for(int k=0;k<32;++k){idle={};idle.process(0.,0.,v,dt,a,b,ps,false);
+    v=.5*v+.5*std::max(1.,upstream-r*idle.tailEstimate/ps.tail);}
+   piSupplyNode=v;
+  }
+  const double i=std::max(0.,pi.tailEstimate/ps.tail);
+  if(pi.initialized)piSupplyNode=std::max(1.,(piSupplyNode+dt/cap*(upstream/r-i))/(1.+dt/(r*cap)));
+  return piSupplyNode;
+ }
  double vhtDriver(double drive) const {const double swing=std::max(1.,0.24*supply);const double x=0.97*drive;const double knee=0.85*swing;const double a=std::abs(x);if(a<=knee)return x;const double room=swing-knee;return std::copysign(knee+room*(-std::expm1(-(a-knee)/room)),x);}
  // Reduced-order VHT reference: voltage amplifier followed by a balanced split-load triode.
  // Provisional AC operating point, not verified factory component values.
@@ -242,7 +261,8 @@ struct Engine {
  const bool closed=!controls.disableFeedback&&m!=PowerModel::RectoModern&&m!=PowerModel::AC30&&!(m==PowerModel::AC50&&!controls.ac50Modern);
  const auto oldPI=pi;const auto oldPresence=presenceNet;
  const double low=economyLow,cap=economyCap,ind=economyInd,coil=economyCoil,cut=cutState,modern=modernState;
- auto trial=[&](double terminal){pi=oldPI;presenceNet=oldPresence;economyLow=low;economyCap=cap;economyInd=ind;economyCoil=coil;cutState=cut;modernState=modern;
+ const double oldPiSupplyNode=piSupplyNode;
+ auto trial=[&](double terminal){pi=oldPI;piSupplyNode=oldPiSupplyNode;presenceNet=oldPresence;economyLow=low;economyCap=cap;economyInd=ind;economyCoil=coil;cutState=cut;modernState=modern;
  double feedback=closed?presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?150000.:m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:q.feedbackR),q.feedbackGround,coeff.presenceR,q.presenceC,(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))?controls.resonance:0.):0.;
  double a,b;splitPhase(input,feedback,m,ps,true,a,b);
  if(m==PowerModel::VHT&&controls.vhtBuffered){a=vhtDriver(a);b=vhtDriver(b);}
