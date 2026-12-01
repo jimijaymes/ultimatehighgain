@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        revision: [4c0c4a7b631f2880dfbdb2ff3beb3129591e384e, cded6d263267ff6580b97d4b510adad8b8c90b0b]
+        revision: [b5a66eeb031819218045f0e6ef521c69d39a3b37, faf3154751bd540e6d47897d05e1331a07edbb20, b2c554fee5aafe86469d46dd0f909094d2015d26]
         model: [0,1,2,3,4,5,6,7,8,9,10]
     steps:
       - uses: actions/checkout@v4
@@ -23,14 +23,16 @@ jobs:
           #include <iostream>
           #include <cmath>
           using namespace uhg;
+          template<class T> auto rail(T& e,int)->decltype(double(e.piSupplyNode)){return e.piSupplyNode;}
+          template<class T> double rail(T&,long){return -1.;}
           int main(int argc,char**argv){
             int m=atoi(argv[1]);
-            std::cout<<"model,mode,arch,tight,hz,drive,window,grid1_dc,grid2_dc,grid1_max,grid2_max,charge1,charge2,bias,cathode,supply,screen,output_fund,output_rms,pre_grid_dc,pre_charge,pre_plate,finite\n";
+            std::cout<<"model,mode,arch,tight,hz,drive,window,grid1_dc,grid2_dc,grid1_max,grid2_max,charge1,charge2,bias,cathode,supply,screen,output_fund,output_rms,pre_grid_dc,pre_charge,pre_plate,pi_reservoir_v,finite\n";
             for(int mode=0;mode<=(m>=8?1:0);++mode)for(int arch=0;arch<=(mode?2:0);++arch)for(int tight=0;tight<=(arch==2);++tight)for(int hz:{80,1000})for(double drive:{.1,.775,3.}){
               Engine e;auto& c=e.controls;c.linkPower=false;c.power=static_cast<PowerModel>(m==10?8:m);c.ac50Modern=m==10;c.powerOnly=!mode;c.benchDirect=!mode;c.preamp=PreampModel::AC50;c.ac50.architecture=arch;c.ac50.lateTight=tight;c.gain=1.;c.joseGain2=1.;c.master=.5;c.light=true;c.presence=.5;c.resonance=.5;e.prepare(48000);
-              for(int w=0;w<30;++w){double a=0,b=0,ma=-1e9,mb=-1e9,q1=0,q2=0,bi=0,ca=0,su=0,sc=0,re=0,im=0,sq=0,pg=0,pq=0,pp=0;bool ok=true;int n=2400;
-                for(int i=0;i<n;++i){double ph=6.283185307179586*hz*(w*n+i)/48000.;double v=(w>=10&&w<18?drive:drive*.1);if(mode)v*=.025;double y=e.process(v*1.41421356237/5.493063*sin(ph));ok&=std::isfinite(y)&&std::isfinite(e.testGrid1)&&std::isfinite(e.testGrid2);a+=e.testGrid1;b+=e.testGrid2;ma=std::max(ma,e.testGrid1);mb=std::max(mb,e.testGrid2);q1+=e.grid1.charge;q2+=e.grid2.charge;bi+=e.bias;ca+=e.cathodeV;su+=e.supply;sc+=e.screen;re+=y*cos(ph);im+=y*sin(ph);sq+=y*y;auto& l=e.ac50Preamp.links[arch==2?2:1];pg+=l.gridHistory;pq+=l.charge;pp+=e.ac50Preamp.s[arch==0?3:2].plate;}
-                std::cout<<m<<','<<mode<<','<<arch<<','<<tight<<','<<hz<<','<<drive<<','<<w<<','<<a/n<<','<<b/n<<','<<ma<<','<<mb<<','<<q1/n<<','<<q2/n<<','<<bi/n<<','<<ca/n<<','<<su/n<<','<<sc/n<<','<<hypot(re,im)*1.41421356237/n<<','<<sqrt(sq/n)<<','<<pg/n<<','<<pq/n<<','<<pp/n<<','<<ok<<'\n';
+              for(int w=0;w<70;++w){double a=0,b=0,ma=-1e9,mb=-1e9,q1=0,q2=0,bi=0,ca=0,su=0,sc=0,re=0,im=0,sq=0,pg=0,pq=0,pp=0,pr=0;bool ok=true;int n=2400;
+                for(int i=0;i<n;++i){double ph=6.283185307179586*hz*(w*n+i)/48000.;double v=(w>=10&&w<18?drive:drive*.1);if(mode)v*=.025;double y=e.process(v*1.41421356237/5.493063*sin(ph));ok&=std::isfinite(y)&&std::isfinite(e.testGrid1)&&std::isfinite(e.testGrid2);pr+=rail(e,0);a+=e.testGrid1;b+=e.testGrid2;ma=std::max(ma,e.testGrid1);mb=std::max(mb,e.testGrid2);q1+=e.grid1.charge;q2+=e.grid2.charge;bi+=e.bias;ca+=e.cathodeV;su+=e.supply;sc+=e.screen;re+=y*cos(ph);im+=y*sin(ph);sq+=y*y;auto& l=e.ac50Preamp.links[arch==2?2:1];pg+=l.gridHistory;pq+=l.charge;pp+=e.ac50Preamp.s[arch==0?3:2].plate;}
+                std::cout<<m<<','<<mode<<','<<arch<<','<<tight<<','<<hz<<','<<drive<<','<<w<<','<<a/n<<','<<b/n<<','<<ma<<','<<mb<<','<<q1/n<<','<<q2/n<<','<<bi/n<<','<<ca/n<<','<<su/n<<','<<sc/n<<','<<hypot(re,im)*1.41421356237/n<<','<<sqrt(sq/n)<<','<<pg/n<<','<<pq/n<<','<<pp/n<<','<<pr/n<<','<<ok<<'\n';
               }
             }
           }
