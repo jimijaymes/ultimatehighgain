@@ -1,0 +1,22 @@
+name: AC50 Modern low-level feedback comparison
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ac50-feedback-lowlevel.yml'
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 ac50_feedback_lowlevel.cpp -o audit
+      - run: |
+          ./audit 11 8 0 2 1 0 0 > classic.csv
+          for trial in 0 262144 524288 1048576 2097152 4194304 8192; do
+            ./audit 11 8 0 2 1 1 "$trial" > "modern-$trial.csv"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ac50-lowlevel-feedback
+          path: '*.csv'
