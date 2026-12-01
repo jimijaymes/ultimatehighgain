@@ -11,24 +11,30 @@ jobs:
       fail-fast: false
       matrix:
         model: [0,1,2,3,4,5,6,7,8,9]
+        rate: [48000,96000,192000]
     steps:
       - uses: actions/checkout@v4
       - run: |
-          g++ -std=c++17 -O3 pi_current_trial.cpp -o baseline
-          g++ -std=c++17 -O3 -DUHG_PI_EXPERIMENT pi_current_trial.cpp -o trial
+          for mask in {0..7}; do
+            flags=""
+            if ((mask & 1)); then flags="$flags -DUHG_PI_EXPERIMENT"; fi
+            if ((mask & 2)); then flags="$flags -DUHG_PI_NEWTON"; fi
+            if ((mask & 4)); then flags="$flags -DUHG_PI_WARM"; fi
+            g++ -std=c++17 -O3 $flags pi_current_trial.cpp -o trial-$mask
+          done
       - run: |
           mkdir results
           variants=0
           if [ "${{ matrix.model }}" = 8 ]; then variants="0 1"; fi
           for variant in $variants; do
             for repeat in 1 2; do
-              if [ "$repeat" = 1 ]; then order="baseline trial"; else order="trial baseline"; fi
-              for exe in $order; do
-                ./$exe 0 ${{ matrix.model }} 0 "$variant" > results/$exe-$variant-$repeat.csv
+              if [ "$repeat" = 1 ]; then order="0 1 2 3 4 5 6 7"; else order="7 6 5 4 3 2 1 0"; fi
+              for mask in $order; do
+                ./trial-$mask 0 ${{ matrix.model }} 0 "$variant" ${{ matrix.rate }} > results/mask-$mask-$variant-$repeat.csv
               done
             done
           done
       - uses: actions/upload-artifact@v4
         with:
-          name: pi-current-${{ matrix.model }}
+          name: pi-current-${{ matrix.model }}-${{ matrix.rate }}
           path: results/
