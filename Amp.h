@@ -150,13 +150,31 @@ struct Engine {
  // Provisional AC-equivalent 12AT7 follower: finite swing and source impedance.
  // Bias supply and exact driver load line require revision-specific schematic validation.
  double piRail(PowerModel m) {
-  // OS/065 AC30: 22k / 8uF. AC50: provisional OS/072-derived supply
-  // for existing LTP, pending OS/163 verification. Other models unchanged.
-  if(m!=PowerModel::AC30&&m!=PowerModel::AC50)
-   return m==PowerModel::VHT&&controls.vhtBuffered?375.*supply/500.:supply*.72;
+  // PI supply branch: upstream HT, series dropper and local reservoir.
+  // AC30 OS/065 reference; AC50 provisional earlier circuit.
+  // Remaining networks are engineering starting points, not factory-verified.
+  double r=22000.,cap=22e-6;
+  switch(m){
+   case PowerModel::Marshall:r=22000.;cap=50e-6;break;
+   case PowerModel::Peavey:r=22000.;cap=47e-6;break;
+   case PowerModel::RectoVintage:case PowerModel::RectoModern:r=10000.;cap=47e-6;break;
+   case PowerModel::MiniRecto:r=22000.;cap=22e-6;break;
+   case PowerModel::EVH:r=22000.;cap=47e-6;break;
+   case PowerModel::SLO:r=22000.;cap=47e-6;break;
+   case PowerModel::AC30:r=22000.;cap=8e-6;break;
+   case PowerModel::AC50:r=22000.;cap=16e-6;break;
+   case PowerModel::VHT:r=33000.;cap=47e-6;break;
+  }
   const auto ps=inverterSpec(m);
-  const double r=22000.,cap=m==PowerModel::AC30?8e-6:16e-6;
   const double upstream=m==PowerModel::AC30?supply:screen;
+  // VHT split-load reduced-order driver has no explicit triode current state.
+  // Preserve its nominal rail ratio while adding independent reservoir dynamics.
+  if(m==PowerModel::VHT&&controls.vhtCathodyne){
+   const double target=(controls.vhtBuffered?.75:.72)*supply;
+   if(piSupplyNode<=0.)piSupplyNode=target;
+   piSupplyNode+=(dt/(r*cap+dt))*(target-piSupplyNode);
+   return piSupplyNode;
+  }
   if(piSupplyNode<=0.) {
    // Self-consistent unloaded idle estimate, without changing live PI history.
    PhaseInverter idle;
