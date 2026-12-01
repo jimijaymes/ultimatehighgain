@@ -265,7 +265,7 @@ struct Engine {
  if(freezeSupply)supply=testSupply;
  testScreenResidual=0.;
 #endif
- double feedback=(controls.disableFeedback||activePower==PowerModel::RectoModern||activePower==PowerModel::AC30||(m==PowerModel::AC50&&!controls.ac50Modern))?0.:presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?150000.:m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:((m==PowerModel::RectoVintage&&(controls.powerTrial&64))?90000.:q.feedbackR)),q.feedbackGround,coeff.presenceR,(m==PowerModel::RectoVintage&&(controls.powerTrial&64))?47e-9:q.presenceC,(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))?controls.resonance:0.);
+ double feedback=(controls.disableFeedback||activePower==PowerModel::RectoModern||activePower==PowerModel::AC30||(m==PowerModel::AC50&&!controls.ac50Modern))?0.:presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?((controls.powerTrial&1048576)?470000.:(controls.powerTrial&524288)?330000.:(controls.powerTrial&262144)?220000.:150000.):m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:((m==PowerModel::RectoVintage&&(controls.powerTrial&64))?90000.:q.feedbackR)),q.feedbackGround,coeff.presenceR,(m==PowerModel::RectoVintage&&(controls.powerTrial&64))?47e-9:q.presenceC,(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))&&!(controls.powerTrial&2097152)?controls.resonance:0.);
  double d1,d2;if(controls.inverterOnly){splitPhase(v,0.,m,ps,controls.eco,d1,d2);return (d1-d2)/100.*0.251188643150958;}splitPhase(v,feedback,m,ps,controls.eco,d1,d2);
  if(m==PowerModel::AC30){d1=-d1;d2=-d2; // Physical plate AC polarity; native open loop has no feedback sign dependency.
  double diff=d1-d2;double sourceR=100000.;double a=coeff.cutA;double i=(diff-cutState)/coeff.cutDen;cutState+=a*i;d1-=i*sourceR*.5;d2+=i*sourceR*.5;}
@@ -349,7 +349,7 @@ struct Engine {
  ++auditFeedbackCalls;
 #endif
  pi=oldPI;rectoFilterA=oldFA;rectoFilterB=oldFB;piSupplyNode=oldPiSupplyNode;presenceNet=oldPresence;economyLow=low;economyCap=cap;economyInd=ind;economyCoil=coil;cutState=cut;modernState=modern;
- double feedback=closed?presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?150000.:m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:((m==PowerModel::RectoVintage&&(controls.powerTrial&64))?90000.:q.feedbackR)),q.feedbackGround,coeff.presenceR,(m==PowerModel::RectoVintage&&(controls.powerTrial&64))?47e-9:q.presenceC,(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))?controls.resonance:0.):0.;
+ double feedback=closed?presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?((controls.powerTrial&1048576)?470000.:(controls.powerTrial&524288)?330000.:(controls.powerTrial&262144)?220000.:150000.):m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:((m==PowerModel::RectoVintage&&(controls.powerTrial&64))?90000.:q.feedbackR)),q.feedbackGround,coeff.presenceR,(m==PowerModel::RectoVintage&&(controls.powerTrial&64))?47e-9:q.presenceC,(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))&&!(controls.powerTrial&2097152)?controls.resonance:0.):0.;
  double a,b;splitPhase(input,feedback,m,ps,true,a,b);
  if(m==PowerModel::VHT&&controls.vhtBuffered){a=vhtDriver(a);b=vhtDriver(b);}
  if(m==PowerModel::AC30){double i=(a-b-cutState)/coeff.cutDen;cutState+=coeff.cutA*i;a-=i*50000.;b+=i*50000.;}
