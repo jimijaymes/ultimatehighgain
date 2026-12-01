@@ -1,0 +1,19 @@
+name: Power trial audit
+on:
+  push:
+    paths:
+      - 'power_trial_audit.cpp'
+      - '.github/workflows/power-trial-audit.yml'
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 power_trial_audit.cpp -o power_trial_audit
+      - run: ./power_trial_audit > power_trial_audit.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: power-trial-audit
+          path: power_trial_audit.csv
