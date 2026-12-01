@@ -1,0 +1,23 @@
+name: Rectifier power comparison
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - recto_power_comparison.cpp
+      - .github/workflows/recto-power-comparison.yml
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0, 1, 2, 3, 5, 9]
+        spongy: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 recto_power_comparison.cpp -o recto_power_comparison
+      - run: ./recto_power_comparison ${{ matrix.model }} ${{ matrix.spongy }} > recto_power_comparison.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recto-power-${{ matrix.model }}-${{ matrix.spongy }}
+          path: recto_power_comparison.csv
