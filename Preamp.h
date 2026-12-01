@@ -171,7 +171,7 @@ struct AC50EQ {
  double h[3]{};
  double process(double in,double dt,double bass,double treble,int shift,int depth,int mode){
  if(mode==3)return in;
- const double ct[]={22e-12,47e-12,100e-12,220e-12},rm[]={4700,6800,10000,15000};
+ const double ct[]={33e-12,47e-12,56e-12,68e-12},rm[]={8200,9100,10000,12000};
  double a[6][7]{};
  auto stamp=[&](int i,int j,double g,double rhs=0.){if(i>=0){a[i][i]+=g;a[i][6]+=rhs;}if(j>=0){a[j][j]+=g;a[j][6]-=rhs;}if(i>=0&&j>=0){a[i][j]-=g;a[j][i]-=g;}};
  auto cap=[&](int i,int j,double c,int k,double src=0.){double g=c/dt;stamp(i,j,g,g*(h[k]+src));};
