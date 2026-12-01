@@ -160,7 +160,7 @@ struct PreampStage {
  }
 };
 // AC50 OS/072-inspired circuit, independent implementation. Custom/Hot are provisional modifications.
-struct AC50Controls {int solver=0,architecture=0,order=0,coupling=3,coupling2=2,tight=0,peak=0,extraR=2,extraC=2,smooth=2;bool brilliance=false,masterBypass=false,lateTight=false,saturate=true;std::array<int,2> bright{0,2},shift{1,1},depth{2,2},eq{0,0},bypass{0,0};double bass2=.5,treble2=.5;};
+struct AC50Controls {int solver=0,architecture=0,order=0,coupling=3,coupling2=2,tight=0,peak=0,extraR=2,extraC=2,smooth=2;bool brilliance=false,masterBypass=false,lateTight=false,saturate=true,lowMidDrive=false;std::array<int,2> bright{0,2},shift{1,1},depth{2,2},eq{0,0},bypass{0,0};double bass2=.5,treble2=.5;};
 struct AC50EQ {
  double h[3]{};
  double process(double in,double dt,double bass,double treble,int shift,int depth,int mode){
@@ -236,9 +236,9 @@ struct AC50Triode {
  }
 };
 struct AC50Preamp {
- std::array<AC50Triode,5> s{};std::array<AC50Link,5> links{};std::array<AC50EQ,2> eq{};double dc[2]{},mixDC=0,extraPlate=0,midLow=0,midHigh=0;bool satActive=true;int active=-1,order=-1,solver=-1;
+ std::array<AC50Triode,5> s{};std::array<AC50Link,5> links{};std::array<AC50EQ,2> eq{};double dc[2]{},mixDC=0,extraPlate=0;bool satActive=true,midActive=false;int active=-1,order=-1,solver=-1;
  double process(double input,double supply,double dt,double g1,double g2,double b1,double t1,const AC50Controls& c,bool eco){
- (void)eco;if(active!=c.architecture||order!=c.order||solver!=c.solver||(c.architecture==2&&satActive!=c.saturate)){*this=AC50Preamp{};active=c.architecture;order=c.order;solver=c.solver;satActive=c.saturate;}
+ (void)eco;if(active!=c.architecture||order!=c.order||solver!=c.solver||(c.architecture==2&&(satActive!=c.saturate||midActive!=c.lowMidDrive))){*this=AC50Preamp{};active=c.architecture;order=c.order;solver=c.solver;satActive=c.saturate;midActive=c.lowMidDrive;}
  const double caps[]={0,47e-12,100e-12,120e-12,220e-12,470e-12,680e-12,1e-9,2.2e-9,4.7e-9},cc[]={470e-12,1e-9,2.2e-9,4.7e-9,10e-9,22e-9,47e-9},ck[]={0,0,.68e-6,4.7e-6,22e-6},r[]={820,1500,2700,3000,10000},ec[]={0,.68e-6,1e-6,4.7e-6,22e-6},pk[]={0,220e-12,470e-12,680e-12,1e-9,2.2e-9};
  // Separate nominal rail nodes; scale together with existing preamp supply.
  double rail1=supply*(300./390.),rail2=supply;
@@ -248,10 +248,9 @@ struct AC50Preamp {
  auto link=[&](int slot,double v,double cap,double pot,double bright,double series,double shunt,double leak,int dest,double peaker=0.){return links[slot].process(v,dt,cap,audioPot(pot),bright,series,shunt,leak,s[dest].cath,peaker);};
  if(c.architecture==0){double a=inputStage(0,0,input),b=inputStage(1,1,input);a=driver(2,link(0,a,c.brilliance?500e-12:22e-9,g1,caps[c.bright[0]],0,0,1e6,2));b=driver(3,link(1,b,500e-12,g2,caps[c.bright[1]],0,0,1e6,3));return (tone(0,a,b1,t1)+tone(1,b,c.bass2,c.treble2))/(2.+.47);}
  int n=c.order?1:0;double v=inputStage(0,n,input);double shunt=c.architecture==2?(c.tight==2?220000.:c.tight==1?470000.:0.):0.;
- v=link(0,v,c.architecture==2?cc[std::max(0,c.coupling-2)]:(c.coupling==3?3.3e-9:cc[c.coupling]),g1,caps[c.bright[n]],c.architecture==2?500000.:0.,shunt,470000.,1,pk[c.peak]);v=inputStage(1,1-n,v);
- if(c.architecture==2&&c.saturate){v=link(1,v,cc[c.coupling2],g2,caps[c.bright[1-n]],500000.,0,220000.,4); // Intentional mod voicing: broad 400-800 Hz emphasis before extra triode, not output EQ.
- midLow+=dt/(dt+1./(6.283185307*400.))*(v-midLow);midHigh+=dt/(dt+1./(6.283185307*800.))*(v-midHigh);v+=1.5*(midHigh-midLow);v=s[4].process(v,rail2,dt,r[c.extraR],c.extraR==4?0.:ec[c.extraC]);const double smoothCaps[]={0,250e-12,500e-12,1000e-12};double tau=38000.*(smoothCaps[std::clamp(c.smooth,0,3)]+(c.lateTight?100e-12:0.));if(extraPlate==0)extraPlate=v;extraPlate+=(dt/(dt+tau))*(v-extraPlate);v=links[2].process(extraPlate,dt,c.lateTight?4.7e-9:22e-9,1.,0,c.lateTight?820000.:430000.,0,470000.,s[2].cath,0.,1e12);}
- else v=link(1,v,cc[c.coupling2],g2,caps[c.bright[1-n]],c.architecture==2?500000.:0.,0,c.architecture==2?220000.:1e6,2);
+ v=link(0,v,c.architecture==2?cc[std::max(0,c.coupling-2)]:(c.coupling==3?3.3e-9:cc[c.coupling]),g1,caps[c.bright[n]],c.architecture==2?500000.:0.,shunt,470000.,1,pk[c.peak]);v=(c.architecture==2&&c.lowMidDrive)?s[1].process(v,rail1,dt,2700.,0.68e-6):inputStage(1,1-n,v);
+ if(c.architecture==2&&c.saturate){v=link(1,v,cc[c.coupling2],g2,caps[c.bright[1-n]],c.lowMidDrive?270000.:500000.,0,220000.,4);v=s[4].process(v,rail2,dt,r[c.extraR],c.extraR==4?0.:(c.lowMidDrive?0.68e-6:ec[c.extraC]));const double smoothCaps[]={0,250e-12,500e-12,1000e-12};double tau=38000.*(smoothCaps[std::clamp(c.smooth,0,3)]+(c.lowMidDrive?2.2e-9:0.)+(c.lateTight?100e-12:0.));if(extraPlate==0)extraPlate=v;extraPlate+=(dt/(dt+tau))*(v-extraPlate);v=links[2].process(extraPlate,dt,c.lateTight?4.7e-9:22e-9,1.,0,c.lateTight?820000.:430000.,0,470000.,s[2].cath,0.,1e12);}
+ else v=link(1,v,cc[c.coupling2],g2,caps[c.bright[1-n]],c.architecture==2?(c.lowMidDrive?270000.:500000.):0.,0,c.architecture==2?220000.:1e6,2);
  return tone(0,driver(2,v),b1,t1);
  }
 };
