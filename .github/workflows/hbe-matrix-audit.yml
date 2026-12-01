@@ -1,0 +1,23 @@
+name: HBE saturation matrix audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'hbe_matrix_audit.cpp'
+      - 'Preamp.h'
+      - '.github/workflows/hbe-matrix-audit.yml'
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mask: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 hbe_matrix_audit.cpp -o hbe_matrix_audit
+      - run: ./hbe_matrix_audit ${{ matrix.mask }} > hbe_matrix.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hbe-matrix-${{ matrix.mask }}
+          path: hbe_matrix.csv
