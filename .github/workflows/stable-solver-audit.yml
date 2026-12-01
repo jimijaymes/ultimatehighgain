@@ -1,0 +1,24 @@
+name: Stable solver optimization audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/stable-solver-audit.yml'
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 stable_solver_audit.cpp -o audit
+      - run: |
+          for trial in 0 16777216 33554432 67108864 134217728 218103808; do
+            ./audit 0 ${{ matrix.model }} 0 "$trial" > "trial-$trial.csv"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stable-model-${{ matrix.model }}
+          path: trial-*.csv
