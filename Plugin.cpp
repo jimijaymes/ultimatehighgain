@@ -66,7 +66,7 @@ class Processor final : public juce::AudioProcessor {
  if(power==2||power==3||power==6){t(3);t(4);}if(power==7)c(16);
  if(power==8)c(42);
  if(power==1||power==4||power==9||(power==5&&(int)p.v("EVH")>=2)||(power==8&&p.v("AC50 power mode")>.5))k(10);
- if(amp==5){for(int i:{17,25,26,27,28,30,36})c(i);if(ac==0){for(int i:{31,32,33,35})c(i);k(11);k(12);}if(ac==1)c(18);if(ac==2){for(int i:{39,40,41})c(i);choices[44].label.setText("Clean",juce::dontSendNotification);if(p.v("AC50 Saturate")>.5)c(21);}choices[27].label.setText(ac==0?"Depth 1":"Depth",juce::dontSendNotification);choices[26].label.setText(ac==0?"Shift 1":"Shift",juce::dontSendNotification);choices[28].label.setText(ac==0?"EQ 1":"EQ",juce::dontSendNotification);choices[32].label.setText("Depth 2",juce::dontSendNotification);choices[31].label.setText("Shift 2",juce::dontSendNotification);}
+ if(amp==5){for(int i:{17,25,26,27,28,30,36})c(i);if(ac==0){for(int i:{31,32,33,35})c(i);k(11);k(12);}if(ac==1)c(18);if(ac==2){for(int i:{39,40,41})c(i);choices[44].label.setText("Clean",juce::dontSendNotification);c(21);}choices[27].label.setText(ac==0?"Depth 1":"Depth",juce::dontSendNotification);choices[26].label.setText(ac==0?"Shift 1":"Shift",juce::dontSendNotification);choices[28].label.setText(ac==0?"EQ 1":"EQ",juce::dontSendNotification);choices[32].label.setText("Depth 2",juce::dontSendNotification);choices[31].label.setText("Shift 2",juce::dontSendNotification);}
  toggles[0].button.setButtonText(hbe?"Cold clipper":"Extra gain stage");
  knobs[8].label.setText(amp==5?"Preamp level":amp==0?"Volume":"Channel volume",juce::dontSendNotification);
  }
