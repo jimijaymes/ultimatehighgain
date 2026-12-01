@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        revision: [8f273ef45084d1a06982f6b98f2530f6d97f6da9, 8442e2c5b48e87a75474dcc0398d778c2875a105]
+        revision: [8f273ef45084d1a06982f6b98f2530f6d97f6da9, 8442e2c5b48e87a75474dcc0398d778c2875a105, 24d4be6a4e5da96d2eadd8c21b979093fe655cba]
         model: [0,1,2,3,4,5,6,7,8,9,10]
 
     steps:
