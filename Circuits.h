@@ -73,7 +73,11 @@ struct PhaseInverter {
  if(f>0)lo=cath;else hi=cath;
  if(k+1==(eco?14:20))break;
  double next=(lo+hi)*.5;
- if(eco&&havePrev&&f!=prevF){const double sec=cath-f*(cath-prevCath)/(f-prevF);if(sec>lo&&sec<hi)next=sec;}
+ if((eco
+#ifdef UHG_PI_EXPERIMENT
+ || true
+#endif
+ )&&havePrev&&f!=prevF){const double sec=cath-f*(cath-prevCath)/(f-prevF);if(sec>lo&&sec<hi)next=sec;}
  prevCath=cath;prevF=f;havePrev=true;cath=next;
  }
  tailEstimate=cath;
