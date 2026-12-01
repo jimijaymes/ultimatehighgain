@@ -245,7 +245,7 @@ struct AC50Preamp {
  std::array<AC50Triode,5> s{};std::array<AC50Link,5> links{};std::array<AC50EQ,2> eq{};double dc[2]{},mixDC=0,extraPlate=0;bool satActive=true,midActive=false;int active=-1,order=-1,solver=-1;
  double process(double input,double supply,double dt,double g1,double g2,double b1,double t1,const AC50Controls& c,bool eco){
  (void)eco;if(active!=c.architecture||order!=c.order||solver!=c.solver||(c.architecture==2&&(satActive!=c.saturate||midActive!=c.lowMidDrive))){*this=AC50Preamp{};active=c.architecture;order=c.order;solver=c.solver;satActive=c.saturate;midActive=c.lowMidDrive;}
- const double caps[]={0,47e-12,100e-12,120e-12,220e-12,470e-12,680e-12,1e-9,2.2e-9,4.7e-9},cc[]={470e-12,1e-9,2.2e-9,4.7e-9,10e-9,22e-9,47e-9},ck[]={0,0,.68e-6,4.7e-6,22e-6},r[]={820,1500,2700,3000,10000},ec[]={0,.68e-6,1e-6,4.7e-6,22e-6},pk[]={0,220e-12,470e-12,680e-12,1e-9,2.2e-9};
+ const double caps[]={0,47e-12,100e-12,120e-12,220e-12,470e-12,680e-12,1e-9,2.2e-9,4.7e-9,5e-9},cc[]={470e-12,1e-9,2.2e-9,4.7e-9,10e-9,22e-9,47e-9},ck[]={0,0,.68e-6,4.7e-6,22e-6},r[]={820,1500,2700,3000,10000},ec[]={0,.68e-6,1e-6,4.7e-6,22e-6},pk[]={0,220e-12,470e-12,680e-12,1e-9,2.2e-9};
  // Separate nominal rail nodes; scale together with existing preamp supply.
  double rail1=supply*(300./390.),rail2=supply;
  auto inputStage=[&](int slot,int n,double v){return s[slot].process(v,rail1,dt,2700.,c.bypass[n]?ck[c.bypass[n]]:0.);};
