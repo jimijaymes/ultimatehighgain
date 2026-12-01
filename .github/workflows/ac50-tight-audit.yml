@@ -1,0 +1,22 @@
+name: AC50 Tight audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ac50-tight-audit.yml'
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        tight: [0, 1, 2, 3]
+        sat: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 ac50_tight_audit.cpp -o audit
+      - run: ./audit 11 8 0 2 ${{ matrix.sat }} 0 ${{ matrix.tight }} > tight.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tight-${{ matrix.tight }}-${{ matrix.sat }}
+          path: tight.csv
