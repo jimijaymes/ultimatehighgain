@@ -1,0 +1,51 @@
+name: Full modular cross-section audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/cross-section-audit.yml'
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        pre: [0,1,2,3,4,5,6,7,8,9,10,11]
+        power: [0,1,2,3,4,5,6,7,8,9]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile audit
+        run: g++ -std=c++17 -O3 -DNDEBUG cross_section_audit.cpp -o cross_section_audit
+      - name: Matched mode sweeps
+        run: |
+          mkdir -p results
+          for mode in 0 1 2; do
+            ./cross_section_audit ${{ matrix.pre }} ${{ matrix.power }} "$mode" > "results/mode-$mode.csv"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cross-${{ matrix.pre }}-${{ matrix.power }}
+          path: results/
+  profile:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        power: [0,2,3,6,7,8]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O2 -g -pg cross_section_audit.cpp -o cross_section_audit
+      - run: |
+          mkdir -p profile
+          for mode in 0 1 2; do
+            ./cross_section_audit 0 ${{ matrix.power }} "$mode" > "profile/mode-$mode.csv"
+            gprof ./cross_section_audit gmon.out > "profile/profile-$mode.txt"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: profile-${{ matrix.power }}
+          path: profile/
