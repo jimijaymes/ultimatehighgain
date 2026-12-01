@@ -28,13 +28,13 @@ inline PreampSpec preampSpec(PreampModel m){
  case PreampModel::EVHRed:p.count=5;p.stages={a,warm,cold,hot,warm};p.stages[1].cc=10e-9;p.stages[3].atten=.18;break;}
  return p;
 }
-inline PreampSpec joseSpec(JoseArchitecture arch, ColdBias bias, CathodeBypass bypass,bool add=false,bool warmExtra=false){
+inline PreampSpec joseSpec(JoseArchitecture arch, ColdBias bias, CathodeBypass bypass,bool add=false,bool warmExtra=false,int stageMode=2){
  auto p=preampSpec(PreampModel::Jose); int cold=2;
  if(arch==JoseArchitecture::HBE){ // King Kong/Yeti-derived prototype; inserted cold stage is optional.
   StageSpec a{330e3,3000,1e-6,22e-9,1e6,1.,0}, b{100e3,3000,1e-6,2.2e-9,1e6,1.,0}, c{100e3,820,1e-6,22e-9,1e6,1.,560e-12}, d{100e3,10000,0.,22e-9,470e3,.5,0};
   a.stopR=33000.; b.stopR=150000.; b.gridC=1e-9; c.seriesR=470000.; d.seriesR=470000.;
   StageSpec w{100e3,1500,1e-6,10e-9,470e3,.5,0}; w.seriesR=470000.;
-  p.stages={a,b,c,c,c};int n=2;if(warmExtra)p.stages[n++]=w;if(add){cold=n;p.stages[n++]=d;}p.stages[n++]=c;p.count=n;p.slope=39000.;p.ct=500e-12; if(!add)return p;
+  p.stages={a,b,c,c,c};int n=stageMode==-1?1:2;if(stageMode==1||(stageMode==2&&warmExtra))p.stages[n++]=w;if(add){cold=n;p.stages[n++]=d;}p.stages[n++]=c;p.count=n;p.slope=39000.;p.ct=500e-12; if(!add)return p;
  }
  if(arch==JoseArchitecture::Classic||arch==JoseArchitecture::JosePostEQ||arch==JoseArchitecture::Stock||arch==JoseArchitecture::Molecular){p=preampSpec(PreampModel::Marshall);cold=1;}
  if(arch==JoseArchitecture::Snorkler){p.stages[2].rk=1500;p.stages[2].ck=1e-6;p.stages[3].rk=1500;p.stages[3].ck=1e-6;p.slope=100000;for(int i=1;i<4;++i)p.stages[i].cc=47e-9;}
@@ -261,13 +261,13 @@ struct AC50Preamp {
  }
 };
 struct Preamp {
- std::array<PreampStage,5> stages{}; ToneStack tone; JoseClip jose; PreampModel active=PreampModel::Marshall; EVHVoice evhActive=EVHVoice::Blue; bool initialized=false; bool extraActive=true,addActive=false,lowActive=false,gain2Ready=false; double gain1DC=0; bool gain1Ready=false; double gain2DC=0; double outputDC=0, followerDC=0; double hbeRail=0.,hbeDriverRail=0.,hbeFollowerCurrent=.001; JoseArchitecture archActive=JoseArchitecture::Legacy; ColdBias biasActive=ColdBias::Native; CathodeBypass bypassActive=CathodeBypass::Native;
- double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,JoseArchitecture arch=JoseArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,RectoVoice recto=RectoVoice::EarlyRed,EVHVoice evh=EVHVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false,bool joseAdd=false,bool lowInput=false){
+ std::array<PreampStage,5> stages{}; ToneStack tone; JoseClip jose; PreampModel active=PreampModel::Marshall; EVHVoice evhActive=EVHVoice::Blue; bool initialized=false; int stageModeActive=2; bool extraActive=true,addActive=false,lowActive=false,gain2Ready=false; double gain1DC=0; bool gain1Ready=false; double gain2DC=0; double outputDC=0, followerDC=0; double hbeRail=0.,hbeDriverRail=0.,hbeFollowerCurrent=.001; JoseArchitecture archActive=JoseArchitecture::Legacy; ColdBias biasActive=ColdBias::Native; CathodeBypass bypassActive=CathodeBypass::Native;
+ double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,JoseArchitecture arch=JoseArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,RectoVoice recto=RectoVoice::EarlyRed,EVHVoice evh=EVHVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false,bool joseAdd=false,bool lowInput=false,int stageMode=2){
  bool evhFamily=model==PreampModel::EVH5150III; if(!evhFamily)evh=model==PreampModel::EVHRed?EVHVoice::Red:EVHVoice::Blue; model=resolveEVH(model,evh);
  model=resolveRecto(model,recto);
  if(arch==JoseArchitecture::Legacy)arch=extraStage?JoseArchitecture::HBE:JoseArchitecture::Classic;
- if(!initialized||(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&extraActive!=extraStage)||addActive!=joseAdd||lowActive!=lowInput||active!=model||evhActive!=evh||(biasActive!=bias||bypassActive!=bypass||(model==PreampModel::Jose && archActive!=arch))){*this=Preamp{};active=model;evhActive=evh;extraActive=extraStage;addActive=joseAdd;lowActive=lowInput;archActive=arch;biasActive=bias;bypassActive=bypass;initialized=true;}
- auto p=model==PreampModel::Jose?joseSpec(arch,bias,bypass,joseAdd,extraStage):(evhFamily?evhSpec(evh,bias,bypass):modifiedSpec(model,bias,bypass)); double v=input;
+ if(!initialized||stageModeActive!=stageMode||(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&extraActive!=extraStage)||addActive!=joseAdd||lowActive!=lowInput||active!=model||evhActive!=evh||(biasActive!=bias||bypassActive!=bypass||(model==PreampModel::Jose && archActive!=arch))){*this=Preamp{};active=model;evhActive=evh;extraActive=extraStage;stageModeActive=stageMode;addActive=joseAdd;lowActive=lowInput;archActive=arch;biasActive=bias;bypassActive=bypass;initialized=true;}
+ auto p=model==PreampModel::Jose?joseSpec(arch,bias,bypass,joseAdd,extraStage,stageMode):(evhFamily?evhSpec(evh,bias,bypass):modifiedSpec(model,bias,bypass)); double v=input;
  // Insert the optional triode upstream of the follower and either master position.
  if(model==PreampModel::Jose&&joseAdd&&arch!=JoseArchitecture::Stock&&arch!=JoseArchitecture::HBE&&p.count==3){
  for(int k=p.count;k>1;--k)p.stages[k]=p.stages[k-1];
@@ -294,7 +294,7 @@ struct Preamp {
  const bool modernJose=model==PreampModel::Jose&&arch==JoseArchitecture::HBE;
  if(stockMarshall||traditional){p.stages[p.count-1].ck=0.;p.stages[p.count-1].peakC=470e-12;}
  if(modernJose){ // Reduced-order 10k/50uF decoupled input-stage rail; upstream rail remains host supplied.
-  double early=stages[0].lastCurrent+stages[1].lastCurrent, late=hbeFollowerCurrent;for(int j=2;j<p.count;++j)late+=stages[j].lastCurrent;
+  int earlyCount=stageMode==-1?1:2;double early=0.,late=hbeFollowerCurrent;for(int j=0;j<earlyCount;++j)early+=stages[j].lastCurrent;for(int j=earlyCount;j<p.count;++j)late+=stages[j].lastCurrent;
   if(hbeDriverRail==0.)hbeDriverRail=std::max(50.,supply-40.);if(hbeRail==0.)hbeRail=std::max(50.,hbeDriverRail-20.);
   // Two cascaded 10k/50uF nodes, including upstream current draw; host rail is the boundary.
   const double g=1./10000., cap=50e-6/dt, a=cap+2*g,b=cap+g, rhs1=cap*hbeDriverRail+g*supply-late,rhs2=cap*hbeRail-early;
@@ -303,7 +303,7 @@ struct Preamp {
  for(int i=low?1:0;i<p.count;++i){
  if(low&&i==1){p.stages[i].atten=1.;p.stages[i].peakC=0.;p.stages[i].rg=1e6;}
  bool first=i==p.gainAfter+1;
- bool second=model==PreampModel::Jose && arch!=JoseArchitecture::Stock && (arch!=JoseArchitecture::Molecular||joseAdd) && i==2;
+ bool second=model==PreampModel::Jose && arch!=JoseArchitecture::Stock && (arch!=JoseArchitecture::Molecular||joseAdd) && (modernJose&&stageMode==-1?joseAdd&&i==2:i==2);
  // Approximate audio taper: 10% resistance at half rotation.
  double pos=first?audioPot(gain):second?audioPot(gain2):1.;
  // Ascending capacitance order; additional values are generic modification options.
@@ -313,7 +313,7 @@ struct Preamp {
  const bool revF=isRecto(model)&&(model==PreampModel::RectoOrange||model==PreampModel::RectoRed);
  if(revF&&first)bright=1e-9;
  if(modernJose&&(first||second))bright=brightMode==8?1000e-12:brightMode==5?2700e-12:caps[std::clamp(brightMode,0,7)];
- v=stages[i].process(v,modernJose?(i<2?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,revF&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low);
+ v=stages[i].process(v,modernJose?(i<(stageMode==-1?1:2)?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,revF&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low);
  }
 
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
