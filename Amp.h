@@ -33,7 +33,20 @@ case PowerModel::SLO: q.B=500;q.screen=480;q.primary=1900;q.feedbackR=39000;q.re
 default: break;}return q;}
 inline bool nativeDepth(PowerModel m,EVHVoice voice){return m==PowerModel::VHT||m==PowerModel::Peavey||m==PowerModel::SLO||(m==PowerModel::EVH&&(voice==EVHVoice::BlueEL34||voice==EVHVoice::BlueStealth||voice==EVHVoice::RedStealth));}
 inline Tube nativeTube(PowerModel m){switch(m){case PowerModel::VHT:return Tube::KT88;case PowerModel::AC30:case PowerModel::MiniRecto:return Tube::EL84;case PowerModel::Peavey:case PowerModel::RectoVintage:case PowerModel::RectoModern:case PowerModel::EVH:case PowerModel::SLO:return Tube::L6;default:return Tube::EL34;}}
-inline PhaseInverterSpec inverterSpec(PowerModel m){PhaseInverterSpec p;switch(m){case PowerModel::RectoVintage:case PowerModel::RectoModern:p.coupling=47e-9;p.gridStop=1500;break;case PowerModel::AC30:p.plate1=100000;p.plate2=100000;p.tail=48200;p.biasR=1200;p.coupling=150e-9;p.gridStop=1500;break;case PowerModel::MiniRecto:case PowerModel::Peavey:case PowerModel::EVH:p.coupling=47e-9;p.gridStop=1500;break;case PowerModel::VHT:case PowerModel::SLO:p.coupling=100e-9;p.gridStop=2200;break;default:break;}return p;}
+// plate1, plate2, total cathode/tail resistance, bias resistor, output coupling, branch grid leak, grid stopper.
+// EVH 100W values remain provisional pending original power-board schematic.
+inline PhaseInverterSpec inverterSpec(PowerModel m){switch(m){
+case PowerModel::Marshall:return {82000,100000,10470,470,22e-9,220000,5600};
+case PowerModel::Peavey:return {82000,100000,10470,470,47e-9,220000,2200};
+case PowerModel::RectoVintage:return {82000,100000,10470,470,100e-9,220000,1500};
+case PowerModel::RectoModern:return {82000,100000,10470,470,100e-9,220000,1500};
+case PowerModel::EVH:return {82000,100000,10470,470,47e-9,220000,1500};
+case PowerModel::SLO:return {82000,100000,10470,470,47e-9,220000,2200};
+case PowerModel::AC30:return {100000,100000,48200,1200,150e-9,220000,1500};
+case PowerModel::MiniRecto:return {82000,100000,10470,470,47e-9,220000,1500};
+case PowerModel::VHT:return {82000,100000,10470,470,100e-9,220000,2200};
+case PowerModel::AC50:return {82000,100000,10470,470,22e-9,220000,5600};
+}return {};}
 // Standard and Light share the optimized numerical baseline. light identifies the experimental Light mode only.
 struct Controls {bool joseAdd=false,marshallLow=false,ac50Modern=false;AC50Controls ac50;bool vhtBuffered=true;bool vhtCathodyne=true;bool vhtReferenceNetwork=false;double vhtGain=32.;double ac30CathodeR=47.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::Marshall;double resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::Marshall; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; JoseArchitecture joseArchitecture=JoseArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; RectoVoice rectoVoice=RectoVoice::EarlyRed; EVHVoice evhVoice=EVHVoice::Blue;};
 struct Triode {
