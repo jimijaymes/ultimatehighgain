@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - 'ac50_mid_audit.cpp'
+      - 'Preamp.h'
       - '.github/workflows/ac50-mid-audit.yml'
   workflow_dispatch:
 jobs:
