@@ -66,13 +66,13 @@ inline double audioPot(double x){x=std::clamp(x,0.,1.);return std::expm1(4.39444
 struct PreampStage {
  double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0; bool init=false;
  std::array<double,8> coeffKey{};bool coeffReady=false;double gc=0,gp=0,gr=0,gl=0,link=0,den=0,effective=0;
- double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1){
+ double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false){
  // Implicit coupling capacitor/grid leak and piecewise grid conduction.
  // Backward-Euler nodal solve: coupling cap, series peaker, pot and grid load.
  const double top=usePot?std::max(1.,potR*(1.-pot)):1.;
  const double bottom=usePot?std::max(1.,potR*pot):1e12;
- const double fixed=rectoStage==2||rectoStage==3?1.:rectoGain?2200000.:std::max(1.,s.rg*(1./std::max(.001,s.atten)-1.));
- const double stopper=rectoStage==3?220000.:rectoStage==2||rectoGain?470000.:38000.;
+ const double fixed=marshallStage==0?1.:marshallStage==1?(marshallLow?1.:470000.):marshallStage==2?470000.:rectoStage==2||rectoStage==3?1.:rectoGain?2200000.:std::max(1.,s.rg*(1./std::max(.001,s.atten)-1.));
+ const double stopper=marshallStage==0?68000.:marshallStage==1||marshallStage==2?1.:rectoStage==3?220000.:rectoStage==2||rectoGain?470000.:38000.;
  const double cp=s.peakC/dt, cb=usePot?bright/dt:0.;
  const double zp=1./(1./fixed+cp), zb=1./(1./top+cb), zc=dt/s.cc;
  const double gstop=1./stopper;
@@ -114,7 +114,7 @@ struct PreampStage {
  // Equivalent Norton source: upper capacitor history enters opposite nodes.
  const double rhsW=upper*(upstream*e0+cb*brightHistory)/d0-cb*brightHistory;
  const double dw=wfeed+1./bottom+gstop;
- const double gg=(rectoStage==3?0.:1./s.rg)+cm+gstop-gstop*gstop/dw;
+ const double gg=(rectoStage==3||marshallStage==1?0.:1./s.rg)+cm+gstop-gstop*gstop/dw;
  const double rhsG=cm*gridHistory+gstop*rhsW/dw;
  double vg=rhsG/gg;
  if(vg>threshold)vg=(rhsG+gd*threshold)/(gg+gd);
@@ -283,6 +283,8 @@ struct Preamp {
  if(model==PreampModel::RectoOrange)p.ct=500e-12;
  if(model==PreampModel::RectoRed)p.ct=680e-12;
  if(model==PreampModel::RectoMulti){const bool road=recto==RectoVoice::RoadKing3Vintage||recto==RectoVoice::RoadKing3Modern||recto==RectoVoice::RoadKing4Vintage||recto==RectoVoice::RoadKing4Modern;p.ct=road?500e-12:(rectoModern(recto)?680e-12:500e-12);}
+ const bool stockMarshall=model==PreampModel::Marshall||(model==PreampModel::Jose&&arch==JoseArchitecture::Stock);
+ if(stockMarshall){p.stages[2].ck=0.;p.stages[2].peakC=470e-12;}
  for(int i=low?1:0;i<p.count;++i){
  if(low&&i==1){p.stages[i].atten=1.;p.stages[i].peakC=0.;p.stages[i].rg=1e6;}
  bool first=i==p.gainAfter+1;
@@ -295,7 +297,7 @@ struct Preamp {
  double bright=first&&(model==PreampModel::Marshall||model==PreampModel::Jose)?(brightMode==8?native:caps[std::clamp(brightMode,0,7)]):0.;
  const bool revF=isRecto(model)&&(model==PreampModel::RectoOrange||model==PreampModel::RectoRed);
  if(revF&&first)bright=1e-9;
- v=stages[i].process(v,supply,dt,p.stages[i],pos,low?0.:bright,first||second,eco,1.,false,revF&&first,revF&&first?250000.:1000000.,revF?i:-1);
+ v=stages[i].process(v,supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,revF&&first?250000.:1000000.,revF?i:-1,stockMarshall?i:-1,low);
  }
 
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
