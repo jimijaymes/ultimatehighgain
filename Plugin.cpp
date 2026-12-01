@@ -31,7 +31,7 @@ class Processor final : public juce::AudioProcessor {
  const char* cs[]={"Amp","Marshall","Rectifier","EVH","Power amp","Tube","Cold bias","Bypass cap","Jose clip","CPU mode","Signal check","Clip position","Bright cap","Recto architecture","Recto channel","Recto voicing","AC30 cathode","AC50 architecture","AC50 order","AC50 coupling","AC50 coupling 2","AC50 tight","AC50 peak","AC50 extra R","AC50 extra C","AC50 bright 1","AC50 shift 1","AC50 depth 1","AC50 EQ 1","AC50 bypass 1","AC50 bright 2","AC50 shift 2","AC50 depth 2","AC50 EQ 2","AC50 bypass 2","AC50 brilliance","AC50 master","AC50 solver","AC50 smooth","AC50 final tight","AC50 Saturate","AC50 Low Mid Drive","AC50 power mode","HBE gain stages"};
  const char* ts[]={"Jose extra stage","Marshall low input","Link power","Spongy","Tube rectifier","Cabinet","Pitt Hi Gain","Pitt Boost","Pitt Edge","Pitt Shift"};
  for(size_t i=0;i<knobs.size();++i){auto& k=knobs[i];k.label.setText(ks[i],juce::dontSendNotification);k.label.setJustificationType(juce::Justification::centred);k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow,false,70,22);addAndMakeVisible(k.label);addAndMakeVisible(k.slider);k.attachment=std::make_unique<SA>(p.state,ks[i],k.slider);if(i==7||i==9){k.slider.setTextValueSuffix(" dB");k.slider.setDoubleClickReturnValue(true,0.); }}
- for(size_t i=0;i<choices.size();++i){auto& c=choices[i];c.label.setText(cs[i],juce::dontSendNotification);auto* param=dynamic_cast<juce::AudioParameterChoice*>(p.state.getParameter(cs[i]));if(param)c.box.addItemList(param->choices,1);addAndMakeVisible(c.label);addAndMakeVisible(c.box);c.attachment=std::make_unique<CA>(p.state,cs[i],c.box);}
+ for(size_t i=0;i<choices.size();++i){auto& c=choices[i];c.label.setText(cs[i],juce::dontSendNotification);auto* param=dynamic_cast<juce::AudioParameterChoice*>(p.state.getParameter(cs[i]));if(param)c.box.addItemList(param->choices,1);addAndMakeVisible(c.label);addAndMakeVisible(c.box);c.attachment=std::make_unique<CA>(p.state,cs[i],c.box);if(i==25||i==30){for(int id=1;id<=10;++id)c.box.setItemEnabled(id,id==1||id==3||id==6||id==8);c.box.changeItemText(1,i==25?"Off (Native)":"Off");c.box.changeItemText(3,i==30?"100 pF (Native)":"100 pF");}}
  for(size_t i=0;i<toggles.size();++i){auto& t=toggles[i];t.button.setButtonText(ts[i]);addAndMakeVisible(t.button);t.attachment=std::make_unique<BA>(p.state,ts[i],t.button);}
  for(auto* b:{&load,&ampTab,&irTab,&previous,&next,&rename,&remove})addAndMakeVisible(*b);addAndMakeVisible(browser);
  ampTab.onClick=[this]{cabinetPage=false;timerCallback();};irTab.onClick=[this]{cabinetPage=true;refresh();updateGraph();timerCallback();};
@@ -66,7 +66,7 @@ class Processor final : public juce::AudioProcessor {
  if(power==2||power==3||power==6){t(3);t(4);}if(power==7)c(16);
  if(power==8)c(42);
  if(power==1||power==4||power==9||(power==5&&(int)p.v("EVH")>=2)||(power==8&&p.v("AC50 power mode")>.5))k(10);
- if(amp==5){for(int i:{17,26,27,31,32,35,36})c(i);if(ac!=0){c(18);c(21);}if(ac==2){c(39);c(40);c(41);}if(ac==0){k(11);k(12);}}
+ if(amp==5){for(int i:{17,25,26,27,28,30,31,32,33,35,36})c(i);if(ac!=0){c(18);c(21);}if(ac==2){c(39);c(40);c(41);}if(ac==0){k(11);k(12);}}
  toggles[0].button.setButtonText(hbe?"Cold clipper":"Extra gain stage");
  knobs[8].label.setText(amp==0?"Volume":"Channel volume",juce::dontSendNotification);
  }
