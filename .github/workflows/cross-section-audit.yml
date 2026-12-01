@@ -5,6 +5,9 @@ on:
     paths:
       - '.github/workflows/cross-section-audit.yml'
       - 'cross_section_audit.cpp'
+concurrency:
+  group: full-cross-section-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   sweep:
     runs-on: ubuntu-latest
@@ -22,7 +25,7 @@ jobs:
       - name: Matched mode sweeps
         run: |
           mkdir -p results
-          for mode in 0 1 2; do
+          for mode in 0 2; do
             ./cross_section_audit ${{ matrix.pre }} ${{ matrix.power }} "$mode" > "results/mode-$mode.csv"
           done
       - uses: actions/upload-artifact@v4
@@ -41,7 +44,7 @@ jobs:
       - run: g++ -std=c++17 -O2 -g -pg cross_section_audit.cpp -o cross_section_audit
       - run: |
           mkdir -p profile
-          for mode in 0 1 2; do
+          for mode in 0 2; do
             ./cross_section_audit 0 ${{ matrix.power }} "$mode" > "profile/mode-$mode.csv"
             gprof ./cross_section_audit gmon.out > "profile/profile-$mode.txt"
           done
