@@ -26,7 +26,7 @@ case PowerModel::Peavey: q.B=490;q.screen=475;q.primary=1900;q.feedbackR=47000;q
 case PowerModel::RectoVintage: case PowerModel::RectoModern: q.B=460;q.screen=450;q.primary=1900;q.reservoir=100e-6;q.feedbackR=47000;q.supplyR=45;break;
 case PowerModel::VHT: q.B=500;q.screen=480;q.primary=1900;q.feedbackR=33000;q.supplyR=25;q.reservoir=150e-6;break;
 case PowerModel::EVH: q.B=480;q.screen=465;q.primary=1900;q.feedbackR=47000;q.supplyR=35;q.reservoir=100e-6;break;
-case PowerModel::MiniRecto: q.B=350;q.screen=330;q.primary=8000;q.pairs=1;q.reservoir=47e-6;q.supplyR=85;break;
+case PowerModel::MiniRecto: q.B=433;q.screen=321;q.primary=8000;q.pairs=1;q.reservoir=47e-6;q.supplyR=85;q.screenR=470;break;
 case PowerModel::AC30: q.B=320;q.screen=310;q.primary=4000;q.reservoir=32e-6;q.supplyR=90;q.screenR=100;break;
 case PowerModel::AC50: q.B=440;q.screen=420;q.primary=3400;q.pairs=1;q.feedbackR=56000;q.reservoir=50e-6;break;
 case PowerModel::SLO: q.B=500;q.screen=480;q.primary=1900;q.feedbackR=39000;q.reservoir=100e-6;q.supplyR=35;break;
@@ -43,7 +43,7 @@ case PowerModel::RectoModern:return {82000,100000,10470,470,100e-9,220000,1500};
 case PowerModel::EVH:return {82000,100000,10470,470,47e-9,220000,1500};
 case PowerModel::SLO:return {82000,100000,10470,470,47e-9,220000,2200};
 case PowerModel::AC30:return {100000,100000,48200,1200,150e-9,220000,1500};
-case PowerModel::MiniRecto:return {82000,100000,10470,470,47e-9,220000,1500};
+case PowerModel::MiniRecto:return {82000,120000,10470,470,47e-9,220000,1500};
 case PowerModel::VHT:return {82000,100000,10470,470,100e-9,220000,2200};
 case PowerModel::AC50:return {82000,100000,10470,470,22e-9,220000,5600};
 }return {};}
