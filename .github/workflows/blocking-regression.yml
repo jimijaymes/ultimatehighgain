@@ -11,6 +11,7 @@ jobs:
       matrix:
         revision: [b5a66eeb031819218045f0e6ef521c69d39a3b37, faf3154751bd540e6d47897d05e1331a07edbb20, b2c554fee5aafe86469d46dd0f909094d2015d26]
         model: [0,1,2,3,4,5,6,7,8,9,10]
+
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,19 +27,24 @@ jobs:
           template<class T> auto rail(T& e,int)->decltype(double(e.piSupplyNode)){return e.piSupplyNode;}
           template<class T> double rail(T&,long){return -1.;}
           int main(int argc,char**argv){
-            int m=atoi(argv[1]);
-            std::cout<<"model,mode,arch,tight,hz,drive,window,grid1_dc,grid2_dc,grid1_max,grid2_max,charge1,charge2,bias,cathode,supply,screen,output_fund,output_rms,pre_grid_dc,pre_charge,pre_plate,pi_reservoir_v,finite\n";
+            int m=atoi(argv[1]); int solver=atoi(argv[2]), rate=atoi(argv[3]), isolation=atoi(argv[4]);
+            const char* names[]={"Marshall","Peavey","RectoVintage","RectoModern","VHT","EVH","MiniRecto","AC30","AC50Classic","SLO","AC50Modern"};
+            std::cout<<"model,name,solver,rate,isolation,mode,arch,tight,hz,drive,window,grid1_dc,grid2_dc,grid1_max,grid2_max,charge1,charge2,bias,cathode,supply,screen,output_fund,output_rms,pre_grid_dc,pre_charge,pre_plate,pi_reservoir_v,finite\n";
             for(int mode=0;mode<=(m>=8?1:0);++mode)for(int arch=0;arch<=(mode?2:0);++arch)for(int tight=0;tight<=(arch==2);++tight)for(int hz:{80,1000})for(double drive:{.1,.775,3.}){
-              Engine e;auto& c=e.controls;c.linkPower=false;c.power=static_cast<PowerModel>(m==10?8:m);c.ac50Modern=m==10;c.powerOnly=!mode;c.benchDirect=!mode;c.preamp=PreampModel::AC50;c.ac50.architecture=arch;c.ac50.lateTight=tight;c.gain=1.;c.joseGain2=1.;c.master=.5;c.light=true;c.presence=.5;c.resonance=.5;e.prepare(48000);
-              for(int w=0;w<70;++w){double a=0,b=0,ma=-1e9,mb=-1e9,q1=0,q2=0,bi=0,ca=0,su=0,sc=0,re=0,im=0,sq=0,pg=0,pq=0,pp=0,pr=0;bool ok=true;int n=2400;
-                for(int i=0;i<n;++i){double ph=6.283185307179586*hz*(w*n+i)/48000.;double v=(w>=10&&w<18?drive:drive*.1);if(mode)v*=.025;double y=e.process(v*1.41421356237/5.493063*sin(ph));ok&=std::isfinite(y)&&std::isfinite(e.testGrid1)&&std::isfinite(e.testGrid2);pr+=rail(e,0);a+=e.testGrid1;b+=e.testGrid2;ma=std::max(ma,e.testGrid1);mb=std::max(mb,e.testGrid2);q1+=e.grid1.charge;q2+=e.grid2.charge;bi+=e.bias;ca+=e.cathodeV;su+=e.supply;sc+=e.screen;re+=y*cos(ph);im+=y*sin(ph);sq+=y*y;auto& l=e.ac50Preamp.links[arch==2?2:1];pg+=l.gridHistory;pq+=l.charge;pp+=e.ac50Preamp.s[arch==0?3:2].plate;}
-                std::cout<<m<<','<<mode<<','<<arch<<','<<tight<<','<<hz<<','<<drive<<','<<w<<','<<a/n<<','<<b/n<<','<<ma<<','<<mb<<','<<q1/n<<','<<q2/n<<','<<bi/n<<','<<ca/n<<','<<su/n<<','<<sc/n<<','<<hypot(re,im)*1.41421356237/n<<','<<sqrt(sq/n)<<','<<pg/n<<','<<pq/n<<','<<pp/n<<','<<pr/n<<','<<ok<<'\n';
+              Engine e;auto& c=e.controls;c.linkPower=false;c.power=static_cast<PowerModel>(m==10?8:m);c.ac50Modern=m==10;c.powerOnly=!mode;c.benchDirect=!mode;c.preamp=PreampModel::AC50;c.ac50.architecture=arch;c.ac50.lateTight=tight;c.gain=1.;c.joseGain2=1.;c.master=.5;c.light=solver==0;c.eco=solver==2;c.presence=.5;c.resonance=.5;e.prepare(rate); if(isolation==1){e.testSupply=e.supply;e.testScreen=e.screen;e.freezeSupply=true;e.freezeScreen=true;} if(isolation==2)e.directGrid=true;
+              for(int w=0;w<70;++w){double a=0,b=0,ma=-1e9,mb=-1e9,q1=0,q2=0,bi=0,ca=0,su=0,sc=0,re=0,im=0,sq=0,pg=0,pq=0,pp=0,pr=0;bool ok=true;int n=rate/20;
+                for(int i=0;i<n;++i){double ph=6.283185307179586*hz*(w*n+i)/double(rate);double v=(w>=10&&w<18?drive:drive*.1);if(mode)v*=.025;double y=e.process(v*1.41421356237/5.493063*sin(ph));ok&=std::isfinite(y)&&std::isfinite(e.testGrid1)&&std::isfinite(e.testGrid2);pr+=rail(e,0);a+=e.testGrid1;b+=e.testGrid2;ma=std::max(ma,e.testGrid1);mb=std::max(mb,e.testGrid2);q1+=e.grid1.charge;q2+=e.grid2.charge;bi+=e.bias;ca+=e.cathodeV;su+=e.supply;sc+=e.screen;re+=y*cos(ph);im+=y*sin(ph);sq+=y*y;auto& l=e.ac50Preamp.links[arch==2?2:1];pg+=l.gridHistory;pq+=l.charge;pp+=e.ac50Preamp.s[arch==0?3:2].plate;}
+                std::cout<<m<<','<<names[m]<<','<<solver<<','<<rate<<','<<isolation<<','<<mode<<','<<arch<<','<<tight<<','<<hz<<','<<drive<<','<<w<<','<<a/n<<','<<b/n<<','<<ma<<','<<mb<<','<<q1/n<<','<<q2/n<<','<<bi/n<<','<<ca/n<<','<<su/n<<','<<sc/n<<','<<hypot(re,im)*1.41421356237/n<<','<<sqrt(sq/n)<<','<<pg/n<<','<<pq/n<<','<<pp/n<<','<<pr/n<<','<<ok<<'\n';
               }
             }
           }
           CPP
           g++ -O3 -std=c++17 -I. audit.cpp -o audit
-          ./audit ${{ matrix.model }} > audit.csv
+          ./audit ${{ matrix.model }} 0 48000 0 > audit.csv
+          for config in "1 48000 0" "0 96000 0" "0 48000 1" "0 48000 2"; do
+            read -r solver rate isolation <<< "$config"
+            ./audit ${{ matrix.model }} "$solver" "$rate" "$isolation" | tail -n +2 >> audit.csv
+          done
           git rev-parse HEAD > sha.txt
       - uses: actions/upload-artifact@v4
         with:
