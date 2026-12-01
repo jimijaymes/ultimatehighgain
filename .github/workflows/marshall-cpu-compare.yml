@@ -1,0 +1,26 @@
+name: Marshall matched Light CPU comparison
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/marshall-cpu-compare.yml'
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          git worktree add /tmp/old 360d53cfc4380792cef49c62694627f7d5a3b39c
+          cp marshall_cpu_compare.cpp /tmp/old/
+          g++ -std=c++17 -O3 /tmp/old/marshall_cpu_compare.cpp -o /tmp/old-audit
+          g++ -std=c++17 -O3 marshall_cpu_compare.cpp -o /tmp/new-audit
+          /tmp/old-audit 0 0 1 > old.csv
+          /tmp/new-audit 0 0 1 > new.csv
+          /tmp/new-audit 0 0 1 > new-repeat.csv
+          /tmp/old-audit 0 0 1 > old-repeat.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marshall-matched-cpu
+          path: '*.csv'
