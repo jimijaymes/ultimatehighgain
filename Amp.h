@@ -236,10 +236,12 @@ struct Engine {
  // Modern presence belongs to the preamp; no invented PI high-cut in power-only or modular mode.
  
  auto gridSpec=ps;
+ const bool rectoNonlinearGrid=m==PowerModel::RectoVintage||m==PowerModel::RectoModern;
+ if(rectoNonlinearGrid){gridSpec.coupling=47e-9;gridSpec.gridStop=750.;}
  if(m==PowerModel::VHT&&controls.vhtBuffered){d1=vhtDriver(d1);d2=vhtDriver(d2);gridSpec.gridStop+=600.;}
  const double source1=(m==PowerModel::VHT&&controls.vhtBuffered)?600.:m==PowerModel::VHT&&controls.vhtCathodyne?1000.:1./(1./ps.plate1+1./62000.);
  const double source2=(m==PowerModel::VHT&&controls.vhtBuffered)?600.:m==PowerModel::VHT&&controls.vhtCathodyne?1000.:1./(1./ps.plate2+1./62000.);
- double g1=grid1.process(d1,cathodeBias?0:bias,dt,gridSpec,cathodeV,source1)-cathodeV,g2=grid2.process(d2,cathodeBias?0:bias,dt,gridSpec,cathodeV,source2)-cathodeV;
+ double g1=grid1.process(d1,cathodeBias?0:bias,dt,gridSpec,cathodeV,source1,rectoNonlinearGrid)-cathodeV,g2=grid2.process(d2,cathodeBias?0:bias,dt,gridSpec,cathodeV,source2,rectoNonlinearGrid)-cathodeV;
 
 #ifdef UHG_ISOLATION
  if(directGrid){g1=v-cathodeV;g2=-v-cathodeV;}
