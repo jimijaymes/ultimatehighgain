@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - '.github/workflows/cross-section-audit.yml'
+      - 'cross_section_audit.cpp'
 jobs:
   sweep:
     runs-on: ubuntu-latest
