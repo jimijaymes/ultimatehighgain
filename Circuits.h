@@ -128,7 +128,7 @@ struct PhaseInverter {
 };
 struct GridCoupling {
  double charge=0,keyDt=0,keyC=0,keyR=0,keyRs=0,keySource=-1,gc=0,g=0,conductingG=0,capG=0;
- double process(double drive,double bias,double dt,PhaseInverterSpec spec={},double threshold=0,double sourceR=0){
+ double process(double drive,double bias,double dt,PhaseInverterSpec spec={},double threshold=0,double sourceR=0,bool nonlinearGrid=false){
   const double c=spec.coupling,r=spec.gridLeak,rs=spec.gridStop;
   if(dt!=keyDt||c!=keyC||r!=keyR||rs!=keyRs||sourceR!=keySource){
    keyDt=dt;keyC=c;keyR=r;keyRs=rs;keySource=sourceR;
@@ -136,13 +136,20 @@ struct GridCoupling {
   }
   const double rhs=bias/r+capG*(drive-charge);
   double node=rhs/g;
-  if(node>threshold)node=(rhs+threshold/rs)/conductingG;
+  double vg=node;
+  if(node>threshold){
+   if(nonlinearGrid){
+    double lo=threshold,hi=node;
+    for(int k=0;k<16;++k){double x=(lo+hi)*.5;double u=std::max(0.,x-threshold);double ig=.0001*u*std::sqrt(u);double n=x+rs*ig;if(g*n+ig>rhs)hi=x;else lo=x;}
+    vg=(lo+hi)*.5;double u=std::max(0.,vg-threshold);node=vg+rs*.0001*u*std::sqrt(u);
+   }else{node=(rhs+threshold/rs)/conductingG;vg=threshold;}
+  }
   const double current=capG*(drive-charge-node);
   charge+=current/gc;
   // The capacitor and grid leak see the upstream node. The tube sees
   // the downstream grid, clamped at threshold by ideal grid conduction.
   // Preserve the upstream voltage for charge integration above.
-  return std::min(node,threshold);
+  return vg;
  }
 };
 }
