@@ -169,13 +169,13 @@ struct PreampStage {
 struct AC50Controls {int clean=1,solver=0,architecture=0,order=0,coupling=3,coupling2=2,tight=0,peak=0,extraR=2,extraC=2,smooth=2;int finalTightMode=0;bool brilliance=false,masterBypass=false,lateTight=false,saturate=true,lowMidDrive=false,turbo=false;std::array<int,2> bright{0,2},shift{1,1},depth{2,2},eq{0,0},bypass{0,0};double bass2=.5,treble2=.5,trialSeries=0.,trialFinalSeries=0.;bool trialBypassNormal=false;};
 struct AC50EQ {
  double h[3]{};
- double process(double in,double dt,double bass,double treble,int shift,int depth,int mode,double bassCap=22e-9){
+ double process(double in,double dt,double bass,double treble,int shift,int depth,int mode,double bassCap=22e-9,double slopeR=100000.){
  if(mode==3)return in;
  const double ct[]={33e-12,47e-12,56e-12,68e-12},rm[]={8200,9100,10000,12000};
  double a[6][7]{};
  auto stamp=[&](int i,int j,double g,double rhs=0.){if(i>=0){a[i][i]+=g;a[i][6]+=rhs;}if(j>=0){a[j][j]+=g;a[j][6]-=rhs;}if(i>=0&&j>=0){a[i][j]-=g;a[j][i]-=g;}};
  auto cap=[&](int i,int j,double c,int k,double src=0.){double g=c/dt;stamp(i,j,g,g*(h[k]+src));};
- stamp(5,-1,1./600.,in/600.);stamp(0,5,1./100000.);cap(1,5,ct[std::clamp(shift,0,3)],0);cap(0,2,bassCap,1);cap(0,3,22e-9,2);
+ stamp(5,-1,1./600.,in/600.);stamp(0,5,1./slopeR);cap(1,5,ct[std::clamp(shift,0,3)],0);cap(0,2,bassCap,1);cap(0,3,22e-9,2);
  double b=audioPot(bass);stamp(2,3,1./(100+1e6*b));if(mode==0)stamp(3,-1,1./(100+1e6*(1-b)));if(mode!=2)stamp(3,-1,1./rm[std::clamp(depth,0,3)]);if(mode==1)stamp(2,-1,1./1e6);
  stamp(1,4,1./(100+1e6*(1-treble)));stamp(4,2,1./(100+1e6*treble));stamp(4,-1,1./1.47e6);
  for(int k=0;k<6;++k){int p=k;for(int j=k+1;j<6;++j)if(std::abs(a[j][k])>std::abs(a[p][k]))p=j;for(int j=k;j<7;++j)std::swap(a[k][j],a[p][j]);double d=a[k][k];if(std::abs(d)<1e-15)return 0.;for(int j=k;j<7;++j)a[k][j]/=d;for(int i=0;i<6;++i)if(i!=k){double f=a[i][k];for(int j=k;j<7;++j)a[i][j]-=f*a[k][j];}}
@@ -250,7 +250,7 @@ struct AC50Preamp {
  double rail1=supply*(300./390.),rail2=supply;
  auto inputStage=[&](int slot,int n,double v){return s[slot].process(v,rail1,dt,2700.,c.bypass[n]?ck[c.bypass[n]]:0.);};
  auto driver=[&](int slot,double v){return s[slot].process(v,rail2,dt,1500.,c.architecture!=2?25e-6:0.,true,c.solver==1);};
- auto tone=[&](int n,double v,double b,double t){if(dc[n]==0)dc[n]=v;dc[n]+=dt/(.022+dt)*(v-dc[n]);return eq[n].process(v-dc[n],dt,b,t,c.shift[n],c.depth[n],c.eq[n],c.architecture==2?(c.finalTightMode==3?47e-9:c.finalTightMode==2?33e-9:c.finalTightMode==1?27e-9:22e-9):22e-9);};
+ auto tone=[&](int n,double v,double b,double t){if(dc[n]==0)dc[n]=v;dc[n]+=dt/(.022+dt)*(v-dc[n]);return eq[n].process(v-dc[n],dt,b,t,c.shift[n],c.depth[n],c.eq[n],c.architecture==2?(c.finalTightMode==3?47e-9:c.finalTightMode==2?33e-9:c.finalTightMode==1?27e-9:22e-9):22e-9,c.architecture==2?(c.finalTightMode==3?68000.:c.finalTightMode==2?82000.:c.finalTightMode==1?91000.:100000.):100000.);};
  auto link=[&](int slot,double v,double cap,double pot,double bright,double series,double shunt,double leak,int dest,double peaker=0.){return links[slot].process(v,dt,cap,(c.architecture==0?audioPot(pot):std::expm1(2.772588722239781*std::clamp(pot,0.,1.))/15.),bright,series,shunt,leak,s[dest].cath,peaker);};
  if(c.architecture==0){double a=inputStage(0,0,input),b=inputStage(1,1,input);a=driver(2,link(0,a,c.brilliance?500e-12:22e-9,g1,caps[c.bright[0]],0,0,1e6,2));b=driver(3,link(1,b,500e-12,g2,caps[c.bright[1]],0,0,1e6,3));return (tone(0,a,b1,t1)+tone(1,b,c.bass2,c.treble2))/(2.+.47);}
  const bool skipNormal=c.architecture==2&&(c.trialBypassNormal||!c.saturate);int n=skipNormal?1:(c.order?1:0);double v=inputStage(0,n,input);double shunt=c.architecture==2?(c.tight==2?220000.:c.tight==1?470000.:0.):0.;
