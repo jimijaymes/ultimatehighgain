@@ -166,7 +166,7 @@ struct PreampStage {
  }
 };
 // AC50 OS/072-inspired circuit, independent implementation. Custom/Hot are provisional modifications.
-struct AC50Controls {int clean=1,solver=0,architecture=0,order=0,coupling=3,coupling2=2,tight=0,peak=0,extraR=2,extraC=2,smooth=2;int finalTightMode=0;bool brilliance=false,masterBypass=false,lateTight=false,saturate=true,lowMidDrive=false,turbo=false;std::array<int,2> bright{0,2},shift{1,1},depth{2,2},eq{0,0},bypass{0,0};double bass2=.5,treble2=.5,trialSeries=0.,trialFinalSeries=0.;bool trialBypassNormal=false;};
+struct AC50Controls {int clean=1,solver=0,architecture=0,order=0,coupling=3,coupling2=2,tight=0,peak=0,extraR=2,extraC=2,smooth=2;int finalTightMode=0;bool brilliance=false,masterBypass=false,lateTight=false,saturate=true,lowMidDrive=false,turbo=false;std::array<int,2> bright{0,2},shift{1,1},depth{2,2},eq{0,0},bypass{0,0};double bass2=.5,treble2=.5,trialSeries=0.,trialFinalSeries=0.;bool trialBypassNormal=false,trialOriginalOff=false;};
 struct AC50EQ {
  double h[3]{};
  double process(double in,double dt,double bass,double treble,int shift,int depth,int mode,double bassCap=22e-9,double slopeR=100000.){
@@ -184,8 +184,8 @@ struct AC50EQ {
 };
 // AC50-specific coupling and volume network. Backward Euler, explicit source and shunt loads.
 struct AC50Link {
- double charge=0,brightCharge=0,peakCharge=0,gridHistory=0;bool ready=false;
- double process(double in,double dt,double cap,double pos,double bright,double series,double shunt,double gridLeak,double cath,double peaker=0.,double potR=470000.,double sourceR=38000.,double miller=153e-12){
+ double charge=0,brightCharge=0,peakCharge=0,gridHistory=0,upBrightCharge=0;bool ready=false;
+ double process(double in,double dt,double cap,double pos,double bright,double series,double shunt,double gridLeak,double cath,double peaker=0.,double potR=470000.,double sourceR=38000.,double miller=153e-12,double upPos=-1.,double upBright=0.){
  if(!ready){charge=in;ready=true;}
  // Source -> coupling cap -> source resistance -> series resistor (peaker)
  // -> volume upper leg (bright cap) -> grid, lower pot and grid leak.
@@ -195,7 +195,10 @@ struct AC50Link {
  // Reduce series companion branches to equivalent Norton source.
  double z0=1./gc,z1=1./gs,z2=1./(gr+gp),z3=1./(gt+gb);
  double emf=in-charge-gp*peakCharge*z2-gb*brightCharge*z3;
- double g=1./(z0+z1+z2+z3),drive=g*emf;
+ // Optional upstream passive volume: reduce its loaded wiper to Thevenin form.
+ double zu=0.,gu=0.,eu=0.,zup=0.,eup=0.;
+ if(upPos>=0.){double bu=upBright/dt;zu=1./(1./std::max(1.,potR*(1-upPos))+bu);gu=1./std::max(1.,potR*upPos);zup=z0+z1+zu;eup=in-charge-bu*upBrightCharge*zu;double a=1./zup+gu;eu=(eup/zup)/a;emf=eu-gp*peakCharge*z2-gb*brightCharge*z3;}
+ double g=1./((upPos>=0.?1./(1./zup+gu):z0+z1)+z2+z3),drive=g*emf;
  // Separate wiper and grid nodes; provisional nonlinear grid current.
  const double stop=33000., gw=g+gl, vw=drive/gw;
  const double ge=1./(stop+1./gw), cm=miller/dt;
@@ -213,7 +216,7 @@ struct AC50Link {
    }
  }
  const double w=(drive+v/stop)/(gw+1./stop);
- double i=g*(emf-w);charge+=i*z0;peakCharge=(i+gp*peakCharge)*z2;brightCharge=(i+gb*brightCharge)*z3;gridHistory=v;return v;
+ double i=g*(emf-w);double inputI=i;if(upPos>=0.){double wu=eu-i/(1./zup+gu);inputI=(eup-wu)/zup;upBrightCharge=(inputI+(upBright/dt)*upBrightCharge)*zu;}charge+=inputI*z0;peakCharge=(i+gp*peakCharge)*z2;brightCharge=(i+gb*brightCharge)*z3;gridHistory=v;return v;
  }
 };
 struct AC50Triode {
@@ -255,7 +258,7 @@ struct AC50Preamp {
  if(c.architecture==0){double a=inputStage(0,0,input),b=inputStage(1,1,input);a=driver(2,link(0,a,c.brilliance?500e-12:22e-9,g1,caps[c.bright[0]],0,0,1e6,2));b=driver(3,link(1,b,500e-12,g2,caps[c.bright[1]],0,0,1e6,3));return (tone(0,a,b1,t1)+tone(1,b,c.bass2,c.treble2))/(2.+.47);}
  const bool skipNormal=c.architecture==2&&(c.trialBypassNormal||!c.saturate);int n=skipNormal?1:(c.order?1:0);double v=inputStage(0,n,input);double shunt=c.architecture==2?(c.tight==3?150000.:c.tight==2?220000.:c.tight==1?470000.:0.):0.;
  if(!skipNormal){v=link(0,v,c.architecture==2?cc[std::max(0,c.coupling-2)]*(c.tight==3?.55:c.tight==2?.75:c.tight==1?.85:1.):(c.coupling==3?3.3e-9:cc[c.coupling]),g1,caps[c.bright[n]],c.architecture==2?330000.:0.,shunt,470000.,1,pk[c.peak]);v=(c.architecture==2&&c.lowMidDrive)?s[1].process(v,rail1,dt,2700.,0.68e-6):inputStage(1,1-n,v);}
- if(c.architecture==2&&(c.saturate||skipNormal)){v=link(1,v,cc[c.coupling2]*(skipNormal?(c.tight==3?.55:c.tight==2?.75:c.tight==1?.85:1.):(c.tight==1?1.20:c.tight>1?1.35:1.)),skipNormal?g1:g2,caps[c.bright[skipNormal?n:1-n]],c.trialSeries>0?c.trialSeries:(skipNormal?(c.lowMidDrive?270000.:390000.):(c.turbo?150000.:470000.)),skipNormal?shunt:0.,220000.,4);v=s[4].process(v,rail2,dt,r[c.extraR],c.extraR==4?0.:(c.lowMidDrive?0.68e-6:ec[c.extraC]));const double smoothCaps[]={0,250e-12,500e-12,1000e-12};double tau=38000.*(smoothCaps[std::clamp(c.smooth,0,3)]+(c.lowMidDrive?1.e-9:0.)+(c.finalTightMode>0?100e-12:0.)+(!skipNormal&&c.tight>0?(c.tight==3?470e-12:220e-12):0.));if(extraPlate==0)extraPlate=v;extraPlate+=(dt/(dt+tau))*(v-extraPlate);v=links[2].process(extraPlate,dt,c.finalTightMode==3?2e-9:c.finalTightMode==2?4.7e-9:c.finalTightMode==1?10e-9:22e-9,1.,0,c.trialFinalSeries>0?c.trialFinalSeries:(c.finalTightMode==3?820000.:c.finalTightMode==2?500000.:330000.),0,470000.,s[2].cath,0.,1e12);}
+ if(c.architecture==2&&(c.saturate||skipNormal)){if(skipNormal&&!c.trialOriginalOff){auto taper=[](double p){return std::expm1(2.772588722239781*std::clamp(p,0.,1.))/15.;};v=links[1].process(v,dt,cc[c.coupling2]*(c.tight==3?.55:c.tight==2?.75:c.tight==1?.85:1.),taper(g2),caps[c.bright[1-n]],c.trialSeries>0?c.trialSeries:0.,shunt,220000.,s[4].cath,0.,470000.,38000.,153e-12,taper(g1),caps[c.bright[n]]);}else v=link(1,v,cc[c.coupling2]*(skipNormal?(c.tight==3?.55:c.tight==2?.75:c.tight==1?.85:1.):(c.tight==1?1.20:c.tight>1?1.35:1.)),skipNormal?g1:g2,caps[c.bright[skipNormal?n:1-n]],c.trialSeries>0?c.trialSeries:(skipNormal?(c.lowMidDrive?270000.:390000.):(c.turbo?150000.:470000.)),skipNormal?shunt:0.,220000.,4);v=s[4].process(v,rail2,dt,r[c.extraR],c.extraR==4?0.:(c.lowMidDrive?0.68e-6:ec[c.extraC]));const double smoothCaps[]={0,250e-12,500e-12,1000e-12};double tau=38000.*(smoothCaps[std::clamp(c.smooth,0,3)]+(c.lowMidDrive?1.e-9:0.)+(c.finalTightMode>0?100e-12:0.)+(!skipNormal&&c.tight>0?(c.tight==3?470e-12:220e-12):0.));if(extraPlate==0)extraPlate=v;extraPlate+=(dt/(dt+tau))*(v-extraPlate);v=links[2].process(extraPlate,dt,c.finalTightMode==3?2e-9:c.finalTightMode==2?4.7e-9:c.finalTightMode==1?10e-9:22e-9,1.,0,c.trialFinalSeries>0?c.trialFinalSeries:(c.finalTightMode==3?820000.:c.finalTightMode==2?500000.:330000.),0,470000.,s[2].cath,0.,1e12);}
  else v=link(1,v,cc[c.coupling2],g2,caps[c.bright[1-n]],c.architecture==2?(c.trialSeries>0?c.trialSeries:500000.):0.,0,c.architecture==2?220000.:1e6,2);
  return tone(0,driver(2,v),b1,t1);
  }
