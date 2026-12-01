@@ -171,6 +171,8 @@ struct Engine {
  if(controls.eco&&!controls.benchDirect&&!controls.inverterOnly)return economyClosedLoop(v,m,q,ps);
  const bool closed=!controls.disableFeedback&&!controls.inverterOnly&&m!=PowerModel::RectoModern&&m!=PowerModel::AC30&&!(m==PowerModel::AC50&&!controls.ac50Modern);
  if(!closed)return detailedTrial(v,m,q,t,ps,cathodeBias,target,0.);
+ // Light: causal feedback from previous accepted physical terminal; no nonlinear state replay.
+ if(controls.light)return detailedTrial(v,m,q,t,ps,cathodeBias,target,fb);
  // Same implicit bracketed feedback algorithm as Economy; replay physical state.
  const auto oldPI=pi;const double oldFA=rectoFilterA,oldFB=rectoFilterB;const auto oldPresence=presenceNet;const auto oldGrid1=grid1,oldGrid2=grid2;
  const double oldPiSupplyNode=piSupplyNode,oldSupply=supply,oldScreen=screen,oldCath=cathodeV,oldMag=magI,oldFlux=flux,oldCap=capV,oldInd=indI,oldCoil=coilI,oldPeak=peakPlate,oldCut=cutState,oldModern=modernState;
