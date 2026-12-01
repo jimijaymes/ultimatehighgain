@@ -1,0 +1,23 @@
+name: AC50 latest gain and CPU audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ac50-latest-audit.yml'
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [0, 1, 2]
+        modern: [0, 1]
+        config: ['0 1', '1 1', '2 0', '2 1', '2 2']
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 ac50_latest_audit.cpp -o audit
+      - run: ./audit 11 8 ${{ matrix.mode }} ${{ matrix.config }} ${{ matrix.modern }} > ac50.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ac50-${{ matrix.mode }}-${{ matrix.modern }}-${{ strategy.job-index }}
+          path: ac50.csv
