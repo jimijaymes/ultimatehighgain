@@ -48,7 +48,7 @@ case PowerModel::VHT:return {82000,100000,10470,470,100e-9,220000,2200};
 case PowerModel::AC50:return {82000,100000,10470,470,22e-9,220000,5600};
 }return {};}
 // Standard and Light share the optimized numerical baseline. light identifies the experimental Light mode only.
-struct Controls {bool joseAdd=false,marshallLow=false,ac50Modern=false;AC50Controls ac50;bool vhtBuffered=true;bool vhtCathodyne=true;bool vhtReferenceNetwork=false;double vhtGain=32.;double ac30CathodeR=47.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::Marshall;double resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::Marshall; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; JoseArchitecture joseArchitecture=JoseArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; RectoVoice rectoVoice=RectoVoice::EarlyRed; EVHVoice evhVoice=EVHVoice::Blue;};
+struct Controls {unsigned powerTrial=0;bool joseAdd=false,marshallLow=false,ac50Modern=false;AC50Controls ac50;bool vhtBuffered=true;bool vhtCathodyne=true;bool vhtReferenceNetwork=false;double vhtGain=32.;double ac30CathodeR=47.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::Marshall;double resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::Marshall; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; JoseArchitecture joseArchitecture=JoseArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; RectoVoice rectoVoice=RectoVoice::EarlyRed; EVHVoice evhVoice=EVHVoice::Blue;};
 struct Triode {
  double cap=0, blocking=0;
  double process(double input,double dt,double supply,double cathodeR){
@@ -181,6 +181,7 @@ struct Engine {
   }
   const auto ps=inverterSpec(m);
   const double upstream=m==PowerModel::AC30?supply:screen;
+  if(controls.powerTrial&1){cap=m==PowerModel::MiniRecto?47e-6:cap; }
   // VHT split-load reduced-order driver has no explicit triode current state.
   // Preserve its nominal rail ratio while adding independent reservoir dynamics.
   if(m==PowerModel::VHT&&controls.vhtCathodyne){
@@ -237,11 +238,14 @@ struct Engine {
  
  auto gridSpec=ps;
  const bool rectoNonlinearGrid=m==PowerModel::RectoVintage||m==PowerModel::RectoModern;
+ const bool trialGrid=(controls.powerTrial&4)!=0;
  if(rectoNonlinearGrid){gridSpec.coupling=47e-9;gridSpec.gridStop=750.;}
  if(m==PowerModel::VHT&&controls.vhtBuffered){d1=vhtDriver(d1);d2=vhtDriver(d2);gridSpec.gridStop+=600.;}
- const double source1=(m==PowerModel::VHT&&controls.vhtBuffered)?600.:m==PowerModel::VHT&&controls.vhtCathodyne?1000.:1./(1./ps.plate1+1./62000.);
- const double source2=(m==PowerModel::VHT&&controls.vhtBuffered)?600.:m==PowerModel::VHT&&controls.vhtCathodyne?1000.:1./(1./ps.plate2+1./62000.);
- double g1=grid1.process(d1,cathodeBias?0:bias,dt,gridSpec,cathodeV,source1,rectoNonlinearGrid)-cathodeV,g2=grid2.process(d2,cathodeBias?0:bias,dt,gridSpec,cathodeV,source2,rectoNonlinearGrid)-cathodeV;
+ double source1=(m==PowerModel::VHT&&controls.vhtBuffered)?600.:m==PowerModel::VHT&&controls.vhtCathodyne?1000.:1./(1./ps.plate1+1./62000.);
+ double source2=(m==PowerModel::VHT&&controls.vhtBuffered)?600.:m==PowerModel::VHT&&controls.vhtCathodyne?1000.:1./(1./ps.plate2+1./62000.);
+ if(controls.powerTrial&2){source1=1./(1./source1+1./100000.);source2=1./(1./source2+1./100000.);}
+ if(controls.powerTrial&8)gridSpec.coupling*=.5;
+ double g1=grid1.process(d1,cathodeBias?0:bias,dt,gridSpec,cathodeV,source1,(rectoNonlinearGrid||trialGrid))-cathodeV,g2=grid2.process(d2,cathodeBias?0:bias,dt,gridSpec,cathodeV,source2,(rectoNonlinearGrid||trialGrid))-cathodeV;
 
 #ifdef UHG_ISOLATION
  if(directGrid){g1=v-cathodeV;g2=-v-cathodeV;}
@@ -278,7 +282,7 @@ struct Engine {
  double screens=(a1.is+a2.is)*q.pairs;measuredPlate1=i1;measuredPlate2=i2;measuredScreen=screens;if(cathodeBias){double ck=250e-6;cathodeV=clamp((cathodeV+dt*((i1+i2)*q.pairs+screens)/ck)/(1+dt/(controls.ac30CathodeR*ck)),0.,80.);}double current=(i1+i2)*q.pairs+screens+.008;
  // Backward Euler reservoir update avoids stiff explicit supply oscillation.
  supply=clamp((supply+coeff.supplyStep*(target*coeff.invSupplyR-current))/(1+coeff.supplyStep*coeff.invSupplyR),target*.45,target);
- screen+=coeff.screenAlpha*(clamp(supply-coeff.screenDrop-screens*100,30.,supply)-screen);
+ if(controls.powerTrial&1){const double sr=m==PowerModel::MiniRecto?2200.:1000.;const double sc=m==PowerModel::MiniRecto?47e-6:22e-6;const double upstream=std::max(30.,supply-coeff.screenDrop);screen=clamp((screen+dt/sc*(upstream/sr-screens))/(1.+dt/(sr*sc)),30.,supply);}else screen+=coeff.screenAlpha*(clamp(supply-coeff.screenDrop-screens*100,30.,supply)-screen);
  double emf=primaryV;magI=(magI+coeff.magStep*emf)/magDen;flux+=dt*(emf-flux*35);
  // Use the same transformer voltage in the load solve and state update.
  double source=emf*coeff.invRatio;
