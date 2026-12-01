@@ -35,24 +35,31 @@ struct ToneStack {
 struct PhaseInverterSpec {double plate1=82000,plate2=100000,tail=10470,biasR=470,coupling=22e-9,gridLeak=220000,gridStop=5600;};
 struct PhaseInverter {
  double dc1=0,dc2=0; bool initialized=false;
- static double current(double grid,double cath,double supply,double r){
+ static double current(double grid,double cath,double supply,double r,double* seed=nullptr){
  double available=std::max(0.,supply-cath);
  constexpr double K=.0012/(1.125*1.0606601717798212);
  double u=std::max(0.,1.125+grid-cath+2+(available-250)/100);
- if(u<=0.||available<=0.)return 0.;
+ if(u<=0.||available<=0.){if(seed)*seed=0.;return 0.;}
  double lo=0,hi=available/r;
- double i=std::clamp(K*triodeLoad.get(u,K*r/100.),lo,hi);
+ double i=std::clamp(seed?*seed:K*triodeLoad.get(u,K*r/100.),lo,hi);
  for(int k=0;k<20;++k){
  double vp=available-i*r, w=std::max(0.,u-i*r/100.);
  double knee=std::clamp(vp/10.,0.,1.);const double root=std::sqrt(w);
  double f=K*w*root*knee-i;
- if(std::abs(f)<1e-10)return i;
+ if(std::abs(f)<1e-10){if(seed)*seed=i;return i;}
  if(f>0)lo=i;else hi=i;
  double slope=1+1.5*K*root*r/100.*knee;
  if(vp>0&&vp<10)slope+=K*w*root*r/10.;
  double next=i+f/slope;i=(next>lo&&next<hi)?next:(lo+hi)*.5;
  }
- return i;
+ if(seed)*seed=i;return i;
+ }
+ static double cathSlope(double grid,double cath,double supply,double r,double i,double gridSlope){
+ constexpr double K=.0012/(1.125*1.0606601717798212);
+ const double vp=supply-cath-i*r,w=std::max(0.,1.125+grid-cath+2+(vp-250)/100.);
+ if(vp<=0||w<=0)return 0.;
+ const double a=1.5*K*std::sqrt(w)*std::clamp(vp/10.,0.,1.),b=vp<10?K*w*std::sqrt(w)/10.:0.;
+ return (a*(gridSlope-1.01)-b)/(1+a*r/100.+b*r);
  }
  double feedbackCap=0; double gridReference=0;
  double tailEstimate=0, cachedDt=0, alpha=0, cachedBias=0,cachedTail=0,gridFactor=0;
@@ -64,10 +71,17 @@ struct PhaseInverter {
  double lo=std::min(0.,feedback),hi=supply;double i1=0,i2=0;
  double cath=initialized?std::clamp(tailEstimate,lo,hi):supply*.03;
  double prevCath=0.,prevF=0.;bool havePrev=false;
+ double seed1=0.,seed2=0.;
  for(int k=0;k<(eco?14:20);++k){
  double gridDC=initialized?gridReference:(cath-feedback)*gridFactor;
+ #ifdef UHG_PI_WARM
+ i1=current(input+gridDC,cath,supply,spec.plate1,k?&seed1:nullptr);
+ i2=current(gridFeedback+gridDC,cath,supply,spec.plate2,k?&seed2:nullptr);
+ seed1=i1;seed2=i2;
+#else
  i1=current(input+gridDC,cath,supply,spec.plate1);
  i2=current(gridFeedback+gridDC,cath,supply,spec.plate2);
+#endif
  double f=feedback+(i1+i2)*spec.tail-cath;
  if(std::abs(f)<1e-5)break;
  if(f>0)lo=cath;else hi=cath;
@@ -78,6 +92,12 @@ struct PhaseInverter {
  || true
 #endif
  )&&havePrev&&f!=prevF){const double sec=cath-f*(cath-prevCath)/(f-prevF);if(sec>lo&&sec<hi)next=sec;}
+#ifdef UHG_PI_NEWTON
+ const double gs=initialized?0.:gridFactor;
+ const double slope=spec.tail*(cathSlope(input+gridDC,cath,supply,spec.plate1,i1,gs)+cathSlope(gridFeedback+gridDC,cath,supply,spec.plate2,i2,gs))-1.;
+ const double nr=cath-f/slope;
+ if(std::isfinite(nr)&&nr>lo&&nr<hi)next=nr;
+#endif
  prevCath=cath;prevF=f;havePrev=true;cath=next;
  }
  tailEstimate=cath;
