@@ -75,11 +75,11 @@ struct Engine {
  double testCath=10.,testScreen=310.,testSupply=320.,testGrid1=0.,testGrid2=0.,testPrimaryResidual=0.,testScreenResidual=0.;
 #endif
  struct Prepared {double dt=0;PowerModel model=PowerModel::Marshall;bool tubeRect=false,spongy=false,valid=false;double target=0;double invRatio,magStep,invFlux,capG,invG,coilG,invDen,indStep,rs,supplyStep,invSupplyR,screenAlpha,feedbackScale,reflectedZ,screenDrop,cathDen;PhaseInverterSpec ps;double cutA=0,cutDen=0,modernAlpha=0,outputAlpha=0;double presence=-1,modernGain=0,presenceR=0;Tube tube=Tube::EL34;bool tubeValid=false;TubeData tubeData{};double share=0,ref=0,u0=0,plateRef=0,plateSlopeDen=0;}; Prepared coeff{};
- Circuit circuit; Controls controls; int oversampling=1; double fs=48000,dt=1./48000; Preamp preamp; AC50Preamp ac50Preamp; PhaseInverter pi; double piSupplyNode=0., rectoPiInputCap=0.; GridCoupling grid1,grid2; double magI=0; PresenceNetwork presenceNet; double supply=450, screen=440,bias=-40, fb=0,fbLow=0,flux=0,leak=0,capV=0,indI=0,coilI=0, bassZ=0,trebleZ=0, prev=0,gridBlock=0; double sagCurrentSum=0, sagScreenSum=0; int sagCount=0; double debugPreamp=0; double outputDC=0; double screenEstimate1=440,screenEstimate2=440; double measuredPlate1=0,measuredPlate2=0,measuredScreen=0; double peakPlate=0,cathodeV=0,cutState=0,modernState=0; Tube active=Tube::EL34; bool ready=false; PowerModel activePower=PowerModel::Marshall;
+ Circuit circuit; Controls controls; int oversampling=1; double fs=48000,dt=1./48000; Preamp preamp; AC50Preamp ac50Preamp; PhaseInverter pi; double piSupplyNode=0., rectoPiInputCap=0., rectoFilterA=0., rectoFilterB=0.; GridCoupling grid1,grid2; double magI=0; PresenceNetwork presenceNet; double supply=450, screen=440,bias=-40, fb=0,fbLow=0,flux=0,leak=0,capV=0,indI=0,coilI=0, bassZ=0,trebleZ=0, prev=0,gridBlock=0; double sagCurrentSum=0, sagScreenSum=0; int sagCount=0; double debugPreamp=0; double outputDC=0; double screenEstimate1=440,screenEstimate2=440; double measuredPlate1=0,measuredPlate2=0,measuredScreen=0; double peakPlate=0,cathodeV=0,cutState=0,modernState=0; Tube active=Tube::EL34; bool ready=false; PowerModel activePower=PowerModel::Marshall;
  PowerModel selectedPower() const {if(!controls.linkPower)return controls.power; switch(controls.preamp){case PreampModel::AC50:return PowerModel::AC50;case PreampModel::Peavey5150:return PowerModel::Peavey;case PreampModel::DualRectifier:return rectoModern(controls.rectoVoice)?PowerModel::RectoModern:PowerModel::RectoVintage;case PreampModel::VHT:return PowerModel::VHT;case PreampModel::EVH5150III:return PowerModel::EVH;default:return PowerModel::Marshall;}}
 
  void prepare(double rate){fs=rate;dt=1/(oversampling*fs);reset();}
- void reset(){sagCurrentSum=sagScreenSum=0;sagCount=0;preamp={};ac50Preamp={};pi={};piSupplyNode=0.;rectoPiInputCap=0.;grid1={};grid2={};magI=0;presenceNet={};supply=circuit.B;screen=circuit.screen;fb=fbLow=flux=leak=capV=indI=coilI=bassZ=trebleZ=prev=gridBlock=peakPlate=0;active=controls.tube;outputDC=cathodeV=cutState=modernState=0;ready=false;economyLow=economyHigh=economyCap=economyInd=economyCoil=0;}
+ void reset(){sagCurrentSum=sagScreenSum=0;sagCount=0;preamp={};ac50Preamp={};pi={};piSupplyNode=0.;rectoPiInputCap=rectoFilterA=rectoFilterB=0.;grid1={};grid2={};magI=0;presenceNet={};supply=circuit.B;screen=circuit.screen;fb=fbLow=flux=leak=capV=indI=coilI=bassZ=trebleZ=prev=gridBlock=peakPlate=0;active=controls.tube;outputDC=cathodeV=cutState=modernState=0;ready=false;economyLow=economyHigh=economyCap=economyInd=economyCoil=0;}
  // Provisional EL84 local rail conditioning; native EL84 hosts remain unchanged.
  double el84PlateDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::AC30&&m!=PowerModel::MiniRecto?std::max(0.,q.B-350.):0.;}
  double el84ScreenDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::AC30&&m!=PowerModel::MiniRecto?std::max(0.,q.screen-330.):0.;}
@@ -116,6 +116,7 @@ struct Engine {
  }
 
  double step(double x){auto m=selectedPower();if(m!=activePower){circuit=powerCircuit(m);activePower=m;reset();}auto &q=circuit;
+ if((m==PowerModel::RectoVintage||m==PowerModel::RectoModern)&&(controls.powerTrial&512)){q.B=475.;q.screen=471.;}
  const bool modelChanged=!coeff.valid||coeff.model!=m;
  const bool rateChanged=!coeff.valid||coeff.dt!=dt;
  const bool rectChanged=!coeff.valid||coeff.tubeRect!=controls.tubeRect;
@@ -141,7 +142,7 @@ struct Engine {
  coeff.valid=true;coeff.dt=dt;coeff.model=m;coeff.tubeRect=controls.tubeRect;coeff.spongy=controls.spongy;
  auto chosen=controls.autoTube?(m==PowerModel::EVH&&controls.evhVoice==EVHVoice::BlueEL34?Tube::EL34:nativeTube(m)):controls.tube;
  if(!coeff.tubeValid||coeff.tube!=chosen){coeff.tubeValid=true;coeff.tube=chosen;coeff.tubeData=data(chosen);const auto& t=coeff.tubeData;coeff.share=t.is/t.ia;coeff.ref=1+2*valveExp.get(t.va/t.knee);coeff.u0=1.5*t.ia/t.gm;coeff.plateRef=1-valveExp.get(t.va/t.knee);coeff.plateSlopeDen=t.rp*t.ia;}
- const auto& t=coeff.tubeData;auto ps=coeff.ps;if(m==PowerModel::VHT&&controls.vhtReferenceNetwork){ps.coupling=47e-9;ps.gridLeak=100000.;}bool cathodeBias=m==PowerModel::AC30;double target=coeff.target;if(!ready||active!=chosen){auto biasData=t;if(m==PowerModel::VHT&&chosen==Tube::EL34)biasData.idle=.035;bias=cathodeBias?biasFor(biasData,std::max(1.,target-el84PlateDrop(m,chosen,q)),std::max(1.,q.screen*target/q.B-el84ScreenDrop(m,chosen,q))):nativeFixedBias(m,chosen,t,q,target);cathodeV=cathodeBias?-bias:0;grid1.charge=cathodeBias?0:-bias;grid2.charge=grid1.charge;active=chosen;ready=true;}
+ const auto& t=coeff.tubeData;auto ps=coeff.ps;if(m==PowerModel::VHT&&controls.vhtReferenceNetwork){ps.coupling=47e-9;ps.gridLeak=100000.;}bool cathodeBias=m==PowerModel::AC30;double target=coeff.target;if(!ready||active!=chosen){auto biasData=t;if(m==PowerModel::VHT&&chosen==Tube::EL34)biasData.idle=.035;bias=cathodeBias?biasFor(biasData,std::max(1.,target-el84PlateDrop(m,chosen,q)),std::max(1.,q.screen*target/q.B-el84ScreenDrop(m,chosen,q))):nativeFixedBias(m,chosen,t,q,target);if((m==PowerModel::RectoVintage||m==PowerModel::RectoModern)&&(controls.powerTrial&256)&&(chosen==Tube::L6||chosen==Tube::EL34))bias=(chosen==Tube::L6?-51.:-39.)*((controls.powerTrial&1024)&&controls.spongy?.85:1.);cathodeV=cathodeBias?-bias:0;grid1.charge=cathodeBias?0:-bias;grid2.charge=grid1.charge;active=chosen;ready=true;}
  // 0 dBu = .775 Vrms; -14 dBFS sine = .1995 peak.
  double v=x*5.493063;
  if(!controls.powerOnly){
@@ -162,9 +163,9 @@ struct Engine {
  const bool closed=!controls.disableFeedback&&!controls.inverterOnly&&m!=PowerModel::RectoModern&&m!=PowerModel::AC30&&!(m==PowerModel::AC50&&!controls.ac50Modern);
  if(!closed)return detailedTrial(v,m,q,t,ps,cathodeBias,target,0.);
  // Same implicit bracketed feedback algorithm as Economy; replay physical state.
- const auto oldPI=pi;const auto oldPresence=presenceNet;const auto oldGrid1=grid1,oldGrid2=grid2;
+ const auto oldPI=pi;const double oldFA=rectoFilterA,oldFB=rectoFilterB;const auto oldPresence=presenceNet;const auto oldGrid1=grid1,oldGrid2=grid2;
  const double oldPiSupplyNode=piSupplyNode,oldSupply=supply,oldScreen=screen,oldCath=cathodeV,oldMag=magI,oldFlux=flux,oldCap=capV,oldInd=indI,oldCoil=coilI,oldPeak=peakPlate,oldCut=cutState,oldModern=modernState;
- auto trial=[&](double terminal){pi=oldPI;piSupplyNode=oldPiSupplyNode;presenceNet=oldPresence;grid1=oldGrid1;grid2=oldGrid2;supply=oldSupply;screen=oldScreen;cathodeV=oldCath;magI=oldMag;flux=oldFlux;capV=oldCap;indI=oldInd;coilI=oldCoil;peakPlate=oldPeak;cutState=oldCut;modernState=oldModern;return detailedTrial(v,m,q,t,ps,cathodeBias,target,terminal);};
+ auto trial=[&](double terminal){pi=oldPI;rectoFilterA=oldFA;rectoFilterB=oldFB;piSupplyNode=oldPiSupplyNode;presenceNet=oldPresence;grid1=oldGrid1;grid2=oldGrid2;supply=oldSupply;screen=oldScreen;cathodeV=oldCath;magI=oldMag;flux=oldFlux;capV=oldCap;indI=oldInd;coilI=oldCoil;peakPlate=oldPeak;cutState=oldCut;modernState=oldModern;return detailedTrial(v,m,q,t,ps,cathodeBias,target,terminal);};
  double lo=-4096.,hi=4096.,estimate=std::clamp(fb,lo,hi),fl=0.,fh=0.;bool haveL=false,haveH=false;
  for(int k=0;k<32;++k){double y=trial(estimate);double f=fb-estimate;if(std::abs(f)<1e-5)return y;if(f>0){lo=estimate;fl=f;haveL=true;}else{hi=estimate;fh=f;haveH=true;}double next=haveL&&haveH?lo+(hi-lo)*fl/(fl-fh):std::clamp(estimate+f*.25,lo,hi);if(k%4==3||!(next>lo&&next<hi))next=(lo+hi)*.5;estimate=next;}return trial(estimate);
  }
@@ -213,7 +214,14 @@ struct Engine {
  // Reduced-order VHT reference: voltage amplifier followed by a balanced split-load triode.
  // Provisional AC operating point, not verified factory component values.
  void splitPhase(double input,double feedback,PowerModel m,const PhaseInverterSpec& ps,bool eco,double& a,double& b){
-  if(m!=PowerModel::VHT||!controls.vhtCathodyne){pi.process(input,feedback,piRail(m),dt,a,b,ps,eco);return;}
+  if(m!=PowerModel::VHT||!controls.vhtCathodyne){pi.process(input,feedback,piRail(m),dt,a,b,ps,eco);
+   // Experimental AC plate shunts and differential snubber; topology provisional.
+   if((m==PowerModel::RectoVintage||m==PowerModel::RectoModern)&&(controls.powerTrial&128)){
+    const double r1=1./(1./ps.plate1+1./62000.),r2=1./(1./ps.plate2+1./62000.);
+    const double c=120e-12/dt,d=75e-12/dt,A=1/r1+c+d,B=1/r2+c+d;
+    const double x=a/r1+(c+d)*rectoFilterA-d*rectoFilterB,y=b/r2+(c+d)*rectoFilterB-d*rectoFilterA;
+    const double det=A*B-d*d;rectoFilterA=(B*x+d*y)/det;rectoFilterB=(A*y+d*x)/det;a=rectoFilterA;b=rectoFilterB;
+   }return;}
   const double rail=piRail(m);
   // Equal plate/cathode loads; reserve plate-cathode voltage at maximum current.
   const double idleDrop=rail*0.225, minPlateCath=rail*0.10;
@@ -237,7 +245,7 @@ struct Engine {
  if(freezeSupply)supply=testSupply;
  testScreenResidual=0.;
 #endif
- double feedback=(controls.disableFeedback||activePower==PowerModel::RectoModern||activePower==PowerModel::AC30||(m==PowerModel::AC50&&!controls.ac50Modern))?0.:presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?150000.:m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:q.feedbackR),q.feedbackGround,coeff.presenceR,q.presenceC,(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))?controls.resonance:0.);
+ double feedback=(controls.disableFeedback||activePower==PowerModel::RectoModern||activePower==PowerModel::AC30||(m==PowerModel::AC50&&!controls.ac50Modern))?0.:presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?150000.:m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:((m==PowerModel::RectoVintage&&(controls.powerTrial&64))?90000.:q.feedbackR)),q.feedbackGround,coeff.presenceR,(m==PowerModel::RectoVintage&&(controls.powerTrial&64))?47e-9:q.presenceC,(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))?controls.resonance:0.);
  double d1,d2;if(controls.inverterOnly){splitPhase(v,0.,m,ps,controls.eco,d1,d2);return (d1-d2)/100.*0.251188643150958;}splitPhase(v,feedback,m,ps,controls.eco,d1,d2);
  if(m==PowerModel::AC30){d1=-d1;d2=-d2; // Physical plate AC polarity; native open loop has no feedback sign dependency.
  double diff=d1-d2;double sourceR=100000.;double a=coeff.cutA;double i=(diff-cutState)/coeff.cutDen;cutState+=a*i;d1-=i*sourceR*.5;d2+=i*sourceR*.5;}
@@ -312,11 +320,11 @@ struct Engine {
  double economyLow=0,economyHigh=0,economyCap=0,economyInd=0,economyCoil=0;
  double economyClosedLoop(double input,PowerModel m,const Circuit& q,const PhaseInverterSpec& ps){
  const bool closed=!controls.disableFeedback&&m!=PowerModel::RectoModern&&m!=PowerModel::AC30&&!(m==PowerModel::AC50&&!controls.ac50Modern);
- const auto oldPI=pi;const auto oldPresence=presenceNet;
+ const auto oldPI=pi;const double oldFA=rectoFilterA,oldFB=rectoFilterB;const auto oldPresence=presenceNet;
  const double low=economyLow,cap=economyCap,ind=economyInd,coil=economyCoil,cut=cutState,modern=modernState;
  const double oldPiSupplyNode=piSupplyNode;
- auto trial=[&](double terminal){pi=oldPI;piSupplyNode=oldPiSupplyNode;presenceNet=oldPresence;economyLow=low;economyCap=cap;economyInd=ind;economyCoil=coil;cutState=cut;modernState=modern;
- double feedback=closed?presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?150000.:m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:q.feedbackR),q.feedbackGround,coeff.presenceR,q.presenceC,(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))?controls.resonance:0.):0.;
+ auto trial=[&](double terminal){pi=oldPI;rectoFilterA=oldFA;rectoFilterB=oldFB;piSupplyNode=oldPiSupplyNode;presenceNet=oldPresence;economyLow=low;economyCap=cap;economyInd=ind;economyCoil=coil;cutState=cut;modernState=modern;
+ double feedback=closed?presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?150000.:m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:((m==PowerModel::RectoVintage&&(controls.powerTrial&64))?90000.:q.feedbackR)),q.feedbackGround,coeff.presenceR,(m==PowerModel::RectoVintage&&(controls.powerTrial&64))?47e-9:q.presenceC,(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))?controls.resonance:0.):0.;
  double a,b;splitPhase(input,feedback,m,ps,true,a,b);
  if(m==PowerModel::VHT&&controls.vhtBuffered){a=vhtDriver(a);b=vhtDriver(b);}
  if(m==PowerModel::AC30){double i=(a-b-cutState)/coeff.cutDen;cutState+=coeff.cutA*i;a-=i*50000.;b+=i*50000.;}
