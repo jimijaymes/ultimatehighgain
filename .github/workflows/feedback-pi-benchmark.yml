@@ -1,0 +1,24 @@
+name: Feedback PI CPU isolation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/feedback-pi-benchmark.yml'
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 feedback_pi_benchmark.cpp -o audit
+      - run: |
+          for repeat in 1 2; do
+            for model in 0 2 3 7; do
+              for variant in 0 1 2 3 4; do
+                ./audit 0 "$model" 1 "$variant" > "bench-$repeat-$model-$variant.csv"
+              done
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: feedback-pi-benchmark
+          path: bench-*.csv
