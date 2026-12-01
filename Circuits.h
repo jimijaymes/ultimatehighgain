@@ -139,9 +139,10 @@ struct GridCoupling {
   if(node>threshold)node=(rhs+threshold/rs)/conductingG;
   const double current=capG*(drive-charge-node);
   charge+=current/gc;
-  // The grid stopper lies between the bias-return node and conducting grid.
-  // Retain the existing ideal conduction approximation for this A/B.
-  return node;
+  // The capacitor and grid leak see the upstream node. The tube sees
+  // the downstream grid, clamped at threshold by ideal grid conduction.
+  // Preserve the upstream voltage for charge integration above.
+  return std::min(node,threshold);
  }
 };
 }
