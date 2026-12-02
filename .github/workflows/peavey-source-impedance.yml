@@ -1,0 +1,43 @@
+name: Peavey interstage source impedance trial
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/peavey-source-impedance.yml']
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [ideal, nominal, dynamic, plate-limit]
+        rate: [48000,96000]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e9ae9f03e8e604914e703c0f753dc528497f9396
+      - env:
+          TRIAL: ${{ matrix.trial }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          p=Path('Preamp.h');s=p.read_text();t=os.environ['TRIAL']
+          def replace(a,b):
+              global s
+              assert s.count(a)==1,a
+              s=s.replace(a,b)
+          replace('bool peaveyPot=false){','bool peaveyPot=false,double sourceR=0.){')
+          replace('const double upstream=1./(zc+zp), upper=1./zb;', 'const double upstream=1./(zc+zp+sourceR), upper=1./zb;')
+          expr={'ideal':'0.', 'nominal':'1./(1./prev.rp+1./(62000.+(prev.ck>0?0.:101.*prev.rk)))','dynamic':'1./(1./prev.rp+1./(rpDynamic+(prev.ck>0?101.*prev.rk/std::sqrt(1.+std::pow(6283.1853*prev.rk*prev.ck,2)):101.*prev.rk)))','plate-limit':'prev.rp'}[t]
+          replace(' v=stages[i].process(v,',' double sourceR=0.; if(model==PreampModel::Peavey5150&&i>0){const auto& prev=p.stages[i-1];const double k=stages[i-1].cath,g=stages[i-1].gridHistory;const double vp=std::max(0.,v-k);const double gp=std::max(1e-9,(triodeCurrent(vp+.1,g-k)-triodeCurrent(std::max(0.,vp-.1),g-k))/.2);const double rpDynamic=1./gp;sourceR='+expr+';}\n v=stages[i].process(v,')
+          replace('model==PreampModel::Peavey5150&&first);','model==PreampModel::Peavey5150&&first,sourceR);')
+          p.write_text(s)
+          PY
+      - run: |
+          g++ -std=c++17 -O3 -DNDEBUG audit_5150_channels.cpp -o audit
+          ./audit 2 0 1 ${{ matrix.rate }} > result.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: peavey-source-${{ matrix.trial }}-${{ matrix.rate }}
+          path: result.csv
