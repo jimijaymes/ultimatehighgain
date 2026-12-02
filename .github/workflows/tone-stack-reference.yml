@@ -1,0 +1,16 @@
+name: Shared and Vox tone stack reference audit
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/tone-stack-reference.yml']
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 tone_stack_reference_audit.cpp -o audit
+      - run: ./audit > tone-stack.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tone-stack-reference
+          path: tone-stack.csv
