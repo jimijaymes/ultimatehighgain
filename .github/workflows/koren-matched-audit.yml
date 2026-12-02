@@ -1,0 +1,64 @@
+name: Koren matched preamp benchmark
+on:
+  push:
+    paths:
+      - '.github/workflows/koren-matched-audit.yml'
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instrument equation switch
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('Preamp.h')
+          s=p.read_text()
+          s=s.replace('inline double marshallKoren(double vp,double vg){','inline bool auditKoren=true;\ninline double marshallKoren(double vp,double vg){\n if(!auditKoren)return triodeCurrent(vp,vg);')
+          s=s.replace('if(koren)eco=false;','koren=koren&&auditKoren; if(koren)eco=false;')
+          p.write_text(s)
+          PY
+      - name: Benchmark matched circuit
+        run: |
+          cat > audit.cpp <<'CPP'
+          #include "Amp.h"
+          #include <chrono>
+          #include <iostream>
+          #include <cstdlib>
+          using namespace uhg;
+          int main(int argc,char** argv){
+            int model=std::atoi(argv[1]);
+            std::cout<<"model,koren,input,gain,master,hz,repeat,ns_sample,rms,dc,thd,h2,h3,h4,h5,h6,h7,h8,h9,h10\n";
+            constexpr double dt=1./48000.,pi=3.141592653589793;
+            for(double input:{.001,.03,.1,.3})for(double gain:{.1,.5,1.})for(double master:{.2,1.})for(int hz:{80,1000,4000})for(int rep=0;rep<3;++rep)for(int order=0;order<2;++order){
+              auditKoren=(order+rep)%2;
+              Preamp p;
+              auto sample=[&](int n){return p.process(input*sqrt(2.)*sin(2*pi*hz*n*dt),300.,dt,static_cast<PreampModel>(model),gain,.5,.5,.5,JoseEra::Zener20,true,.7,JoseArchitecture::HBE,ColdBias::Native,CathodeBypass::Native,RectoVoice::EarlyRed,EVHVoice::Blue,false,1.,false,1,.5,true,false,false,false,false,false,2,audioPot(master));};
+              for(int n=0;n<9600;++n)sample(n);
+              double out[4800];
+              auto start=std::chrono::steady_clock::now();
+              for(int n=0;n<4800;++n)out[n]=sample(n+9600);
+              double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/4800.;
+              double sum=0,sq=0,h[11]{};
+              for(double v:out){sum+=v;sq+=v*v;}
+              for(int k=1;k<=10;++k){double a=0,b=0;for(int n=0;n<4800;++n){double phase=2*pi*hz*k*n*dt;a+=out[n]*sin(phase);b+=out[n]*cos(phase);}h[k]=sqrt(2*(a*a+b*b))/4800.;}
+              double thd=0;for(int k=2;k<=10;++k)thd+=h[k]*h[k];
+              std::cout<<model<<','<<auditKoren<<','<<input<<','<<gain<<','<<master<<','<<hz<<','<<rep<<','<<ns<<','<<sqrt(std::max(0.,sq/4800.-pow(sum/4800.,2)))<<','<<sum/4800.<<','<<sqrt(thd)/std::max(1e-20,h[1]);
+              for(int k=2;k<=10;++k)std::cout<<','<<h[k]/std::max(1e-20,h[1]);std::cout<<'\n';
+            }
+          }
+          CPP
+          g++ -std=c++17 -O3 audit.cpp -o audit
+          ./audit ${{ matrix.model }} > koren.csv
+          git rev-parse HEAD > revision.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: koren-${{ matrix.model }}
+          path: |
+            koren.csv
+            revision.txt
