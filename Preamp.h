@@ -21,7 +21,17 @@ inline PreampSpec preampSpec(PreampModel m){
  PreampSpec p{{a,cold,hot,warm,hot},3,0,33000,470e-12,22e-9,22e-9,0};
  switch(m){case PreampModel::Marshall:break;
  case PreampModel::Jose:p.count=4;p.stages={a,hot,cold,hot,warm};p.clip=12;break;
- case PreampModel::Peavey5150:p.count=5;p.stages={a,warm,cold,hot,warm};p.stages[2].rk=39000;p.slope=47000;break;
+ case PreampModel::Peavey5150:
+ p.count=5;
+ // Lead-channel component-value trial; retain five cascaded stages.
+ p.stages={StageSpec{220e3,1820,1e-6,22e-9,1e6,1,0},
+ StageSpec{100e3,1820,1e-6,22e-9,1e6,1,2.2e-9},
+ StageSpec{100e3,39000,0,22e-9,1e6,1,0},
+ StageSpec{220e3,1820,1e-6,22e-9,330e3,1,0},
+ StageSpec{220e3,2200,0,22e-9,100e3,1,0}};
+ p.stages[1].seriesR=470e3;p.stages[1].stopR=470e3;
+ p.stages[2].seriesR=470e3;p.stages[3].seriesR=220e3;p.stages[4].seriesR=1e6;
+ p.slope=47000;p.ct=570e-12;p.cb=p.cm=22e-9;break;
  case PreampModel::DualRectifier:case PreampModel::RectoOrange:case PreampModel::RectoRed:case PreampModel::RectoMulti:p.count=4;p.stages={a,warm,cold,hot,warm};p.stages[0]={220e3,1800,1e-6,20e-9,1e6,1,0};p.stages[1]={100e3,1800,1e-6,20e-9,1e6,.64,2.082e-9};p.stages[2]={100e3,39000,0,20e-9,1e6,.68,0};p.stages[3]={220e3,1800,1e-6,20e-9,330e3,.60,0};p.slope=47000;p.ct=500e-12;p.cb=p.cm=20e-9;break;
  case PreampModel::VHT:p.count=4;p.stages={a,hot,cold,warm,hot};p.stages[0].rp*=.5;p.stages[0].rk*=.5;p.stages[0].ck*=2.;p.stages[1].cc=4.7e-9;p.stages[2].cc=10e-9;break;
  case PreampModel::EVH5150III:case PreampModel::EVHBlue:p.count=4;p.stages={a,warm,cold,hot,warm};p.stages[1].cc=10e-9;break;
@@ -315,13 +325,13 @@ struct Preamp {
  const double native=(model==PreampModel::Marshall||arch==JoseArchitecture::Stock)?470e-12:0.; // provisional until individual layouts are traced
  double bright=first&&(model==PreampModel::Marshall||model==PreampModel::Jose)?(brightMode==8?native:caps[std::clamp(brightMode,0,7)]):0.;
  const bool revF=isRecto(model)&&(model==PreampModel::RectoOrange||model==PreampModel::RectoRed);
- if(revF&&first)bright=1e-9;
+ if((revF||model==PreampModel::Peavey5150)&&first)bright=1e-9;
  if(modernJose&&(first||second))bright=brightMode==8?1000e-12:brightMode==5?2700e-12:caps[std::clamp(brightMode,0,7)];
  v=stages[i].process(v,modernJose?(i<(stageMode==-1?1:2)?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,revF&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low);
  }
 
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
- const double followerSupply=modernJose?hbeDriverRail:supply; double follower=v; if(!(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)){if(eco){
+ const double followerSupply=modernJose?hbeDriverRail:supply; double follower=v; if(model!=PreampModel::Peavey5150&&!(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)){if(eco){
  constexpr double K=.0012/(1.125*1.0606601717798212);
  double u=std::max(0.,1.125+v+2+(followerSupply-250)/100);
  follower=std::min(followerSupply,100000.*K*triodeLoad.get(u,K*101000.));
@@ -332,6 +342,7 @@ struct Preamp {
  const bool narrow=recto==RectoVoice::EarlyOrangeModern||recto==RectoVoice::RoadKing3Modern;
  const double presenceR=modern?22000.+((narrow||recto==RectoVoice::EarlyRed)?25000.:100000.)*std::clamp(presence,0.,1.):0.;
  if(rectoFamily){p.cb=20e-9;p.cm=20e-9;}
+ if(model==PreampModel::Peavey5150) return tone.process(v,dt,audioPot(bass),mid,treble,p.slope,p.ct,p.cb,p.cm,470000.,47000.,50000.,33000.,10e-9);
  v=tone.process(v,dt,(stockMarshall||traditional||modernJose)?audioPot(bass):bass,mid,treble,p.slope,p.ct,p.cb,p.cm,model==PreampModel::Jose && arch==JoseArchitecture::Snorkler?38000.:600.,presenceR);
  if(clipping&&postEQ)v=jose.process(v,dt,era,volume);return v;
  }
