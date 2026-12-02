@@ -88,7 +88,7 @@ inline double marshallKoren(double vp,double vg){
 struct PreampStage {
  double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0; bool init=false;
  std::array<double,8> coeffKey{};bool coeffReady=false;double gc=0,gp=0,gr=0,gl=0,link=0,den=0,effective=0;
- double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false,bool peaveyPot=false,bool koren=false){
+ double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false,bool peaveyPot=false,bool koren=false,double sourceR=0.){
  if(koren)eco=false;
  // Implicit coupling capacitor/grid leak and piecewise grid conduction.
  // Backward-Euler nodal solve: coupling cap, series peaker, pot and grid load.
@@ -130,7 +130,7 @@ struct PreampStage {
  // Separate pot wiper and grid; eliminate upstream series companions.
  const double shunt=peaveyPot?1e-6:rectoStage==3?1./330000.:rectoGain?1./2200000.:0.;
  // Rectifier shunt belongs before the pot; eliminate that node first.
- const double upstream=1./(zc+zp), upper=1./zb;
+ const double upstream=1./(zc+zp+sourceR), upper=1./zb;
  const double e0=in-coupling-cp*peak*zp;
  const double d0=upstream+upper+shunt;
  const double wfeed=upper*(upstream+shunt)/d0;
@@ -344,7 +344,8 @@ struct Preamp {
  const bool revF=isRecto(model)&&(model==PreampModel::RectoOrange||model==PreampModel::RectoRed);
  if((revF||model==PreampModel::Peavey5150)&&first)bright=1e-9;
  if(modernJose&&(first||second))bright=brightMode==8?1000e-12:brightMode==5?2700e-12:caps[std::clamp(brightMode,0,7)];
- v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,revF&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,stockMarshall);
+ double sourceR=0.; if(model==PreampModel::Peavey5150&&i>0){const auto& prev=p.stages[i-1];sourceR=1./(1./prev.rp+1./(62000.+(prev.ck>0?0.:101.*prev.rk)));}
+ v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,revF&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,stockMarshall,sourceR);
  }
 
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
