@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [0,1,2,3,4,5,6,7,8,9,10,11]
+        trial: [0,1,2,3,4,5,6,7,8,9,10,11,12,13]
     steps:
       - uses: actions/checkout@v4
       - name: Instrument temporary circuit variants
@@ -24,7 +24,7 @@ jobs:
               assert s.count(a)==n,(a,s.count(a))
               s=s.replace(a,b)
           change('struct Engine {','inline int acAudit=0;\nstruct Engine {',1)
-          change('220000.:150000.):','220000.:(acAudit==11?120000.:150000.-3000.*acAudit)):',2)
+          change('220000.:150000.):','220000.:(acAudit==11||acAudit==12?120000.:acAudit==13?150000.:180000.-8000.*acAudit)):',2)
           change('q.feedbackGround,coeff.presenceR,','q.feedbackGround,(m==PowerModel::AC50&&controls.ac50Modern&&acAudit==11)?1e12:coeff.presenceR,',2)
           change('?controls.resonance:0.);','?((m==PowerModel::AC50&&controls.ac50Modern&&acAudit==11)?0.:controls.resonance):0.);',1)
           change('?controls.resonance:0.):0.;','?((m==PowerModel::AC50&&controls.ac50Modern&&acAudit==11)?0.:controls.resonance):0.):0.;',1)
