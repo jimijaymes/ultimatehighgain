@@ -185,11 +185,11 @@ struct AC50EQ {
  double a[6][7]{};
  auto stamp=[&](int i,int j,double g,double rhs=0.){if(i>=0){a[i][i]+=g;a[i][6]+=rhs;}if(j>=0){a[j][j]+=g;a[j][6]-=rhs;}if(i>=0&&j>=0){a[i][j]-=g;a[j][i]-=g;}};
  auto cap=[&](int i,int j,double c,int k,double src=0.){double g=c/dt;stamp(i,j,g,g*(h[k]+src));};
- stamp(5,-1,1./600.,in/600.);stamp(0,5,1./slopeR);cap(1,5,ct[std::clamp(shift,0,3)],0);cap(0,2,bassCap,1);cap(0,3,22e-9,2);
- double b=audioPot(bass);stamp(2,3,1./(100+1e6*b));if(mode==0)stamp(3,-1,1./(100+1e6*(1-b)));if(mode!=2)stamp(3,-1,1./rm[std::clamp(depth,0,3)]);if(mode==1)stamp(2,-1,1./1e6);
+ stamp(5,-1,1./600.,in/600.);stamp(0,5,1./slopeR);{double g=1./(68000.+dt/ct[std::clamp(shift,0,3)]);stamp(1,5,g,g*h[0]);}cap(0,2,bassCap,1);cap(0,3,22e-9,2);
+ double b=audioPot(bass);stamp(2,3,1./(100+1e6*b));if(mode==0)stamp(3,-1,1./(100+1e6*(1-b)));if(mode!=2)stamp(3,-1,1./rm[std::clamp(depth,0,3)]);else stamp(3,-1,1./33000.);if(mode==1)stamp(2,-1,1./1e6);
  stamp(1,4,1./(100+1e6*(1-treble)));stamp(4,2,1./(100+1e6*treble));stamp(4,-1,1./1.47e6);
  for(int k=0;k<6;++k){int p=k;for(int j=k+1;j<6;++j)if(std::abs(a[j][k])>std::abs(a[p][k]))p=j;for(int j=k;j<7;++j)std::swap(a[k][j],a[p][j]);double d=a[k][k];if(std::abs(d)<1e-15)return 0.;for(int j=k;j<7;++j)a[k][j]/=d;for(int i=0;i<6;++i)if(i!=k){double f=a[i][k];for(int j=k;j<7;++j)a[i][j]-=f*a[k][j];}}
- h[0]=a[1][6]-a[5][6];h[1]=a[0][6]-a[2][6];h[2]=a[0][6]-a[3][6];return a[4][6];
+ {double z=dt/ct[std::clamp(shift,0,3)];h[0]+=(a[1][6]-a[5][6]-h[0])*z/(68000.+z);}h[1]=a[0][6]-a[2][6];h[2]=a[0][6]-a[3][6];return a[4][6];
  }
 };
 // AC50-specific coupling and volume network. Backward Euler, explicit source and shunt loads.
@@ -237,18 +237,18 @@ struct AC50Triode {
  double lo=0,hi=std::max(0.,(supply-base)/resistance),i=std::clamp(guess,lo,hi);
  for(int n=0;n<16;++n){double vp=supply-base-resistance*i,vg=grid-base-cathR*i,u=std::max(0.,1.125+vg+2+(vp-250)/100),root=std::sqrt(u),knee=std::clamp(vp/10.,0.,1.);double f=K*u*root*knee-i;if(std::abs(f)<1e-10)break;if(f>0)lo=i;else hi=i;double d=1+1.5*K*root*(cathR+resistance/100)*knee;if(vp>0&&vp<10)d+=K*u*root*resistance/10.;double next=i+f/d;i=next>lo&&next<hi?next:(lo+hi)*.5;}return i;
  }
- double process(double grid,double supply,double dt,double rk,double ck,bool driveFollower=false,bool coupled=false){
- if(!ready){current=solveCurrent(0,supply,0,100000.+rk,rk,0);cath=current*rk;plate=supply-current*100000.;follower=plate;ready=true;}
+ double process(double grid,double supply,double dt,double rk,double ck,bool driveFollower=false,bool coupled=false,double rp=100000.){
+ if(!ready){current=solveCurrent(0,supply,0,rp+rk,rk,0);cath=current*rk;plate=supply-current*100000.;follower=plate;ready=true;}
  double base=0,cr=rk;if(ck>0){double h=dt/ck,den=1+h/rk;base=cath/den;cr=h/den;}
  // Default: original independent gain-stage and follower approach.
- current=solveCurrent(grid,supply,base,100000.+cr,cr,current);
- double p=supply-100000.*current;
+ current=solveCurrent(grid,supply,base,rp+cr,cr,current);
+ double p=supply-rp*current;
  if(driveFollower){
  auto follow=[&](double v,double guess){double lo=0,hi=supply,k=std::clamp(guess,lo,hi);for(int j=0;j<12;++j){double gi=coupled?std::max(0.,v-k-.5)/68000.:0.;double f=triodeCurrent(supply-k,v-k)+gi-k/56000.;if(std::abs(f)<1e-10)break;if(f>0)lo=k;else hi=k;double eps=.01,d=(triodeCurrent(supply-k-eps,v-k-eps)-triodeCurrent(supply-k,v-k))/eps-1./56000.-(gi>0?1./68000.:0.);double next=k-f/d;k=next>lo&&next<hi?next:(lo+hi)*.5;}return k;};
  follower=follow(p,follower);
  if(coupled){ // Solve plate KCL including follower grid current, warm-started.
  double lo=0,hi=supply;
- for(int j=0;j<12;++j){follower=follow(p,follower);double ig=std::max(0.,p-follower-.5)/68000.;double k=base+cr*current;double ip=triodeCurrent(p-k,grid-k);double residual=(supply-p)/100000.-ip-ig;if(std::abs(residual)<1e-9){current=ip;break;}if(residual>0)lo=p;else hi=p;double eps=.01;double f2=follow(std::min(supply,p+eps),follower);double ig2=std::max(0.,p+eps-f2-.5)/68000.;double d=-1./100000.-(triodeCurrent(p+eps-k,grid-k)-ip)/eps-(ig2-ig)/eps;double next=p-residual/d;p=next>lo&&next<hi?next:(lo+hi)*.5;current=ip;}follower=follow(p,follower);current=std::max(0.,(supply-p)/100000.-std::max(0.,p-follower-.5)/68000.);
+ for(int j=0;j<12;++j){follower=follow(p,follower);double ig=std::max(0.,p-follower-.5)/68000.;double k=base+cr*current;double ip=triodeCurrent(p-k,grid-k);double residual=(supply-p)/rp-ip-ig;if(std::abs(residual)<1e-9){current=ip;break;}if(residual>0)lo=p;else hi=p;double eps=.01;double f2=follow(std::min(supply,p+eps),follower);double ig2=std::max(0.,p+eps-f2-.5)/68000.;double d=-1./rp-(triodeCurrent(p+eps-k,grid-k)-ip)/eps-(ig2-ig)/eps;double next=p-residual/d;p=next>lo&&next<hi?next:(lo+hi)*.5;current=ip;}follower=follow(p,follower);current=std::max(0.,(supply-p)/rp-std::max(0.,p-follower-.5)/68000.);
  }
  }
  cath=base+cr*current;plate=p;return driveFollower?follower:plate;
@@ -267,7 +267,7 @@ struct AC50Preamp {
  auto link=[&](int slot,double v,double cap,double pot,double bright,double series,double shunt,double leak,int dest,double peaker=0.){return links[slot].process(v,dt,cap,(c.architecture==0?audioPot(pot):std::expm1(2.772588722239781*std::clamp(pot,0.,1.))/15.),bright,series,shunt,leak,s[dest].cath,peaker);};
  if(c.architecture==0){double a=inputStage(0,0,input),b=inputStage(1,1,input);a=driver(2,link(0,a,c.brilliance?500e-12:22e-9,g1,caps[c.bright[0]],0,0,1e6,2));b=driver(3,link(1,b,500e-12,g2,caps[c.bright[1]],0,0,1e6,3));return (tone(0,a,b1,t1)+tone(1,b,c.bass2,c.treble2))/(2.+.47);}
  const bool skipNormal=c.architecture==2&&(c.trialBypassNormal||!c.saturate);int n=skipNormal?1:(c.order?1:0);double v=inputStage(0,n,input);double shunt=c.architecture==2?(c.tight==3?150000.:c.tight==2?220000.:c.tight==1?470000.:0.):0.;
- if(!skipNormal){v=link(0,v,c.architecture==2?cc[std::max(0,c.coupling-2)]*(c.tight==3?.55:c.tight==2?.75:c.tight==1?.85:1.):(c.coupling==3?3.3e-9:cc[c.coupling]),g1,caps[c.bright[n]],c.architecture==2?330000.:0.,shunt,470000.,1,pk[c.peak]);v=(c.architecture==2&&c.lowMidDrive)?s[1].process(v,rail1,dt,2700.,0.68e-6):inputStage(1,1-n,v);}
+ if(!skipNormal){v=link(0,v,c.architecture==2?cc[std::max(0,c.coupling-2)]*(c.tight==3?.55:c.tight==2?.75:c.tight==1?.85:1.):(c.coupling==3?3.3e-9:cc[c.coupling]),g1,caps[c.bright[n]],c.architecture==2?330000.:0.,shunt,470000.,1,pk[c.peak]);v=(c.architecture==2&&c.lowMidDrive)?s[1].process(v,rail1,dt,2700.,0.68e-6,false,false,82000.):c.architecture==2?s[1].process(v,rail1,dt,2700.,c.bypass[1-n]?ck[c.bypass[1-n]]:0.,false,false,82000.):inputStage(1,1-n,v);}
  if(c.architecture==2&&(c.saturate||skipNormal)){if(skipNormal&&!c.trialOriginalOff){auto taper=[](double p){return std::expm1(2.772588722239781*std::clamp(p,0.,1.))/15.;};v=links[1].process(v,dt,cc[c.coupling2]*(c.tight==3?.55:c.tight==2?.75:c.tight==1?.85:1.),taper(g2),caps[c.bright[1-n]],c.trialSeries>0?c.trialSeries:0.,shunt,220000.,s[4].cath,0.,470000.,38000.,153e-12,taper(g1),caps[c.bright[n]]);}else v=link(1,v,cc[c.coupling2]*(skipNormal?(c.tight==3?.55:c.tight==2?.75:c.tight==1?.85:1.):(c.tight==1?1.20:c.tight>1?1.35:1.)),skipNormal?g1:g2,caps[c.bright[skipNormal?n:1-n]],c.trialSeries>0?c.trialSeries:(skipNormal?(c.lowMidDrive?270000.:390000.):(c.turbo?150000.:470000.)),skipNormal?shunt:0.,220000.,4);v=s[4].process(v,rail2,dt,r[c.extraR],c.extraR==4?0.:(c.lowMidDrive?0.68e-6:ec[c.extraC]));const double smoothCaps[]={0,250e-12,500e-12,1000e-12};double tau=38000.*(smoothCaps[std::clamp(c.smooth,0,3)]+(c.lowMidDrive?1.e-9:0.)+(c.finalTightMode>0?100e-12:0.)+(!skipNormal&&c.tight>0?(c.tight==3?470e-12:220e-12):0.));if(extraPlate==0)extraPlate=v;extraPlate+=(dt/(dt+tau))*(v-extraPlate);v=links[2].process(extraPlate,dt,c.finalTightMode==3?2e-9:c.finalTightMode==2?4.7e-9:c.finalTightMode==1?10e-9:22e-9,1.,0,c.trialFinalSeries>0?c.trialFinalSeries:(c.finalTightMode==3?820000.:c.finalTightMode==2?500000.:330000.),0,470000.,s[2].cath,0.,1e12);}
  else v=link(1,v,cc[c.coupling2],g2,caps[c.bright[1-n]],c.architecture==2?(c.trialSeries>0?c.trialSeries:500000.):0.,0,c.architecture==2?220000.:1e6,2);
  return tone(0,driver(2,v),b1,t1);
