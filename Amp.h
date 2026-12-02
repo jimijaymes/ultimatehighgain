@@ -150,7 +150,7 @@ struct Engine {
  v=controls.preamp==PreampModel::AC50?ac50Preamp.process(v,preampSupply(),dt,controls.gain,controls.joseGain2,controls.bass,controls.treble,controls.ac50,controls.eco):preamp.process(v,preampSupply(),dt,controls.preamp,controls.gain,controls.bass,controls.mid,controls.treble,controls.joseEra,controls.joseExtraStage,controls.joseGain2,controls.joseArchitecture,controls.preamp==PreampModel::Jose?controls.joseBias:controls.coldBias,controls.preamp==PreampModel::Jose?controls.joseBypass:controls.coldBypass,controls.rectoVoice,controls.evhVoice,controls.eco,controls.joseSAT?1.:controls.volume,controls.joseArchitecture==JoseArchitecture::JosePostEQ,controls.brightMode,controls.presence,controls.pittHi,controls.pittBoost,controls.pittEdge,controls.pittShift,controls.joseAdd,controls.marshallLow,controls.joseStageMode);
  if(controls.preamp!=PreampModel::Jose)v*=controls.volume;
    if(!controls.benchDirect)v*=nativePreampMaster();
- }else if(!controls.benchDirect)v*=audioPot(controls.master);
+ }else if(!controls.benchDirect)v*=smoothMaster(controls.master);
  
 
 #ifdef UHG_ISOLATION
@@ -385,7 +385,8 @@ struct Engine {
  fb=drive-rs*current;
  return 0.251188643150958*fb/std::sqrt(2.*q.load*100.);
  }
- double nativePreampMaster() const {if(controls.preamp==PreampModel::AC50&&controls.ac50.masterBypass)return 1.;if(controls.uniformMaster)return audioPot(controls.master);return controls.preamp==PreampModel::AC50?(controls.ac50.masterBypass?1.:audioPot(controls.master)):(controls.preamp==PreampModel::Marshall||(controls.preamp==PreampModel::Jose&&controls.joseArchitecture==JoseArchitecture::Stock))?audioPot(controls.master):controls.master*controls.master;}
+ static double smoothMaster(double x){x=std::clamp(x,0.,1.);return std::expm1(4.394449154672439*x)/80.;}
+ double nativePreampMaster() const {if(controls.preamp==PreampModel::AC50&&controls.ac50.masterBypass)return 1.;if(controls.uniformMaster)return smoothMaster(controls.master);return controls.preamp==PreampModel::AC50?(controls.ac50.masterBypass?1.:audioPot(controls.master)):(controls.preamp==PreampModel::Marshall||(controls.preamp==PreampModel::Jose&&controls.joseArchitecture==JoseArchitecture::Stock))?audioPot(controls.master):controls.master*controls.master;}
  double preampOnlyStep(double x){double v=x*(.775*std::sqrt(2.)/std::pow(10.,-14./20.));
  v=controls.preamp==PreampModel::AC50?ac50Preamp.process(v,preampSupply(),dt,controls.gain,controls.joseGain2,controls.bass,controls.treble,controls.ac50,controls.eco):preamp.process(v,preampSupply(),dt,controls.preamp,controls.gain,controls.bass,controls.mid,controls.treble,controls.joseEra,controls.joseExtraStage,controls.joseGain2,controls.joseArchitecture,controls.preamp==PreampModel::Jose?controls.joseBias:controls.coldBias,controls.preamp==PreampModel::Jose?controls.joseBypass:controls.coldBypass,controls.rectoVoice,controls.evhVoice,controls.eco,controls.joseSAT?1.:controls.volume,controls.joseArchitecture==JoseArchitecture::JosePostEQ,controls.brightMode,controls.presence,controls.pittHi,controls.pittBoost,controls.pittEdge,controls.pittShift,controls.joseAdd,controls.marshallLow,controls.joseStageMode);
  if(controls.preamp!=PreampModel::Jose)v*=controls.volume;
