@@ -307,9 +307,9 @@ struct Preamp {
  const bool stockMarshall=model==PreampModel::Marshall||(model==PreampModel::Jose&&arch==JoseArchitecture::Stock);
  const bool modernJose=model==PreampModel::Jose&&arch==JoseArchitecture::HBE;
  if(stockMarshall||traditional){p.stages[p.count-1].ck=0.;p.stages[p.count-1].peakC=470e-12;}
- if(modernJose){ // Reduced-order 10k/50uF decoupled input-stage rail; upstream rail remains host supplied.
-  int earlyCount=stageMode==-1?1:2;double early=0.,late=hbeFollowerCurrent;for(int j=0;j<earlyCount;++j)early+=stages[j].lastCurrent;for(int j=earlyCount;j<p.count;++j)late+=stages[j].lastCurrent;
-  if(hbeDriverRail==0.)hbeDriverRail=std::max(50.,supply-40.);if(hbeRail==0.)hbeRail=std::max(50.,hbeDriverRail-20.);
+ if(modernJose||stockMarshall){ // Reduced-order 10k/50uF decoupled input-stage rail; upstream rail remains host supplied.
+  int earlyCount=stockMarshall?2:(stageMode==-1?1:2);double early=0.,late=hbeFollowerCurrent;for(int j=low?1:0;j<earlyCount;++j)early+=stages[j].lastCurrent;for(int j=earlyCount;j<p.count;++j)late+=stages[j].lastCurrent;
+  if(hbeDriverRail==0.)hbeDriverRail=std::max(50.,supply-(stockMarshall?30.:40.));if(hbeRail==0.)hbeRail=std::max(50.,hbeDriverRail-20.);
   // Two cascaded 10k/50uF nodes, including upstream current draw; host rail is the boundary.
   const double g=1./10000., cap=50e-6/dt, a=cap+2*g,b=cap+g, rhs1=cap*hbeDriverRail+g*supply-late,rhs2=cap*hbeRail-early;
   hbeDriverRail=std::max(50.,(b*rhs1+g*rhs2)/(a*b-g*g));hbeRail=std::max(50.,(rhs2+g*hbeDriverRail)/b);
@@ -327,15 +327,15 @@ struct Preamp {
  const bool revF=isRecto(model)&&(model==PreampModel::RectoOrange||model==PreampModel::RectoRed);
  if((revF||model==PreampModel::Peavey5150)&&first)bright=1e-9;
  if(modernJose&&(first||second))bright=brightMode==8?1000e-12:brightMode==5?2700e-12:caps[std::clamp(brightMode,0,7)];
- v=stages[i].process(v,modernJose?(i<(stageMode==-1?1:2)?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,revF&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low);
+ v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,revF&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low);
  }
 
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
- const double followerSupply=modernJose?hbeDriverRail:supply; double follower=v; if(model!=PreampModel::Peavey5150&&!(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)){if(eco){
+ const double followerSupply=(modernJose||stockMarshall)?hbeDriverRail:supply; double follower=v; if(model!=PreampModel::Peavey5150&&!(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)){if(eco){
  constexpr double K=.0012/(1.125*1.0606601717798212);
  double u=std::max(0.,1.125+v+2+(followerSupply-250)/100);
  follower=std::min(followerSupply,100000.*K*triodeLoad.get(u,K*101000.));
- }else{double lo=0,hi=followerSupply;for(int j=0;j<22;++j){double k=(lo+hi)*.5; if(triodeCurrent(followerSupply-k,v-k)>k/100000.)lo=k;else hi=k;} follower=(lo+hi)*.5;}}if(modernJose)hbeFollowerCurrent=follower/100000.;if(followerDC==0)followerDC=follower;followerDC+=dt/(.02+dt)*(follower-followerDC);v=(follower-followerDC); if(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)v=(follower-followerDC);
+ }else{double lo=0,hi=followerSupply;for(int j=0;j<22;++j){double k=(lo+hi)*.5; if(triodeCurrent(followerSupply-k,v-k)>k/100000.)lo=k;else hi=k;} follower=(lo+hi)*.5;}}if(modernJose||stockMarshall)hbeFollowerCurrent=follower/100000.;if(followerDC==0)followerDC=follower;followerDC+=dt/(.02+dt)*(follower-followerDC);v=(follower-followerDC); if(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)v=(follower-followerDC);
  const bool clipping=model==PreampModel::Jose && arch!=JoseArchitecture::Stock;
  if(clipping&&!postEQ)v=jose.process(v,dt,era,volume);
  const bool rectoFamily=isRecto(model);const bool modern=rectoFamily&&rectoModern(recto);
