@@ -1,0 +1,48 @@
+name: Marshall Koren production regression
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/marshall-koren-regression.yml']
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [e9ae9f03e8e604914e703c0f753dc528497f9396,70b417265ab1eda0f5bca56c0ac77e2a0cb7ec8c]
+        rate: [48000,96000]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.revision }}
+      - env:
+          RATE: ${{ matrix.rate }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          p=Path('Preamp.h');s=p.read_text()
+          def sub(a,b):
+              global s
+              assert s.count(a)==1,a
+              s=s.replace(a,b)
+          sub('std::array<PreampStage,5> stages{};', 'double auditPlate[5]{},auditFollower=0.,auditTone=0.; std::array<PreampStage,5> stages{};')
+          a='model==PreampModel::Peavey5150&&first'
+          end=s.index(');',s.index(a,s.index('v=stages[i].process')))
+          s=s[:end+2]+' auditPlate[i]=v;'+s[end+2:]
+          sub('const bool clipping=model==PreampModel::Jose','auditFollower=v; const bool clipping=model==PreampModel::Jose')
+          sub('if(clipping&&postEQ)v=jose.process(v,dt,era,volume);return v;', 'auditTone=v; if(clipping&&postEQ)v=jose.process(v,dt,era,volume);return v;')
+          p.write_text(s)
+          p=Path('marshall_voltage_audit.cpp');s=p.read_text();rate=int(os.environ['RATE']);s=s.replace('48000',str(rate)).replace('24000',str(rate//2)).replace('19200',str(rate*2//5))
+          s=s.replace('{100,1000,4000}','{80,100,250,500,1000,2000,4000,8000}').replace('{.1,.3,.5,.7,1.}','{.1,.2,.3,.4,.5,.6,.7,.8,.9,1.}')
+          p.write_text(s)
+          PY
+          g++ -std=c++17 -O3 marshall_voltage_audit.cpp -o audit
+          ./audit > voltage.csv
+          g++ -std=c++17 -O3 tone_stack_reference_audit.cpp -o tone
+          ./tone > tone.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: marshall-${{ matrix.revision }}-${{ matrix.rate }}
+          path: '*.csv'
