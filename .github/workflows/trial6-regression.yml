@@ -15,16 +15,19 @@ jobs:
         stage: [0,1]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Build matched reference and candidate
         run: |
-          cp trial6_regression.cpp /tmp/trial6.cpp
-          git show 65f2c0ed972ec2e02f514ea0d40090761381822d:Circuits.h > /tmp/reference.h
-          git checkout ae379a2161fb23da59dcfea1744cc2884afd8214
-          cp /tmp/trial6.cpp trial6_regression.cpp
+          set -euxo pipefail
+          git worktree add --detach /tmp/uhg-reference 65f2c0ed972ec2e02f514ea0d40090761381822d
+          git worktree add --detach /tmp/uhg-candidate ae379a2161fb23da59dcfea1744cc2884afd8214
           sed -i 's/for(int stage:{0,1})/for(int stage:{${{ matrix.stage }}})/' trial6_regression.cpp
-          g++ -O3 -std=c++17 -I. trial6_regression.cpp -o candidate
-          cp /tmp/reference.h Circuits.h
-          g++ -O3 -std=c++17 -I. trial6_regression.cpp -o reference
+          for state in reference candidate; do
+            cp trial6_regression.cpp /tmp/uhg-$state/trial6_regression.cpp
+            g++ -O3 -std=c++17 -I/tmp/uhg-$state /tmp/uhg-$state/trial6_regression.cpp -o "$state"
+            git -C /tmp/uhg-$state rev-parse HEAD > "$state.sha"
+          done
       - name: Run matched waveforms
         run: |
           set -o pipefail
@@ -38,3 +41,5 @@ jobs:
             reference.csv.gz
             candidate.csv.gz
             trial6_regression.cpp
+            reference.sha
+            candidate.sha
