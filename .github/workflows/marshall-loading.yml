@@ -1,0 +1,25 @@
+name: Marshall triode loading and supply regression
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/marshall-loading.yml']
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [baseline, source, follower, rail, source+follower+rail]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instrument and apply trial
+        env:
+          TRIAL: ${{ matrix.trial }}
+        run: python3 diagnostics/marshall_loading_trial.py
+      - run: g++ -std=c++17 -O3 marshall_voltage_audit.cpp -o audit
+      - run: ./audit > voltage.csv
+      - run: grep '^0.15,1000,1,' voltage.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marshall-${{ matrix.trial }}
+          path: voltage.csv
