@@ -1,0 +1,59 @@
+name: 5150 early stage loading audit
+on:
+  push:
+    paths:
+      - '.github/workflows/5150-early-loading-audit.yml'
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build isolated stage audit
+        run: |
+          cat > /tmp/audit.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <cmath>
+          using namespace uhg;
+          int main(){
+            std::cout<<"trial,model,koren,input_v,gain,hz,stage,source_ac,grid_ac,plate_ac,grid_dc,plate_dc,cathode_dc,atten_db,stage_gain_db\n";
+            for(int trial=0;trial<8;++trial)
+            for(auto model:{PreampModel::Peavey5150})
+            for(bool koren:{false})
+            for(double level:{0.001,0.03,0.1,0.2,0.3})
+            for(int gain=0;gain<=10;++gain)
+            for(int hz:{80,200,400,1000,4000}){
+              auto p=preampSpec(model); PreampStage st[5];
+              if(trial&1){p.stages[0].cc=100e-9;p.stages[0].seriesR=22000.;p.stages[0].stopR=68000.;}
+              if(trial&2)p.stages[1].rg=1e12;
+              if(trial&4)p.stages[4].stopR=1.;
+              double sums[5][6]={},sq[5][3]={};
+              constexpr double dt=1./48000.;
+              for(int n=0;n<14400;++n){
+                double v=level*sqrt(2.)*sin(6.283185307179586*hz*n*dt);
+                for(int j=0;j<p.count;++j){
+                  bool first=j==p.gainAfter+1, peavey=model==PreampModel::Peavey5150;
+                  double src=0.; if(peavey&&j>0){auto prev=p.stages[j-1];src=1./(1./prev.rp+1./(62000.+(prev.ck>0?0.:101.*prev.rk)));}
+                  double in=v;
+                  v=st[j].process(v,300.,dt,p.stages[j],first?audioPot(gain/10.):1.,first?1e-9:0.,first,false,1.,false,!peavey&&first,!peavey&&first?250000.:1000000.,peavey?-1:j,-1,false,peavey&&first,koren,src);
+                  if(n>=9600){double a[]={in,st[j].gridHistory,v,st[j].cath};for(int k=0;k<4;++k)sums[j][k]+=a[k];for(int k=0;k<3;++k)sq[j][k]+=a[k]*a[k];}
+                }
+              }
+              for(int j=0;j<p.count;++j){double rms[3];for(int k=0;k<3;++k){double m=sums[j][k]/4800.;rms[k]=sqrt(std::max(0.,sq[j][k]/4800.-m*m));}
+                std::cout<<trial<<','<<int(model)<<','<<koren<<','<<level<<','<<gain<<','<<hz<<','<<j+1;
+                for(double x:rms)std::cout<<','<<x;
+                std::cout<<','<<sums[j][1]/4800.<<','<<sums[j][2]/4800.<<','<<sums[j][3]/4800.<<','<<20*log10(std::max(1e-15,rms[1])/std::max(1e-15,rms[0]))<<','<<20*log10(std::max(1e-15,rms[2])/std::max(1e-15,rms[1]))<<'\n';
+              }
+            }
+          }
+          CPP
+          g++ -std=c++17 -O3 -I. /tmp/audit.cpp -o /tmp/audit
+          /tmp/audit > early_loading.csv
+          git rev-parse HEAD > revision.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 5150-early-loading
+          path: |
+            early_loading.csv
+            revision.txt
