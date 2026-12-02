@@ -62,6 +62,7 @@ class Processor final : public juce::AudioProcessor {
  if(amp==0){c(1);c(12);if(jose){c(8);t(0);if(hbe)c(43);}else t(1);}
  if(amp!=2&&amp!=5){c(6);c(7);}
  if(amp==2){for(int i:{13,14,15})c(i);int a=(int)p.v("Recto architecture");choices[14].box.changeItemText(1,a==0?"Orange":a==1?"Channel 2":"Channel 3");choices[14].box.changeItemText(2,a==0?"Red":a==1?"Channel 3":"Channel 4");}
+ if(amp==1)t(1);toggles[1].button.setButtonText(amp==1?"Normal input (-6 dB)":"Marshall low input");
  if(amp==4)c(3);if(amp==3)for(int i=6;i<10;++i)t(i);
  if(power==2||power==3||power==6){t(3);t(4);}if(power==7)c(16);
  if(power==8)c(42);
