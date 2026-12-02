@@ -147,9 +147,9 @@ struct Engine {
  // 0 dBu = .775 Vrms; -14 dBFS sine = .1995 peak.
  double v=x*5.493063;
  if(!controls.powerOnly&&!controls.inverterOnly){
- v=controls.preamp==PreampModel::AC50?ac50Preamp.process(v,preampSupply(),dt,controls.gain,controls.joseGain2,controls.bass,controls.treble,controls.ac50,controls.eco):preamp.process(v,preampSupply(),dt,controls.preamp,controls.gain,controls.bass,controls.mid,controls.treble,controls.joseEra,controls.joseExtraStage,controls.joseGain2,controls.joseArchitecture,controls.preamp==PreampModel::Jose?controls.joseBias:controls.coldBias,controls.preamp==PreampModel::Jose?controls.joseBypass:controls.coldBypass,controls.rectoVoice,controls.evhVoice,controls.eco,controls.joseSAT?1.:controls.volume,controls.joseArchitecture==JoseArchitecture::JosePostEQ,controls.brightMode,controls.presence,controls.pittHi,controls.pittBoost,controls.pittEdge,controls.pittShift,controls.joseAdd,controls.marshallLow,controls.joseStageMode);
+ v=controls.preamp==PreampModel::AC50?ac50Preamp.process(v,preampSupply(),dt,controls.gain,controls.joseGain2,controls.bass,controls.treble,controls.ac50,controls.eco):preamp.process(v,preampSupply(),dt,controls.preamp,controls.gain,controls.bass,controls.mid,controls.treble,controls.joseEra,controls.joseExtraStage,controls.joseGain2,controls.joseArchitecture,controls.preamp==PreampModel::Jose?controls.joseBias:controls.coldBias,controls.preamp==PreampModel::Jose?controls.joseBypass:controls.coldBypass,controls.rectoVoice,controls.evhVoice,controls.eco,controls.joseSAT?1.:controls.volume,controls.joseArchitecture==JoseArchitecture::JosePostEQ,controls.brightMode,controls.presence,controls.pittHi,controls.pittBoost,controls.pittEdge,controls.pittShift,controls.joseAdd,controls.marshallLow,controls.joseStageMode,controls.benchDirect?-1.:smoothMaster(controls.master));
  if(controls.preamp!=PreampModel::Jose)v*=controls.volume;
-   if(!controls.benchDirect)v*=nativePreampMaster();
+   if(!controls.benchDirect&&!integratedMaster())v*=nativePreampMaster();
  }else if(!controls.benchDirect)v*=smoothMaster(controls.master);
  
 
@@ -388,6 +388,10 @@ struct Engine {
  static double smoothMaster(double x){x=std::clamp(x,0.,1.);return std::expm1(4.394449154672439*x)/80.;}
  // Reduced-order loaded master: source Thevenin resistance, pot track and native PI/loop grid return.
  // Values other than the stock Marshall reference are provisional until schematic verification.
+ bool integratedMaster() const {
+ const auto m=controls.preamp;
+ return m==PreampModel::Marshall||m==PreampModel::Peavey5150||m==PreampModel::DualRectifier||m==PreampModel::RectoOrange||m==PreampModel::RectoRed||m==PreampModel::RectoMulti||(m==PreampModel::Jose&&(controls.joseArchitecture==JoseArchitecture::Stock||controls.joseArchitecture==JoseArchitecture::HBE||(controls.joseArchitecture==JoseArchitecture::Legacy&&controls.joseExtraStage)));
+ }
  double nativePreampMaster() const {
   if(controls.preamp==PreampModel::AC50&&controls.ac50.masterBypass)return 1.;
   const double t=smoothMaster(controls.master);
@@ -411,9 +415,9 @@ struct Engine {
   return (shunt/(source+upper+shunt))/(full/(source+full));
  }
  double preampOnlyStep(double x){double v=x*(.775*std::sqrt(2.)/std::pow(10.,-14./20.));
- v=controls.preamp==PreampModel::AC50?ac50Preamp.process(v,preampSupply(),dt,controls.gain,controls.joseGain2,controls.bass,controls.treble,controls.ac50,controls.eco):preamp.process(v,preampSupply(),dt,controls.preamp,controls.gain,controls.bass,controls.mid,controls.treble,controls.joseEra,controls.joseExtraStage,controls.joseGain2,controls.joseArchitecture,controls.preamp==PreampModel::Jose?controls.joseBias:controls.coldBias,controls.preamp==PreampModel::Jose?controls.joseBypass:controls.coldBypass,controls.rectoVoice,controls.evhVoice,controls.eco,controls.joseSAT?1.:controls.volume,controls.joseArchitecture==JoseArchitecture::JosePostEQ,controls.brightMode,controls.presence,controls.pittHi,controls.pittBoost,controls.pittEdge,controls.pittShift,controls.joseAdd,controls.marshallLow,controls.joseStageMode);
+ v=controls.preamp==PreampModel::AC50?ac50Preamp.process(v,preampSupply(),dt,controls.gain,controls.joseGain2,controls.bass,controls.treble,controls.ac50,controls.eco):preamp.process(v,preampSupply(),dt,controls.preamp,controls.gain,controls.bass,controls.mid,controls.treble,controls.joseEra,controls.joseExtraStage,controls.joseGain2,controls.joseArchitecture,controls.preamp==PreampModel::Jose?controls.joseBias:controls.coldBias,controls.preamp==PreampModel::Jose?controls.joseBypass:controls.coldBypass,controls.rectoVoice,controls.evhVoice,controls.eco,controls.joseSAT?1.:controls.volume,controls.joseArchitecture==JoseArchitecture::JosePostEQ,controls.brightMode,controls.presence,controls.pittHi,controls.pittBoost,controls.pittEdge,controls.pittShift,controls.joseAdd,controls.marshallLow,controls.joseStageMode,controls.benchDirect?-1.:smoothMaster(controls.master));
  if(controls.preamp!=PreampModel::Jose)v*=controls.volume;
- if(!controls.benchDirect)v*=nativePreampMaster();
+ if(!controls.benchDirect&&!integratedMaster())v*=nativePreampMaster();
  return 0.251188643150958*v/30.;}
  double processPreampOnly(double x){if(!std::isfinite(x))x=0;double out=0;for(int j=1;j<=oversampling;++j)out+=preampOnlyStep(prev+(x-prev)*j/oversampling);prev=x;return out/oversampling;}
  double process(double x){if(!std::isfinite(x))x=0;double out=0;for(int j=1;j<=oversampling;++j){double y=step(prev+(x-prev)*j/oversampling);if(!std::isfinite(y)){reset();return 0;}out+=y;}prev=x;double y=out/oversampling;outputDC+=coeff.outputAlpha*(y-outputDC);return y-outputDC;}
