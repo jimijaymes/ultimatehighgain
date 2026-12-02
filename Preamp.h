@@ -284,8 +284,8 @@ struct Preamp {
  PreampStage postRecovery; double postFollowerDC=0.,postRecoveryDC=0.;
  double peaveyInCap=0.,peaveyFbCap=0.,peaveyCath=0.; bool peaveyConditionReady=false;
  double peaveyCondition(double input,double supply,double dt){
-  // AC-coupled local plate-to-grid feedback, provisional 220k/1M network.
-  constexpr double ri=220e3,rf=1e6,rp=100e3,rk=2200.,ci=22e-9,cf=22e-9,rg=1e6;
+  // AC-coupled local plate-to-grid feedback, 1M/1M network per 1992 reconstruction.
+  constexpr double ri=1e6,rf=1e6,rp=100e3,rk=2200.,ci=22e-9,cf=22e-9,rg=1e6;
   if(!peaveyConditionReady){double lo=0.,hi=supply/(rp+rk);for(int j=0;j<32;++j){double i=(lo+hi)*.5;if(triodeCurrent(supply-i*(rp+rk),-i*rk)>i)lo=i;else hi=i;}double i=(lo+hi)*.5;peaveyCath=i*rk;peaveyInCap=input;peaveyFbCap=supply-i*rp;peaveyConditionReady=true;}
   double zi=ri+dt/ci,zf=rf+dt/cf,gi=1./zi,gf=1./zf,gg=gi+gf+1./rg;
   auto grid=[&](double plate){double v=(gi*(input-peaveyInCap)+gf*(plate-peaveyFbCap))/gg;double th=peaveyCath+.5;return v>th?(gg*v+th/68000.)/(gg+1./68000.):v;};
@@ -365,13 +365,13 @@ struct Preamp {
  // Native master is a loaded divider terminating the tone stack.
  const bool nativeMaster=masterPosition>=0.&&(stockMarshall||modernJose||rectoFamily||model==PreampModel::Peavey5150);
  const double t=std::clamp(masterPosition,0.,1.);
- const double pot=1e6, load=model==PreampModel::Peavey5150?10e6:1e6;
+ const double pot=1e6, load=model==PreampModel::Peavey5150?10e6:stockMarshall?2e6:1e6;
  const double lower=std::max(1.,pot*t), upper=std::max(1.,pot*(1.-t));
  const double shunt=lower*load/(lower+load);
  const double termination=nativeMaster?upper+shunt:1e6;
  const double wiper=nativeMaster?(t==0.?0.:shunt/termination):1.;
  if(model==PreampModel::Peavey5150){
-  v=tone.process(v,dt,audioPot(bass),mid,treble,p.slope,p.ct,p.cb,p.cm,470000.,47000.,50000.,33000.,10e-9,termination)*wiper;
+  v=tone.process(v,dt,audioPot(bass),mid,treble,p.slope,p.ct,p.cb,p.cm,470000.,47000.,50000.,33000.,10e-9,termination,true)*wiper;
   if(!nativeMaster)return v;
   // Provisional AC-coupled follower and return triode, matching the diagnostic topology.
   double lo=0.,hi=supply;for(int j=0;j<22;++j){double k=(lo+hi)*.5;if(triodeCurrent(supply-k,100.+v-k)>k/100000.)lo=k;else hi=k;}
