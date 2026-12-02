@@ -1,0 +1,52 @@
+name: AC50 treble and Hot refinement
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/ac50-treble-hot.yml']
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {tr: 0, hot: 150000}
+          - {tr: 22000, hot: 150000}
+          - {tr: 47000, hot: 150000}
+          - {tr: 68000, hot: 150000}
+          - {tr: 100000, hot: 150000}
+          - {tr: 0, hot: 220000}
+          - {tr: 0, hot: 270000}
+          - {tr: 0, hot: 330000}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply diagnostic circuit values
+        env:
+          TR: ${{ matrix.tr }}
+          HOT: ${{ matrix.hot }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          p=Path('Preamp.h')
+          s=p.read_text()
+          old='cap(1,5,ct[std::clamp(shift,0,3)],0);'
+          tr=float(os.environ['TR'])
+          # Series RC backward-Euler companion: preserve actual capacitor voltage history.
+          new=f'{{double g=1./({tr}+dt/ct[std::clamp(shift,0,3)]);stamp(1,5,g,g*h[0]);}}'
+          assert s.count(old)==1
+          s=s.replace(old,new)
+          old='h[0]=a[1][6]-a[5][6];'
+          new=f'{{double z=dt/ct[std::clamp(shift,0,3)];h[0]+=(a[1][6]-a[5][6]-h[0])*z/({tr}+z);}}'
+          assert s.count(old)==1
+          s=s.replace(old,new)
+          assert s.count('c.turbo?150000.:470000.')==1
+          s=s.replace('c.turbo?150000.:470000.',f'c.turbo?{float(os.environ["HOT"])}:470000.')
+          p.write_text(s)
+          PY
+      - run: g++ -std=c++17 -O3 ac50_treble_hot_audit.cpp -o audit
+      - run: ./audit ${{ matrix.tr }} ${{ matrix.hot }} > results.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: treble-${{ matrix.tr }}-hot-${{ matrix.hot }}
+          path: results.csv
