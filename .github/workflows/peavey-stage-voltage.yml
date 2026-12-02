@@ -1,0 +1,52 @@
+name: Peavey stage voltage and feedback audit
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/peavey-stage-voltage.yml']
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rate: [48000,96000]
+        trial: [nominal, sixth-source, sixth-static-cathode]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 99575515a63a8dbbb1e4ed648f2a39cb500cad46
+      - env:
+          RATE: ${{ matrix.rate }}
+          TRIAL: ${{ matrix.trial }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          p=Path('Preamp.h');s=p.read_text()
+          def sub(a,b):
+              global s
+              assert s.count(a)==1,a
+              s=s.replace(a,b)
+          sub('std::array<PreampStage,5> stages{};', 'double auditPlate[6]{},auditGrid[6]{},auditCath[6]{},auditTone=0.; std::array<PreampStage,5> stages{};')
+          sub('stockMarshall,sourceR);','stockMarshall,sourceR); auditPlate[i]=v; auditGrid[i]=stages[i].gridHistory; auditCath[i]=stages[i].cath;')
+          sub('return p;\n }\n double process', 'return p;\n }\n double process') if False else None
+          sub('peaveyCath);return p;', 'peaveyCath);auditPlate[5]=p;auditGrid[5]=g;auditCath[5]=peaveyCath;return p;')
+          sub('if(model==PreampModel::Peavey5150) return tone.process(v,dt,audioPot(bass),mid,treble,p.slope,p.ct,p.cb,p.cm,470000.,47000.,50000.,33000.,10e-9);','if(model==PreampModel::Peavey5150) return auditTone=tone.process(v,dt,audioPot(bass),mid,treble,p.slope,p.ct,p.cb,p.cm,470000.,47000.,50000.,33000.,10e-9);')
+          if os.environ['TRIAL']=='sixth-source': sub('double zi=ri+dt/ci','double zi=ri+124000.+dt/ci')
+          if os.environ['TRIAL']=='sixth-static-cathode': sub('double ip=triodeCurrent(p-k,g-k);','for(int q=0;q<24;++q){double l=0.,h=p;for(int j=0;j<20;++j){double z=(l+h)*.5;if(triodeCurrent(p-z,g-z)>z/rk)l=z;else h=z;}k=(l+h)*.5;break;}double ip=triodeCurrent(p-k,g-k);')
+          p.write_text(s)
+          PY
+          cat > stage.cpp <<'CPP'
+          #include "Preamp.h"
+          #include <iostream>
+          #include <cmath>
+          #include <algorithm>
+          struct M{double lo=1e99,hi=-1e99,s=0,q=0;int n=0;void add(double x){lo=std::min(lo,x);hi=std::max(hi,x);s+=x;q+=x*x;++n;}void out(){std::cout<<','<<hi-lo<<','<<s/n<<','<<sqrt(std::max(0.,q/n-s*s/n/n));}};
+          int main(int argc,char**argv){double fs=std::atof(argv[1]);std::cout<<"input_peak,hz,gain";for(int i=1;i<=6;++i)for(auto k:{"plate","grid","cath"})std::cout<<','<<k<<i<<"_vpp,"<<k<<i<<"_dc,"<<k<<i<<"_rms";std::cout<<",tone_vpp,tone_dc,tone_rms\n";for(double a:{.025,.05,.1,.15,.2,.5,1.})for(int f:{80,250,1000,4000,8000})for(int g=0;g<=10;++g){uhg::Preamp p;M m[19];for(int i=0;i<fs*.5;++i){p.process(a*sin(6.283185307179586*f*i/fs),350.,1/fs,uhg::PreampModel::Peavey5150,g*.1,.5,.5,.5);if(i>=fs*.4){for(int j=0;j<6;++j){m[3*j].add(p.auditPlate[j]);m[3*j+1].add(p.auditGrid[j]);m[3*j+2].add(p.auditCath[j]);}m[18].add(p.auditTone);}}std::cout<<a<<','<<f<<','<<g*.1;for(auto &x:m)x.out();std::cout<<'\n';}}
+          CPP
+          g++ -std=c++17 -O3 stage.cpp -o stage
+          ./stage "$RATE" > stage.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: peavey-stage-${{ matrix.trial }}-${{ matrix.rate }}
+          path: stage.csv
