@@ -28,7 +28,7 @@ jobs:
           change('q.feedbackGround,coeff.presenceR,','q.feedbackGround,(m==PowerModel::AC50&&controls.ac50Modern&&(acAudit==3||acAudit==5||acAudit==6||(acAudit>=9&&acAudit<=13)))?1e12:coeff.presenceR,',2)
           change('?controls.resonance:0.);','?((m==PowerModel::AC50&&controls.ac50Modern&&(acAudit==3||acAudit==4||acAudit==6||(acAudit>=9&&acAudit<=13)))?0.:controls.resonance):0.);',1)
           change('?controls.resonance:0.):0.;','?((m==PowerModel::AC50&&controls.ac50Modern&&(acAudit==3||acAudit==4||acAudit==6||(acAudit>=9&&acAudit<=13)))?0.:controls.resonance):0.):0.;',1)
-          change('330000.:150000.):','330000.:(acAudit==9?120000.:acAudit==10?100000.:acAudit==11?82000.:acAudit==12?68000.:acAudit==13?47000.:acAudit==16||acAudit==19?100000.:acAudit==17||acAudit==20?82000.:acAudit==18||acAudit==21?68000.:150000.)):',2)
+          change('220000.:150000.):','220000.:(acAudit==9?120000.:acAudit==10?100000.:acAudit==11?82000.:acAudit==12?68000.:acAudit==13?47000.:acAudit==16||acAudit==19?100000.:acAudit==17||acAudit==20?82000.:acAudit==18||acAudit==21?68000.:150000.)):',2)
           change('auto gridSpec=ps;','auto gridSpec=ps;if(m==PowerModel::AC50&&acAudit==14)gridSpec.coupling=47e-9;',1)
           change('tap-=.75*std::clamp(depth,0.,1.)*depthLow;','tap-=(acAudit>=19?.35:.75)*std::clamp(depth,0.,1.)*depthLow;',1)
           # Declare trial selector before PresenceNetwork as well as Engine.
