@@ -1,0 +1,24 @@
+name: Processor headroom audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'headroom_audit.cpp'
+      - '.github/workflows/headroom-audit.yml'
+jobs:
+  audit:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        amp: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DUHG_BUILD_PLUGIN=ON
+      - run: cmake --build build --config Release --target headroom_audit --parallel 4
+      - shell: cmd
+        run: build\Release\headroom_audit.exe ${{ matrix.amp }} > headroom.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: headroom-${{ matrix.amp }}
+          path: headroom.csv
