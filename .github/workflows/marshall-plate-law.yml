@@ -1,0 +1,51 @@
+name: Marshall plate law comparison
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/marshall-plate-law.yml']
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        law: [original, koren, koren-grid]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instrument and apply candidate law
+        env:
+          LAW: ${{ matrix.law }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          p=Path('Preamp.h');s=p.read_text()
+          def sub(a,b):
+              global s
+              assert s.count(a)==1,a
+              s=s.replace(a,b)
+          if os.environ['LAW']!='original':
+              i=s.index('struct PreampStage')
+              s=s[:i]+'''inline double auditKoren(double vp,double vg){
+              if(vp<=0)return 0.;
+              double x=600.*(.01+vg/std::sqrt(300.+vp*vp));
+              double e=vp/600.*(std::max(0.,x)+std::log1p(std::exp(-std::abs(x))));
+              return 2.*std::pow(e,1.4)/1060.;
+              }
+          '''+s[i:]
+              sub('return triodeCurrent(supply-cur*s.rp-k,grid-k)-cur;', 'return auditKoren(supply-cur*s.rp-k,grid-k)-cur;')
+              sub('double next=cur+f/(1+slope);','double eps=1e-8;double d=(residual(cur+eps)-f)/eps;double next=cur-f/d;')
+              sub('if(triodeCurrent(followerSupply-k,v-k)>k/100000.)','if(auditKoren(followerSupply-k,v-k)>k/100000.)')
+          if os.environ['LAW']=='koren-grid':
+              sub('if(vg>threshold)vg=(rhsG+gd*threshold)/(gg+gd);','''{double th=cath-.2;if(vg>th){double lo=th,hi=vg;for(int j=0;j<24;++j){double z=(lo+hi)*.5,u=z-th;if(gg*z+1e-5*u*std::sqrt(u)>rhsG)hi=z;else lo=z;}vg=(lo+hi)*.5;}}''')
+          sub('std::array<PreampStage,5> stages{};', 'double auditPlate[5]{},auditFollower=0.,auditTone=0.; std::array<PreampStage,5> stages{};')
+          sub('revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low);','revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low); auditPlate[i]=v;')
+          sub('const bool clipping=model==PreampModel::Jose','auditFollower=v; const bool clipping=model==PreampModel::Jose')
+          sub('if(clipping&&postEQ)v=jose.process(v,dt,era,volume);return v;', 'auditTone=v; if(clipping&&postEQ)v=jose.process(v,dt,era,volume);return v;')
+          p.write_text(s)
+          PY
+      - run: g++ -std=c++17 -O3 marshall_voltage_audit.cpp -o audit
+      - run: ./audit > voltage.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plate-${{ matrix.law }}
+          path: voltage.csv
