@@ -1,0 +1,67 @@
+name: 5150 complete signal path audit
+on:
+  push:
+    paths:
+      - '.github/workflows/5150-complete-path-audit.yml'
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instrument temporary diagnostic copy
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('Preamp.h')
+          s=p.read_text()
+          s=s.replace('struct Preamp {','struct Preamp {\n double auditStage5=0.,auditCondition=0.,auditTone=0.;\n inline static int auditTrial=0;')
+          s=s.replace('if(model==PreampModel::Peavey5150)v=peaveyCondition(v,supply,dt);','if(model==PreampModel::Peavey5150){auditStage5=v;if(auditTrial!=1)v=peaveyCondition(v,supply,dt);auditCondition=v;}')
+          old='if(model==PreampModel::Peavey5150) return tone.process(v,dt,audioPot(bass),mid,treble,p.slope,p.ct,p.cb,p.cm,470000.,47000.,50000.,33000.,10e-9);'
+          new='if(model==PreampModel::Peavey5150){auditTone=tone.process(v,dt,audioPot(bass),mid,treble,p.slope,p.ct,p.cb,p.cm,auditTrial==2?38000.:470000.,auditTrial==4?0.:47000.,50000.,auditTrial==3?0.:33000.,10e-9);return auditTone;}'
+          assert old in s
+          s=s.replace(old,new)
+          s=s.replace('bool first=i==p.gainAfter+1;','bool first=i==p.gainAfter+1+(model==PreampModel::Peavey5150&&auditTrial==5?1:0);')
+          p.write_text(s)
+          PY
+      - name: Measure production path and isolated alternatives
+        run: |
+          cat > /tmp/path.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <cmath>
+          using namespace uhg;
+          int main(){
+            std::cout<<"trial,input_rms,gain,master,hz,stage5_rms,condition_rms,tone_rms,master_rms,recovery_trial_rms,output_thd\n";
+            constexpr double dt=1./48000.,pi=3.141592653589793;
+            for(int trial=0;trial<=5;++trial)
+            for(double input:{.001,.03,.1,.2,.3})
+            for(int gain:{1,3,5,7,10})
+            for(int hz:{80,200,1000,4000}){
+              Preamp p; Preamp::auditTrial=trial;
+              PreampStage recovery;
+              StageSpec recoverySpec{68000.,3300.,4.7e-9,47e-9,1e6,1.,0.};
+              double sum[5]{},sq[5]{},sn=0,cs=0;
+              int count=0;
+              for(int n=0;n<14400;++n){
+                double phase=2*pi*hz*n*dt;
+                double v=p.process(input*sqrt(2.)*sin(phase),300.,dt,PreampModel::Peavey5150,gain/10.,.5,.5,.5);
+                double rec=recovery.process(v,300.,dt,recoverySpec);
+                if(n>=9600){double a[]={p.auditStage5,p.auditCondition,v,v,rec};for(int k=0;k<5;++k){sum[k]+=a[k];sq[k]+=a[k]*a[k];}sn+=v*sin(phase);cs+=v*cos(phase);++count;}
+              }
+              double rms[5];for(int k=0;k<5;++k)rms[k]=sqrt(std::max(0.,sq[k]/count-pow(sum[k]/count,2)));
+              double fundamental=2*(sn*sn+cs*cs)/(count*count);
+              double thd=sqrt(std::max(0.,rms[2]*rms[2]-fundamental)/std::max(1e-30,fundamental));
+              for(int master:{1,3,5,7,10})std::cout<<trial<<','<<input<<','<<gain<<','<<master<<','<<hz<<','<<rms[0]<<','<<rms[1]<<','<<rms[2]<<','<<rms[2]*pow(master/10.,2)<<','<<rms[4]<<','<<thd<<'\n';
+            }
+          }
+          CPP
+          g++ -std=c++17 -O3 -I. /tmp/path.cpp -o /tmp/path
+          /tmp/path > complete_path.csv
+          git rev-parse HEAD > revision.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 5150-complete-path
+          path: |
+            complete_path.csv
+            revision.txt
