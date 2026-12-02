@@ -6,25 +6,25 @@ namespace uhg {
 // Backward Euler nodal passive tone stack: slope resistor, three capacitors,
 // bass rheostat, mid rheostat, treble potentiometer and master input load.
 struct ToneStack {
- double history[3]{}; double presenceCharge=0; double inverse[6][6]{}; double key[13]{}; bool cached=false;
- double process(double in,double dt,double bass,double mid,double treble,double slope=33000,double ct=470e-12,double cb=22e-9,double cm=22e-9,double sourceR=0,double presenceResistance=0,double midR=25000.,double inputShunt=0.,double presenceCap=3e-9){
+ double history[3]{}; double presenceCharge=0; double inverse[6][6]{}; double key[14]{}; bool cached=false;
+ double process(double in,double dt,double bass,double mid,double treble,double slope=33000,double ct=470e-12,double cb=22e-9,double cm=22e-9,double sourceR=0,double presenceResistance=0,double midR=25000.,double inputShunt=0.,double presenceCap=3e-9,double outputLoad=1e6){
  double a[6][7]{}; // slope, treble top, bass top, lower stack, wiper
  auto stamp=[&](int i,int j,double g,double h=0.){if(i>=0){a[i][i]+=g;a[i][6]+=h;}if(j>=0){a[j][j]+=g;a[j][6]-=h;}if(i>=0&&j>=0){a[i][j]-=g;a[j][i]-=g;}};
  auto cap=[&](int i,int j,double c,int k,double source=0.){double g=c/dt;stamp(i,j,g,g*(history[k]+source));};
  if(inputShunt>0)stamp(5,-1,1./inputShunt);stamp(0,5,1./slope);stamp(5,-1,1./std::max(1.,sourceR),in/std::max(1.,sourceR));
  cap(1,5,ct,0);cap(0,2,cb,1);cap(0,3,cm,2);
  stamp(2,3,1./(100+1e6*bass));stamp(3,-1,1./(100+midR*mid));
- stamp(1,4,1./(100+250000*(1-treble)));stamp(4,2,1./(100+250000*treble));stamp(4,-1,1e-6);
+ stamp(1,4,1./(100+250000*(1-treble)));stamp(4,2,1./(100+250000*treble));stamp(4,-1,1./std::max(1.,outputLoad));
  // Series RC shunt at treble wiper, eliminated analytically using backward Euler.
  const double pg=presenceResistance>0?1./(presenceResistance+dt/presenceCap):0.;
  stamp(4,-1,pg,pg*presenceCharge);
- double nextKey[]={dt,bass,mid,treble,slope,ct,cb,cm,sourceR,presenceResistance,midR,inputShunt,presenceCap};
- if(!cached||!std::equal(key,key+13,nextKey)){
+ double nextKey[]={dt,bass,mid,treble,slope,ct,cb,cm,sourceR,presenceResistance,midR,inputShunt,presenceCap,outputLoad};
+ if(!cached||!std::equal(key,key+14,nextKey)){
  double m[6][12]{};
  for(int i=0;i<6;++i){for(int j=0;j<6;++j)m[i][j]=a[i][j];m[i][i+6]=1.;}
  for(int k=0;k<6;++k){double d=m[k][k];for(int j=0;j<12;++j)m[k][j]/=d;for(int i=0;i<6;++i)if(i!=k){double f=m[i][k];for(int j=0;j<12;++j)m[i][j]-=f*m[k][j];}}
  for(int i=0;i<6;++i)for(int j=0;j<6;++j)inverse[i][j]=m[i][j+6];
- std::copy(nextKey,nextKey+13,key);cached=true;
+ std::copy(nextKey,nextKey+14,key);cached=true;
  }
  double result[6]{};for(int i=0;i<6;++i)for(int j=0;j<6;++j)result[i]+=inverse[i][j]*a[j][6];
  for(int i=0;i<6;++i)a[i][6]=result[i];
