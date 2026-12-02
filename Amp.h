@@ -95,8 +95,10 @@ struct Engine {
     double vs=(sl+sh)*.5;ip=.5*ip+.5*plate(t,vp,vg,vs);is=.5*is+.5*screenCurrent(t,vp,vg,vs);b=.5*b+.5*std::clamp(target-q.supplyR*(2*q.pairs*(ip+is)+.008),target*.45,target);
    }
    double watts=ip*std::max(1.,b-el84PlateDrop(m,chosen,q));// AC50 Mk III reference: 2.2 V across each 47 ohm cathode sense resistor (plate + screen current).
-   const bool classicEL34=m==PowerModel::AC50&&!controls.ac50Modern&&chosen==Tube::EL34;
-   if(classicEL34?(ip+is>2.2/47.):(watts>nativeBiasFraction(m)*t.rating))hi=vg;else lo=vg;
+   const bool ac50EL34=m==PowerModel::AC50&&chosen==Tube::EL34;
+   // Modern is a proposed cooler fixed-bias variant of the same cathode-sense circuit.
+   const double ac50SenseTarget=controls.ac50Modern?1.8:2.2;
+   if(ac50EL34?(ip+is>ac50SenseTarget/47.):(watts>nativeBiasFraction(m)*t.rating))hi=vg;else lo=vg;
   }return (lo+hi)*.5;
  }
  mutable bool railValid=false,railSpongy=false,railRect=false;
