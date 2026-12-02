@@ -1,0 +1,45 @@
+name: AC50 second stage cleanup trials
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/ac50-second-stage.yml']
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cap: [-1, 0, 0.0000001, 0.00000022, 0.00000047, 0.00000068, 0.000001, 0.0000022, 0.0000047]
+        rp: [100000, 82000]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply diagnostic-only second stage values
+        env:
+          CAP: ${{ matrix.cap }}
+          RP: ${{ matrix.rp }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p=Path('Preamp.h')
+          s=p.read_text()
+          a=s.index('struct AC50Triode {')
+          b=s.index('struct AC50Preamp {',a)
+          t=s[a:b]
+          t=t.replace('bool coupled=false){','bool coupled=false,double rp=100000.){')
+          t=t.replace('100000.+rk','rp+rk').replace('100000.+cr','rp+cr').replace('current*100000.','current*rp').replace('100000.*current','rp*current').replace('/100000.','/rp')
+          s=s[:a]+t+s[b:]
+          old='v=(c.architecture==2&&c.lowMidDrive)?s[1].process(v,rail1,dt,2700.,0.68e-6):inputStage(1,1-n,v);'
+          cap=float(os.environ['CAP'])
+          rp=float(os.environ['RP'])
+          expr='(c.lowMidDrive?0.68e-6:(c.bypass[1-n]?ck[c.bypass[1-n]]:0.))' if cap<0 else repr(cap)
+          new=f'v=c.architecture==2?s[1].process(v,rail1,dt,2700.,{expr},false,false,{rp}):inputStage(1,1-n,v);'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          PY
+      - run: g++ -std=c++17 -O3 ac50_second_stage_audit.cpp -o audit
+      - run: ./audit ${{ matrix.cap }} ${{ matrix.rp }} > results.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: second-stage-${{ matrix.cap }}-${{ matrix.rp }}
+          path: results.csv
