@@ -299,6 +299,9 @@ struct Preamp {
  if(arch==JoseArchitecture::Legacy)arch=extraStage?JoseArchitecture::HBE:JoseArchitecture::Classic;
  if(!initialized||stageModeActive!=stageMode||(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&extraActive!=extraStage)||addActive!=joseAdd||lowActive!=lowInput||active!=model||evhActive!=evh||(biasActive!=bias||bypassActive!=bypass||(model==PreampModel::Jose && archActive!=arch))){*this=Preamp{};active=model;evhActive=evh;extraActive=extraStage;stageModeActive=stageMode;addActive=joseAdd;lowActive=lowInput;archActive=arch;biasActive=bias;bypassActive=bypass;initialized=true;}
  auto p=model==PreampModel::Jose?joseSpec(arch,bias,bypass,joseAdd,extraStage,stageMode):(evhFamily?evhSpec(evh,bias,bypass):modifiedSpec(model,bias,bypass)); double v=input;
+ // Original 5150 switched input: two 22k jack resistors form the normal pad.
+ // Preserve existing high-input calibration; digital source is ideal.
+ if(model==PreampModel::Peavey5150&&lowInput){v*=.5;}
  // Insert the optional triode upstream of the follower and either master position.
  if(model==PreampModel::Jose&&joseAdd&&arch!=JoseArchitecture::Stock&&arch!=JoseArchitecture::HBE&&p.count==3){
  for(int k=p.count;k>1;--k)p.stages[k]=p.stages[k-1];
