@@ -286,11 +286,11 @@ struct Preamp {
  double peaveyCondition(double input,double supply,double dt){
   // AC-coupled local plate-to-grid feedback, 1M/1M network per 1992 reconstruction.
   constexpr double ri=1e6,rf=1e6,rp=100e3,rk=2200.,ci=22e-9,cf=22e-9,rg=1e6;
-  if(!peaveyConditionReady){double lo=0.,hi=supply/(rp+rk);for(int j=0;j<32;++j){double i=(lo+hi)*.5;if(triodeCurrent(supply-i*(rp+rk),-i*rk)>i)lo=i;else hi=i;}double i=(lo+hi)*.5;peaveyCath=i*rk;peaveyInCap=input;peaveyFbCap=supply-i*rp;peaveyConditionReady=true;}
+  if(!peaveyConditionReady){double lo=0.,hi=supply/(rp+rk);for(int j=0;j<32;++j){double i=(lo+hi)*.5;if(marshallKoren(supply-i*(rp+rk),-i*rk)>i)lo=i;else hi=i;}double i=(lo+hi)*.5;peaveyCath=i*rk;peaveyInCap=input;peaveyFbCap=supply-i*rp;peaveyConditionReady=true;}
   double zi=ri+dt/ci,zf=rf+dt/cf,gi=1./zi,gf=1./zf,gg=gi+gf+1./rg;
   auto grid=[&](double plate){double v=(gi*(input-peaveyInCap)+gf*(plate-peaveyFbCap))/gg;double th=peaveyCath+.5;return v>th?(gg*v+th/68000.)/(gg+1./68000.):v;};
-  double lo=0.,hi=supply;for(int j=0;j<28;++j){double p=(lo+hi)*.5,g=grid(p),k=peaveyCath;double ip=triodeCurrent(p-k,g-k);double f=(supply-p)/rp-ip-(p-peaveyFbCap-g)*gf;if(f>0)lo=p;else hi=p;}
-  double p=(lo+hi)*.5,g=grid(p);peaveyInCap+=(input-peaveyInCap-g)*gi*dt/ci;peaveyFbCap+=(p-peaveyFbCap-g)*gf*dt/cf;peaveyCath+=(dt/(.01+dt))*(rk*triodeCurrent(p-peaveyCath,g-peaveyCath)-peaveyCath);return p;
+  double lo=0.,hi=supply;for(int j=0;j<28;++j){double p=(lo+hi)*.5,g=grid(p),k=peaveyCath;double ip=marshallKoren(p-k,g-k);double f=(supply-p)/rp-ip-(p-peaveyFbCap-g)*gf;if(f>0)lo=p;else hi=p;}
+  double p=(lo+hi)*.5,g=grid(p);peaveyInCap+=(input-peaveyInCap-g)*gi*dt/ci;peaveyFbCap+=(p-peaveyFbCap-g)*gf*dt/cf;peaveyCath+=(dt/(.01+dt))*(rk*marshallKoren(p-peaveyCath,g-peaveyCath)-peaveyCath);return p;
  }
  std::array<PreampStage,5> stages{}; ToneStack tone; JoseClip jose; PreampModel active=PreampModel::Marshall; EVHVoice evhActive=EVHVoice::Blue; bool initialized=false; int stageModeActive=2; bool extraActive=true,addActive=false,lowActive=false,gain2Ready=false; double gain1DC=0; bool gain1Ready=false; double gain2DC=0; double outputDC=0, followerDC=0; double hbeRail=0.,hbeDriverRail=0.,hbeFollowerCurrent=.001; JoseArchitecture archActive=JoseArchitecture::Legacy; ColdBias biasActive=ColdBias::Native; CathodeBypass bypassActive=CathodeBypass::Native;
  double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,JoseArchitecture arch=JoseArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,RectoVoice recto=RectoVoice::EarlyRed,EVHVoice evh=EVHVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false,bool joseAdd=false,bool lowInput=false,int stageMode=2,double masterPosition=-1.){
@@ -346,16 +346,12 @@ struct Preamp {
  if((revF||model==PreampModel::Peavey5150)&&first)bright=1e-9;
  if(modernJose&&(first||second))bright=brightMode==8?1000e-12:brightMode==5?2700e-12:caps[std::clamp(brightMode,0,7)];
  double sourceR=0.; if(model==PreampModel::Peavey5150&&i>0){const auto& prev=p.stages[i-1];sourceR=1./(1./prev.rp+1./(62000.+(prev.ck>0?0.:101.*prev.rk)));}
- v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,revF&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,stockMarshall,sourceR);
+ v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,revF&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,true,sourceR);
  }
 
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
  if(model==PreampModel::Peavey5150)v=peaveyCondition(v,supply,dt);
- const double followerSupply=(modernJose||stockMarshall)?hbeDriverRail:supply; double follower=v; if(model!=PreampModel::Peavey5150&&!(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)){if(eco&&!stockMarshall){
- constexpr double K=.0012/(1.125*1.0606601717798212);
- double u=std::max(0.,1.125+v+2+(followerSupply-250)/100);
- follower=std::min(followerSupply,100000.*K*triodeLoad.get(u,K*101000.));
- }else{double lo=0,hi=followerSupply;for(int j=0;j<22;++j){double k=(lo+hi)*.5; if((stockMarshall?marshallKoren(followerSupply-k,v-k):triodeCurrent(followerSupply-k,v-k))>k/100000.)lo=k;else hi=k;} follower=(lo+hi)*.5;}}if(modernJose||stockMarshall)hbeFollowerCurrent=follower/100000.;if(followerDC==0)followerDC=follower;followerDC+=dt/(.02+dt)*(follower-followerDC);v=(follower-followerDC); if(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)v=(follower-followerDC);
+ const double followerSupply=(modernJose||stockMarshall)?hbeDriverRail:supply; double follower=v; if(model!=PreampModel::Peavey5150&&!(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)){{double lo=0,hi=followerSupply;for(int j=0;j<22;++j){double k=(lo+hi)*.5; if(marshallKoren(followerSupply-k,v-k)>k/100000.)lo=k;else hi=k;} follower=(lo+hi)*.5;}}if(modernJose||stockMarshall)hbeFollowerCurrent=follower/100000.;if(followerDC==0)followerDC=follower;followerDC+=dt/(.02+dt)*(follower-followerDC);v=(follower-followerDC); if(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)v=(follower-followerDC);
  const bool clipping=model==PreampModel::Jose && arch!=JoseArchitecture::Stock;
  if(clipping&&!postEQ)v=jose.process(v,dt,era,volume);
  const bool rectoFamily=isRecto(model);const bool modern=rectoFamily&&rectoModern(recto);
@@ -374,10 +370,10 @@ struct Preamp {
   v=tone.process(v,dt,audioPot(bass),mid,treble,p.slope,p.ct,p.cb,p.cm,470000.,47000.,50000.,33000.,10e-9,termination,true)*wiper;
   if(!nativeMaster)return v;
   // Provisional AC-coupled follower and return triode, matching the diagnostic topology.
-  double lo=0.,hi=supply;for(int j=0;j<22;++j){double k=(lo+hi)*.5;if(triodeCurrent(supply-k,100.+v-k)>k/100000.)lo=k;else hi=k;}
+  double lo=0.,hi=supply;for(int j=0;j<22;++j){double k=(lo+hi)*.5;if(marshallKoren(supply-k,100.+v-k)>k/100000.)lo=k;else hi=k;}
   double f=(lo+hi)*.5;if(postFollowerDC==0.)postFollowerDC=f;postFollowerDC+=dt/(.02+dt)*(f-postFollowerDC);
   const StageSpec recovery{68000.,3300.,4.7e-9,47e-9,1e6,1.,0.};
-  double p=postRecovery.process(f-postFollowerDC,supply,dt,recovery);
+  double p=postRecovery.process(f-postFollowerDC,supply,dt,recovery,1.,0.,false,false,1.,false,false,1e6,-1,-1,false,false,true);
   if(postRecoveryDC==0.)postRecoveryDC=p;postRecoveryDC+=dt/(.02+dt)*(p-postRecoveryDC);return p-postRecoveryDC;
  }
  v=tone.process(v,dt,(stockMarshall||traditional||modernJose)?audioPot(bass):bass,mid,treble,p.slope,p.ct,p.cb,p.cm,model==PreampModel::Jose && arch==JoseArchitecture::Snorkler?38000.:600.,presenceR,25000.,0.,3e-9,termination);
