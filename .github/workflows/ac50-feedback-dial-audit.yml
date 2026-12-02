@@ -1,0 +1,99 @@
+name: AC50 feedback dial audit
+on:
+  push:
+    paths:
+      - '.github/workflows/ac50-feedback-dial-audit.yml'
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [0,1,2,3,4,5,6,7,8,9,10,11]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instrument temporary circuit variants
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('Amp.h')
+          s=p.read_text()
+          def change(a,b,n):
+              global s
+              assert s.count(a)==n,(a,s.count(a))
+              s=s.replace(a,b)
+          change('struct Engine {','inline int acAudit=0;\nstruct Engine {',1)
+          change('220000.:150000.):','220000.:(acAudit==11?120000.:150000.-3000.*acAudit)):',2)
+          change('q.feedbackGround,coeff.presenceR,','q.feedbackGround,(m==PowerModel::AC50&&controls.ac50Modern&&acAudit==11)?1e12:coeff.presenceR,',2)
+          change('?controls.resonance:0.);','?((m==PowerModel::AC50&&controls.ac50Modern&&acAudit==11)?0.:controls.resonance):0.);',1)
+          change('?controls.resonance:0.):0.;','?((m==PowerModel::AC50&&controls.ac50Modern&&acAudit==11)?0.:controls.resonance):0.):0.;',1)
+          # Declare trial selector before PresenceNetwork as well as Engine.
+          s=s.replace('inline int acAudit=0;\nstruct Engine {','struct Engine {').replace('struct PresenceNetwork {','inline int acAudit=0;\nstruct PresenceNetwork {')
+          p.write_text(s)
+          PY
+      - name: Measure isolated power stage
+        run: |
+          cat > audit.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <chrono>
+          #include <cstdlib>
+          #include <fstream>
+          using namespace uhg;
+          int main(int argc,char** argv){
+            acAudit=std::atoi(argv[1]);
+            std::cout<<"trial,resistive,tube,input_v_rms,presence,resonance,hz,out_rms,fundamental,thd,dc,peak,ns_sample,tail_rms,fb_calls,fb_exhausted\n";
+            std::ofstream burst("burst.csv");
+            burst<<"trial,input_v_rms,presence,resonance,hz,attack_rms,body_rms,peak,tail_10ms,tail_50ms,recovery_ratio\n";
+            constexpr double pi=3.141592653589793,fs=48000.;
+            for(bool resistive:{false,true})for(int tubeCase:{0,1})for(double input:{.1,1.,5.,15.,30.})for(double presence:{0.,.5,1.})for(double resonance:{0.,.5,1.})for(int hz:{40,60,80,100,120,150,200,250,500,1000,2000,4000,6000}){
+              Engine e;
+              auto& c=e.controls;
+              c.linkPower=false;c.powerOnly=true;c.benchDirect=true;c.benchResistive=resistive;
+              c.power=PowerModel::AC50;
+              c.ac50Modern=true;c.disableFeedback=false;
+              c.autoTube=tubeCase==1;c.tube=Tube::EL34;c.presence=presence;c.resonance=resonance;
+              e.prepare(fs);
+              auto sample=[&](int n){return e.process(input*sqrt(2.)/5.493063*sin(2*pi*hz*n/fs));};
+              for(int n=0;n<14400;++n)sample(n);
+              double out[4800],sum=0,sq=0,peak=0,h[11]{};
+              auto start=std::chrono::steady_clock::now();
+              for(int n=0;n<4800;++n){double v=out[n]=sample(n+14400);sum+=v;sq+=v*v;peak=std::max(peak,std::abs(v));}
+              double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/4800.;
+              for(int k=1;k<=10&&k*hz<fs/2;++k){double a=0,b=0;for(int n=0;n<4800;++n){double ph=2*pi*hz*k*n/fs;a+=out[n]*sin(ph);b+=out[n]*cos(ph);}h[k]=sqrt(2*(a*a+b*b))/4800.;}
+              double thd=0,tail=0;for(int k=2;k<=10;++k)thd+=h[k]*h[k];
+              for(int n=0;n<4800;++n){double v=e.process(0);tail+=v*v;}
+              std::cout<<acAudit<<','<<resistive<<','<<tubeCase<<','<<input<<','<<presence<<','<<resonance<<','<<hz<<','<<sqrt(std::max(0.,sq/4800.-pow(sum/4800.,2)))<<','<<h[1]<<','<<sqrt(thd)/std::max(1e-20,h[1])<<','<<sum/4800.<<','<<peak<<','<<ns<<','<<sqrt(tail/4800.)<<','<<e.auditFeedbackCalls<<','<<e.auditFeedbackExhausted<<'\n';
+            }
+            for(double input:{1.,5.,15.,30.})for(double presence:{0.,.5,1.})for(double resonance:{0.,.5,1.})for(int hz:{80,120,200}){
+              Engine e;auto& c=e.controls;c.linkPower=false;c.powerOnly=true;c.benchDirect=true;c.autoTube=false;c.tube=Tube::EL34;c.power=PowerModel::AC50;c.ac50Modern=true;c.disableFeedback=false;c.presence=presence;c.resonance=resonance;e.prepare(fs);
+              double a=0,b=0,pk=0,t1=0,t2=0,pre=0,post=0;
+              for(int n=0;n<48000;++n){
+                double v=0;
+                if(n>=9600&&n<14400)v=.1*sin(2*pi*1000*n/fs);
+                if(n>=14400&&n<19200)v=input*sqrt(2.)*sin(2*pi*hz*(n-14400)/fs);
+                if(n>=21600&&n<26400)v=.1*sin(2*pi*1000*n/fs);
+                double y=e.process(v/5.493063);
+                if(n>=12000&&n<14400)pre+=y*y;
+                if(n>=14400&&n<15360)a+=y*y;
+                if(n>=16800&&n<19200)b+=y*y;
+                if(n>=14400&&n<19200)pk=std::max(pk,std::abs(y));
+                if(n>=19200&&n<19680)t1+=y*y;
+                if(n>=19680&&n<21600)t2+=y*y;
+                if(n>=21600&&n<24000)post+=y*y;
+              }
+              burst<<acAudit<<','<<input<<','<<presence<<','<<resonance<<','<<hz<<','<<sqrt(a/960.)<<','<<sqrt(b/2400.)<<','<<pk<<','<<sqrt(t1/480.)<<','<<sqrt(t2/1920.)<<','<<sqrt(post/std::max(1e-30,pre))<<'\n';
+            }
+          }
+          CPP
+          g++ -std=c++17 -O3 -DUHG_ISOLATION audit.cpp -o audit
+          ./audit ${{ matrix.trial }} > power.csv
+          git rev-parse HEAD > revision.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ac50-feedback-dial-${{ matrix.trial }}
+          path: |
+            power.csv
+            burst.csv
+            revision.txt
