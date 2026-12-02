@@ -30,7 +30,7 @@ inline PreampSpec preampSpec(PreampModel m){
  StageSpec{220e3,1820,1e-6,22e-9,330e3,1,0},
  StageSpec{220e3,2200,0,22e-9,100e3,1,0}};
  p.stages[1].seriesR=470e3;p.stages[1].stopR=470e3;
- p.stages[2].seriesR=470e3;p.stages[3].seriesR=220e3;p.stages[4].seriesR=1e6;
+ p.stages[2].seriesR=470e3;p.stages[3].seriesR=1.;p.stages[3].stopR=220e3;p.stages[3].gridC=1e-9;p.stages[4].seriesR=1e6;
  p.slope=47000;p.ct=570e-12;p.cb=p.cm=22e-9;break;
  case PreampModel::DualRectifier:case PreampModel::RectoOrange:case PreampModel::RectoRed:case PreampModel::RectoMulti:p.count=4;p.stages={a,warm,cold,hot,warm};p.stages[0]={220e3,1800,1e-6,20e-9,1e6,1,0};p.stages[1]={100e3,1800,1e-6,20e-9,1e6,.64,2.082e-9};p.stages[2]={100e3,39000,0,20e-9,1e6,.68,0};p.stages[3]={220e3,1800,1e-6,20e-9,330e3,.60,0};p.slope=47000;p.ct=500e-12;p.cb=p.cm=20e-9;break;
  case PreampModel::VHT:p.count=4;p.stages={a,hot,cold,warm,hot};p.stages[0].rp*=.5;p.stages[0].rk*=.5;p.stages[0].ck*=2.;p.stages[1].cc=4.7e-9;p.stages[2].cc=10e-9;break;
@@ -82,7 +82,7 @@ inline double audioPot(double x){x=std::clamp(x,0.,1.);return std::expm1(4.39444
 struct PreampStage {
  double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0; bool init=false;
  std::array<double,8> coeffKey{};bool coeffReady=false;double gc=0,gp=0,gr=0,gl=0,link=0,den=0,effective=0;
- double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false){
+ double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false,bool peaveyPot=false){
  // Implicit coupling capacitor/grid leak and piecewise grid conduction.
  // Backward-Euler nodal solve: coupling cap, series peaker, pot and grid load.
  const double top=usePot?std::max(1.,potR*(1.-pot)):1.;
@@ -90,7 +90,7 @@ struct PreampStage {
  const double fixed=s.seriesR>=0.?std::max(1.,s.seriesR):marshallStage==0?1.:marshallStage==1?(marshallLow?1.:470000.):marshallStage==2?470000.:rectoStage==2||rectoStage==3?1.:rectoGain?2200000.:std::max(1.,s.rg*(1./std::max(.001,s.atten)-1.));
  const double stopper=s.stopR>=0.?std::max(1.,s.stopR):marshallStage==0?68000.:marshallStage==1||marshallStage==2?1.:rectoStage==3?220000.:rectoStage==2||rectoGain?470000.:38000.;
  const double cp=s.peakC/dt, cb=usePot?bright/dt:0.;
- const double zp=1./(1./fixed+cp), zb=1./(1./top+cb), zc=dt/s.cc;
+ const double zp=1./(1./fixed+cp), zb=1./(1./top+cb+(peaveyPot?1e-6:0.)), zc=dt/s.cc;
  const double gstop=1./stopper;
  // Nominal small-signal Miller approximation, 12AX7 mu=100, rp=62k.
  // Unbypassed cathode degeneration reduces effective voltage gain.
@@ -121,7 +121,7 @@ struct PreampStage {
  if(!init){cath=solve(0,0,false)*s.rk;init=true;}
  const double gd=1./68000., threshold=cath+.5;
  // Separate pot wiper and grid; eliminate upstream series companions.
- const double shunt=rectoStage==3?1./330000.:rectoGain?1./2200000.:0.;
+ const double shunt=peaveyPot?1e-6:rectoStage==3?1./330000.:rectoGain?1./2200000.:0.;
  // Rectifier shunt belongs before the pot; eliminate that node first.
  const double upstream=1./(zc+zp), upper=1./zb;
  const double e0=in-coupling-cp*peak*zp;
@@ -274,6 +274,16 @@ struct AC50Preamp {
  }
 };
 struct Preamp {
+ double peaveyInCap=0.,peaveyFbCap=0.,peaveyCath=0.; bool peaveyConditionReady=false;
+ double peaveyCondition(double input,double supply,double dt){
+  // AC-coupled local plate-to-grid feedback, provisional 220k/1M network.
+  constexpr double ri=220e3,rf=1e6,rp=100e3,rk=2200.,ci=22e-9,cf=22e-9,rg=1e6;
+  if(!peaveyConditionReady){double lo=0.,hi=supply/(rp+rk);for(int j=0;j<32;++j){double i=(lo+hi)*.5;if(triodeCurrent(supply-i*(rp+rk),-i*rk)>i)lo=i;else hi=i;}double i=(lo+hi)*.5;peaveyCath=i*rk;peaveyInCap=input;peaveyFbCap=supply-i*rp;peaveyConditionReady=true;}
+  double zi=ri+dt/ci,zf=rf+dt/cf,gi=1./zi,gf=1./zf,gg=gi+gf+1./rg;
+  auto grid=[&](double plate){double v=(gi*(input-peaveyInCap)+gf*(plate-peaveyFbCap))/gg;double th=peaveyCath+.5;return v>th?(gg*v+th/68000.)/(gg+1./68000.):v;};
+  double lo=0.,hi=supply;for(int j=0;j<28;++j){double p=(lo+hi)*.5,g=grid(p),k=peaveyCath;double ip=triodeCurrent(p-k,g-k);double f=(supply-p)/rp-ip-(p-peaveyFbCap-g)*gf;if(f>0)lo=p;else hi=p;}
+  double p=(lo+hi)*.5,g=grid(p);peaveyInCap+=(input-peaveyInCap-g)*gi*dt/ci;peaveyFbCap+=(p-peaveyFbCap-g)*gf*dt/cf;peaveyCath+=(dt/(.01+dt))*(rk*triodeCurrent(p-peaveyCath,g-peaveyCath)-peaveyCath);return p;
+ }
  std::array<PreampStage,5> stages{}; ToneStack tone; JoseClip jose; PreampModel active=PreampModel::Marshall; EVHVoice evhActive=EVHVoice::Blue; bool initialized=false; int stageModeActive=2; bool extraActive=true,addActive=false,lowActive=false,gain2Ready=false; double gain1DC=0; bool gain1Ready=false; double gain2DC=0; double outputDC=0, followerDC=0; double hbeRail=0.,hbeDriverRail=0.,hbeFollowerCurrent=.001; JoseArchitecture archActive=JoseArchitecture::Legacy; ColdBias biasActive=ColdBias::Native; CathodeBypass bypassActive=CathodeBypass::Native;
  double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,JoseArchitecture arch=JoseArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,RectoVoice recto=RectoVoice::EarlyRed,EVHVoice evh=EVHVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false,bool joseAdd=false,bool lowInput=false,int stageMode=2){
  bool evhFamily=model==PreampModel::EVH5150III; if(!evhFamily)evh=model==PreampModel::EVHRed?EVHVoice::Red:EVHVoice::Blue; model=resolveEVH(model,evh);
@@ -327,10 +337,11 @@ struct Preamp {
  const bool revF=isRecto(model)&&(model==PreampModel::RectoOrange||model==PreampModel::RectoRed);
  if((revF||model==PreampModel::Peavey5150)&&first)bright=1e-9;
  if(modernJose&&(first||second))bright=brightMode==8?1000e-12:brightMode==5?2700e-12:caps[std::clamp(brightMode,0,7)];
- v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,revF&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low);
+ v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,revF&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first);
  }
 
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
+ if(model==PreampModel::Peavey5150)v=peaveyCondition(v,supply,dt);
  const double followerSupply=(modernJose||stockMarshall)?hbeDriverRail:supply; double follower=v; if(model!=PreampModel::Peavey5150&&!(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)){if(eco){
  constexpr double K=.0012/(1.125*1.0606601717798212);
  double u=std::max(0.,1.125+v+2+(followerSupply-250)/100);
