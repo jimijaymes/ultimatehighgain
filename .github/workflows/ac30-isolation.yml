@@ -1,8 +1,5 @@
 name: AC30 isolation
 on:
-  push:
-    branches: [main]
-    paths: ['ac30_isolation.cpp', 'Amp.h', '.github/workflows/ac30-isolation.yml']
   workflow_dispatch:
 jobs:
   isolate:
