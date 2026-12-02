@@ -19,7 +19,7 @@ jobs:
           from pathlib import Path
           p=Path('Preamp.h')
           s=p.read_text()
-          s=s.replace('inline double marshallKoren(double vp,double vg){','inline int auditMask=255; inline bool auditAnalytic=false;\\ninline double marshallKoren(double vp,double vg){')
+          s=s.replace('inline double marshallKoren(double vp,double vg){','inline int auditMask=255; inline bool auditAnalytic=false;\ninline double marshallKoren(double vp,double vg){')
           pos=s.index('struct PreampStage')
           s=s[:pos]+'''inline double auditDerivative(double vp,double vg,double rp,double rk){
             if(vp<=0)return -1.;
@@ -35,7 +35,8 @@ jobs:
           old='double d=(residual(cur+eps)-f)/eps;'
           assert old in s
           s=s.replace(old,'double d=auditAnalytic?auditDerivative(vp,grid-k,s.rp,bypass?0.:s.rk):(residual(cur+eps)-f)/eps;')
-          s=s.replace('true,sourceR);','(auditMask&(1<<i))!=0,sourceR);')
+          assert 'true,sourceR,' in s
+          s=s.replace('true,sourceR,','(auditMask&(1<<i))!=0,sourceR,')
           s=s.replace('marshallKoren(followerSupply-k,v-k)','((auditMask&32)?marshallKoren(followerSupply-k,v-k):triodeCurrent(followerSupply-k,v-k))')
           s=s.replace('marshallKoren(supply-k,100.+v-k)','((auditMask&32)?marshallKoren(supply-k,100.+v-k):triodeCurrent(supply-k,100.+v-k))')
           for expr in ['supply-i*(rp+rk),-i*rk','p-k,g-k','p-peaveyCath,g-peaveyCath']:
@@ -66,7 +67,7 @@ jobs:
               double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/4800.;
               double sum=0,sq=0,h[11]{};
               for(double v:out){sum+=v;sq+=v*v;}
-              for(int k=1;k<=10;++k){double a=0,b=0;for(int n=0;n<4800;++n){double phase=2*pi*hz*k*n*dt;a+=out[n]*sin(phase);b+=out[n]*cos(phase);}h[k]=sqrt(2*(a*a+b*b))/4800.;}
+              for(int k=1;k<=10&&k*hz<24000;++k){double a=0,b=0;for(int n=0;n<4800;++n){double phase=2*pi*hz*k*n*dt;a+=out[n]*sin(phase);b+=out[n]*cos(phase);}h[k]=sqrt(2*(a*a+b*b))/4800.;}
               double thd=0;for(int k=2;k<=10;++k)thd+=h[k]*h[k];
               std::cout<<model<<','<<auditMask<<','<<auditAnalytic<<','<<input<<','<<gain<<','<<master<<','<<hz<<','<<rep<<','<<ns<<','<<sqrt(std::max(0.,sq/4800.-pow(sum/4800.,2)))<<','<<sum/4800.<<','<<sqrt(thd)/std::max(1e-20,h[1]);
               for(int k=2;k<=10;++k)std::cout<<','<<h[k]/std::max(1e-20,h[1]);std::cout<<'\n';
