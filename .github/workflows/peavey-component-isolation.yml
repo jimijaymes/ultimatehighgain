@@ -1,0 +1,66 @@
+name: Peavey schematic component isolation
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/peavey-component-isolation.yml']
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [baseline, current, values, interstage, tone, shunt, pot-loading, grid-filter, corrected]
+        rate: [48000,96000]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Isolate component groups
+        env:
+          TRIAL: ${{ matrix.trial }}
+        run: |
+          git show 48828216ed80a490fb154a0965354567b3debf7b:Preamp.h > /tmp/old.h
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p=Path('Preamp.h');s=p.read_text();old=Path('/tmp/old.h').read_text();t=os.environ['TRIAL']
+          a='case PreampModel::Peavey5150:';b='case PreampModel::DualRectifier:'
+          i=s.index(a);j=s.index(b,i);oi=old.index(a);oj=old.index(b,oi)
+          native=s[i:j];legacy=old[oi:oj]
+          if t in ('baseline','tone','shunt','interstage'):
+              block=legacy
+              if t=='interstage':
+                  block=block.replace('break;', 'p.stages[1].seriesR=470e3;p.stages[1].stopR=470e3;p.stages[1].peakC=2.2e-9;p.stages[2].seriesR=470e3;p.stages[3].seriesR=220e3;p.stages[4].seriesR=1e6;break;')
+              s=s[:i]+block+s[j:]
+          elif t=='values':
+              block=native[:native.index(' p.stages[1].seriesR=')]+ ' p.stages[1].atten=warm.atten;p.stages[2].atten=cold.atten;p.stages[3].atten=hot.atten;p.stages[4].atten=warm.atten;p.slope=47000;break;\n '
+              s=s[:i]+block+s[j:]
+          # Keep the current engine, vary only the selected stage and output groups.
+          q='if(model==PreampModel::Peavey5150) return tone.process(v,dt,audioPot(bass),mid,treble,p.slope,p.ct,p.cb,p.cm,470000.,47000.,50000.,33000.,10e-9);'
+          assert s.count(q)==1
+          if t in ('baseline','values','interstage'):
+              s=s.replace(q,'if(model==PreampModel::Peavey5150) return tone.process(v,dt,bass,mid,treble,p.slope,p.ct,p.cb,p.cm,600.);')
+              s=s.replace('if(model!=PreampModel::Peavey5150&&!', 'if(!')
+          elif t=='tone':
+              s=s.replace(q,'if(model==PreampModel::Peavey5150) return tone.process(v,dt,audioPot(bass),mid,treble,47000.,570e-12,22e-9,22e-9,470000.,0.,50000.,0.);')
+          elif t=='shunt':
+              s=s.replace(q,'if(model==PreampModel::Peavey5150) return tone.process(v,dt,audioPot(bass),mid,treble,47000.,570e-12,22e-9,22e-9,470000.,47000.,50000.,33000.,10e-9);')
+          if t in ('pot-loading','corrected'):
+              # Dedicated Peavey pot topology; existing rectifier flags untouched.
+              s=s.replace('bool marshallLow=false){','bool marshallLow=false){')
+              x='const double shunt=rectoStage==3?1./330000.:rectoGain?1./2200000.:0.;'
+              assert s.count(x)==1
+              s=s.replace(x,'const bool peaveyPot=usePot&&s.seriesR==470000.&&s.stopR==470000.&&s.rp==100000.&&s.rk==1820.; const double shunt=peaveyPot?1e-6:rectoStage==3?1./330000.:rectoGain?1./2200000.:0.;')
+              s=s.replace('const double zp=1./(1./fixed+cp), zb=1./(1./top+cb), zc=dt/s.cc;', 'const bool pp=usePot&&s.seriesR==470000.&&s.stopR==470000.&&s.rp==100000.&&s.rk==1820.; const double zp=1./(1./fixed+cp), zb=1./(1./top+cb+(pp?1e-6:0.)), zc=dt/s.cc;')
+          if t in ('grid-filter','corrected'):
+              s=s.replace('p.stages[3].seriesR=220e3;', 'p.stages[3].seriesR=1.;p.stages[3].stopR=220e3;p.stages[3].gridC=1e-9;')
+          p.write_text(s)
+          PY
+      - run: |
+          g++ -std=c++17 -O3 -DNDEBUG audit_5150_channels.cpp -o audit
+          ./audit 2 0 1 ${{ matrix.rate }} > result.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: peavey-${{ matrix.trial }}-${{ matrix.rate }}
+          path: result.csv
