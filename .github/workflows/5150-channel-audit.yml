@@ -1,0 +1,25 @@
+name: Isolated 5150 channel audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/5150-channel-audit.yml'
+      - 'audit_5150_channels.cpp'
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        pre: [2,8]
+        rate: [48000,96000]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 -DNDEBUG audit_5150_channels.cpp -o audit
+      - run: ./audit ${{ matrix.pre }} 0 1 ${{ matrix.rate }} > results.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 5150-${{ matrix.pre }}-${{ matrix.rate }}
+          path: results.csv
