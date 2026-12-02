@@ -1,0 +1,76 @@
+name: AC50 modern power voicing isolation
+on:
+  push:
+    paths:
+      - '.github/workflows/ac50-modern-voicing-audit.yml'
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instrument temporary circuit variants
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('Amp.h')
+          s=p.read_text()
+          def change(a,b,n):
+              global s
+              assert s.count(a)==n,(a,s.count(a))
+              s=s.replace(a,b)
+          change('struct Engine {','inline int acAudit=0;\nstruct Engine {',1)
+          change('if(m==PowerModel::AC50&&controls.ac50Modern)v*=','if(m==PowerModel::AC50&&controls.ac50Modern&&acAudit!=2&&acAudit!=6)v*=',1)
+          change('q.feedbackGround,coeff.presenceR,','q.feedbackGround,(m==PowerModel::AC50&&controls.ac50Modern&&(acAudit==3||acAudit==5||acAudit==6||acAudit>=9))?1e12:coeff.presenceR,',2)
+          change('?controls.resonance:0.);','?((m==PowerModel::AC50&&controls.ac50Modern&&(acAudit==3||acAudit==4||acAudit==6||acAudit>=9))?0.:controls.resonance):0.);',1)
+          change('?controls.resonance:0.):0.;','?((m==PowerModel::AC50&&controls.ac50Modern&&(acAudit==3||acAudit==4||acAudit==6||acAudit>=9))?0.:controls.resonance):0.):0.;',1)
+          change('330000.:150000.):','330000.:(acAudit==9?120000.:acAudit==10?100000.:acAudit==11?82000.:acAudit==12?68000.:acAudit==13?47000.:150000.)):',2)
+          change('auto gridSpec=ps;','auto gridSpec=ps;if(m==PowerModel::AC50&&acAudit==14)gridSpec.coupling=47e-9;',1)
+          p.write_text(s)
+          PY
+      - name: Measure isolated power stage
+        run: |
+          cat > audit.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <chrono>
+          #include <cstdlib>
+          using namespace uhg;
+          int main(int argc,char** argv){
+            acAudit=std::atoi(argv[1]);
+            std::cout<<"trial,resistive,tube,input_v_rms,presence,resonance,hz,out_rms,fundamental,thd,dc,peak,ns_sample,tail_rms,fb_calls,fb_exhausted\n";
+            constexpr double pi=3.141592653589793,fs=48000.;
+            for(bool resistive:{false,true})for(int tubeCase:{0,1})for(double input:{.1,1.,5.,15.,30.})for(double presence:{0.,.5,1.})for(double resonance:{0.,.5,1.})for(int hz:{80,120,250,500,1000,2000,4000,6000}){
+              Engine e;
+              auto& c=e.controls;
+              c.linkPower=false;c.powerOnly=true;c.benchDirect=true;c.benchResistive=resistive;
+              c.power=acAudit==7?PowerModel::Marshall:acAudit==8?PowerModel::Peavey:PowerModel::AC50;
+              c.ac50Modern=acAudit!=0;c.disableFeedback=acAudit==15;
+              c.autoTube=tubeCase==1;c.tube=Tube::EL34;c.presence=presence;c.resonance=resonance;
+              e.prepare(fs);
+              auto sample=[&](int n){return e.process(input*sqrt(2.)/5.493063*sin(2*pi*hz*n/fs));};
+              for(int n=0;n<14400;++n)sample(n);
+              double out[4800],sum=0,sq=0,peak=0,h[11]{};
+              auto start=std::chrono::steady_clock::now();
+              for(int n=0;n<4800;++n){double v=out[n]=sample(n+14400);sum+=v;sq+=v*v;peak=std::max(peak,std::abs(v));}
+              double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/4800.;
+              for(int k=1;k<=10&&k*hz<fs/2;++k){double a=0,b=0;for(int n=0;n<4800;++n){double ph=2*pi*hz*k*n/fs;a+=out[n]*sin(ph);b+=out[n]*cos(ph);}h[k]=sqrt(2*(a*a+b*b))/4800.;}
+              double thd=0,tail=0;for(int k=2;k<=10;++k)thd+=h[k]*h[k];
+              for(int n=0;n<4800;++n){double v=e.process(0);tail+=v*v;}
+              std::cout<<acAudit<<','<<resistive<<','<<tubeCase<<','<<input<<','<<presence<<','<<resonance<<','<<hz<<','<<sqrt(std::max(0.,sq/4800.-pow(sum/4800.,2)))<<','<<h[1]<<','<<sqrt(thd)/std::max(1e-20,h[1])<<','<<sum/4800.<<','<<peak<<','<<ns<<','<<sqrt(tail/4800.)<<','<<e.auditFeedbackCalls<<','<<e.auditFeedbackExhausted<<'\n';
+            }
+          }
+          CPP
+          g++ -std=c++17 -O3 -DUHG_ISOLATION audit.cpp -o audit
+          ./audit ${{ matrix.trial }} > power.csv
+          git rev-parse HEAD > revision.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ac50-voicing-${{ matrix.trial }}
+          path: |
+            power.csv
+            revision.txt
