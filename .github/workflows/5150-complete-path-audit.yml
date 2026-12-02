@@ -22,7 +22,12 @@ jobs:
           assert old in s
           s=s.replace(old,new)
           s=s.replace('bool first=i==p.gainAfter+1;','bool first=i==p.gainAfter+1+(model==PreampModel::Peavey5150&&auditTrial==5?1:0);')
+          s=s.replace('constexpr double ri=220e3,rf=1e6','const double ri=(auditTrial&1)?1e6:220e3,rf=1e6')
+          s=s.replace('if(auditTrial!=1)v=peaveyCondition(v,supply,dt);','v=peaveyCondition(v,supply,dt);')
+          s=s.replace('auditTrial==2?38000.:470000.,auditTrial==4?0.:47000.,50000.,auditTrial==3?0.:33000.','470000.,47000.,50000.,33000.')
+          s=s.replace('&&auditTrial==5','&&(auditTrial&4)')
           p.write_text(s)
+          p=Path('Circuits.h');s=p.read_text();s=s.replace('stamp(4,-1,pg,pg*presenceCharge);','const int rcNode=(presenceResistance==47000.&&inputShunt==33000.&&audit5150InputRC)?5:4;stamp(rcNode,-1,pg,pg*presenceCharge);').replace('(a[4][6]-presenceCharge)','(a[rcNode][6]-presenceCharge)').replace('struct ToneStack {','struct ToneStack { inline static bool audit5150InputRC=false;');p.write_text(s)
           PY
       - name: Measure production path and isolated alternatives
         run: |
@@ -32,27 +37,29 @@ jobs:
           #include <cmath>
           using namespace uhg;
           int main(){
-            std::cout<<"trial,input_rms,gain,master,hz,stage5_rms,condition_rms,tone_rms,master_rms,recovery_trial_rms,output_thd\n";
+            std::cout<<"trial,input_rms,gain,master,hz,stage5_rms,condition_rms,tone_rms,master_rms,recovery_trial_rms,follower_rms,tone_thdn\n";
             constexpr double dt=1./48000.,pi=3.141592653589793;
-            for(int trial=0;trial<=5;++trial)
+            for(int trial=0;trial<=7;++trial)
             for(double input:{.001,.03,.1,.2,.3})
             for(int gain:{1,3,5,7,10})
-            for(int hz:{80,200,1000,4000}){
-              Preamp p; Preamp::auditTrial=trial;
+            for(int hz:{80,200,1000,4000}) 
+            for(int master:{1,3,5,7,10}){
+              Preamp p; Preamp::auditTrial=trial; ToneStack::audit5150InputRC=(trial&2)!=0;
               PreampStage recovery;
               StageSpec recoverySpec{68000.,3300.,4.7e-9,47e-9,1e6,1.,0.};
-              double sum[5]{},sq[5]{},sn=0,cs=0;
+              double sum[6]{},sq[6]{},sn=0,cs=0, followerDC=0.;
               int count=0;
               for(int n=0;n<14400;++n){
                 double phase=2*pi*hz*n*dt;
                 double v=p.process(input*sqrt(2.)*sin(phase),300.,dt,PreampModel::Peavey5150,gain/10.,.5,.5,.5);
-                double rec=recovery.process(v,300.,dt,recoverySpec);
-                if(n>=9600){double a[]={p.auditStage5,p.auditCondition,v,v,rec};for(int k=0;k<5;++k){sum[k]+=a[k];sq[k]+=a[k]*a[k];}sn+=v*sin(phase);cs+=v*cos(phase);++count;}
+                double post=v*((std::expm1(4.394449154672439*master/10.))/80.); 
+                double lo=0.,hi=300.;for(int j=0;j<24;++j){double k=(lo+hi)*.5;if(triodeCurrent(300.-k,post+100.-k)>k/100000.)lo=k;else hi=k;}double follower=(lo+hi)*.5;if(n==0)followerDC=follower;followerDC+=dt/(.02+dt)*(follower-followerDC);double send=follower-followerDC;double rec=recovery.process(send,300.,dt,recoverySpec);
+                if(n>=9600){double a[]={p.auditStage5,p.auditCondition,v,post,rec,send};for(int k=0;k<6;++k){sum[k]+=a[k];sq[k]+=a[k]*a[k];}sn+=v*sin(phase);cs+=v*cos(phase);++count;}
               }
-              double rms[5];for(int k=0;k<5;++k)rms[k]=sqrt(std::max(0.,sq[k]/count-pow(sum[k]/count,2)));
+              double rms[6];for(int k=0;k<6;++k)rms[k]=sqrt(std::max(0.,sq[k]/count-pow(sum[k]/count,2)));
               double fundamental=2*(sn*sn+cs*cs)/(count*count);
               double thd=sqrt(std::max(0.,rms[2]*rms[2]-fundamental)/std::max(1e-30,fundamental));
-              for(int master:{1,3,5,7,10})std::cout<<trial<<','<<input<<','<<gain<<','<<master<<','<<hz<<','<<rms[0]<<','<<rms[1]<<','<<rms[2]<<','<<rms[2]*pow(master/10.,2)<<','<<rms[4]<<','<<thd<<'\n';
+              std::cout<<trial<<','<<input<<','<<gain<<','<<master<<','<<hz<<','<<rms[0]<<','<<rms[1]<<','<<rms[2]<<','<<rms[3]<<','<<rms[4]<<','<<rms[5]<<','<<thd<<'\n';
             }
           }
           CPP
