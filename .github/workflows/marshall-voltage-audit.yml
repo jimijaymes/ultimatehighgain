@@ -1,0 +1,36 @@
+name: Marshall physical voltage audit
+on:
+  push:
+    paths:
+      - '.github/workflows/marshall-voltage-audit.yml'
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instrument diagnostic checkout only
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('Preamp.h')
+          s=p.read_text()
+          def inject(old,new):
+              global s
+              assert s.count(old)==1, old
+              s=s.replace(old,new)
+          inject('std::array<PreampStage,5> stages{};', 'double auditPlate[5]{},auditFollower=0.,auditTone=0.; std::array<PreampStage,5> stages{};')
+          inject('revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low);','revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low); auditPlate[i]=v;')
+          inject('const bool clipping=model==PreampModel::Jose','auditFollower=v; const bool clipping=model==PreampModel::Jose')
+          inject('if(clipping&&postEQ)v=jose.process(v,dt,era,volume);return v;', 'auditTone=v; if(clipping&&postEQ)v=jose.process(v,dt,era,volume);return v;')
+          p.write_text(s)
+          PY
+      - run: g++ -std=c++17 -O3 marshall_voltage_audit.cpp -o audit
+      - run: ./audit > marshall-voltage.csv
+      - run: |
+          head -1 marshall-voltage.csv
+          grep '^0.15,1000,1,' marshall-voltage.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marshall-physical-voltage
+          path: marshall-voltage.csv
