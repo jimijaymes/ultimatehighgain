@@ -1,0 +1,43 @@
+name: AC50 EQ voicing audit
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/ac50-eq-voicing.yml']
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        tr: [0, 22000, 47000, 68000]
+        hot: [0, 22000, 33000, 47000, 68000]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply diagnostic EQ values
+        env:
+          TR: ${{ matrix.tr }}
+          HOT: ${{ matrix.hot }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          p=Path('Preamp.h')
+          s=p.read_text()
+          tr=float(os.environ['TR'])
+          hot=float(os.environ['HOT'])
+          def replace(a,b):
+              global s
+              assert s.count(a)==1,a
+              s=s.replace(a,b)
+          replace('cap(1,5,ct[std::clamp(shift,0,3)],0);',f'{{double g=1./({tr}+dt/ct[std::clamp(shift,0,3)]);stamp(1,5,g,g*h[0]);}}')
+          replace('h[0]=a[1][6]-a[5][6];',f'{{double z=dt/ct[std::clamp(shift,0,3)];h[0]+=(a[1][6]-a[5][6]-h[0])*z/({tr}+z);}}')
+          if hot:
+              replace('if(mode!=2)stamp(3,-1,1./rm[std::clamp(depth,0,3)]);',f'if(mode!=2)stamp(3,-1,1./rm[std::clamp(depth,0,3)]);else stamp(3,-1,1./{hot});')
+          p.write_text(s)
+          PY
+      - run: g++ -std=c++17 -O3 ac50_eq_voicing_audit.cpp -o audit
+      - run: ./audit > results.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eq-${{ matrix.tr }}-hot-${{ matrix.hot }}
+          path: results.csv
