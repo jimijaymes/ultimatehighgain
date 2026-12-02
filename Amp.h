@@ -386,7 +386,30 @@ struct Engine {
  return 0.251188643150958*fb/std::sqrt(2.*q.load*100.);
  }
  static double smoothMaster(double x){x=std::clamp(x,0.,1.);return std::expm1(4.394449154672439*x)/80.;}
- double nativePreampMaster() const {if(controls.preamp==PreampModel::AC50&&controls.ac50.masterBypass)return 1.;if(controls.uniformMaster)return smoothMaster(controls.master);return smoothMaster(controls.master);}
+ // Reduced-order loaded master: source Thevenin resistance, pot track and native PI/loop grid return.
+ // Values other than the stock Marshall reference are provisional until schematic verification.
+ double nativePreampMaster() const {
+  if(controls.preamp==PreampModel::AC50&&controls.ac50.masterBypass)return 1.;
+  const double t=smoothMaster(controls.master);
+  if(controls.uniformMaster)return t;
+  double pot=1e6,source=38000.,load=1e6;
+  switch(controls.preamp){
+   case PreampModel::Marshall: source=38000.;break;
+   case PreampModel::Jose: source=38000.;break;
+   case PreampModel::Peavey5150: source=100000.;break;
+   case PreampModel::RectoOrange:case PreampModel::RectoRed:case PreampModel::RectoMulti:case PreampModel::DualRectifier: pot=1e6;source=38000.;break;
+   case PreampModel::VHT: pot=1e6;source=38000.;break;
+   case PreampModel::EVHBlue:case PreampModel::EVHRed:case PreampModel::EVH5150III: pot=1e6;source=38000.;break;
+   case PreampModel::AC50: return t; // preserve existing AC50 master architecture
+  }
+  if(t<=0.)return 0.;
+  const double lower=pot*t,upper=pot*(1.-t);
+  const double shunt=lower*load/(lower+load);
+  // Preamp output already includes nominal tone-stack termination. Normalize to
+  // unloaded wiper at full travel to avoid counting source loading twice.
+  const double full=pot*load/(pot+load);
+  return (shunt/(source+upper+shunt))/(full/(source+full));
+ }
  double preampOnlyStep(double x){double v=x*(.775*std::sqrt(2.)/std::pow(10.,-14./20.));
  v=controls.preamp==PreampModel::AC50?ac50Preamp.process(v,preampSupply(),dt,controls.gain,controls.joseGain2,controls.bass,controls.treble,controls.ac50,controls.eco):preamp.process(v,preampSupply(),dt,controls.preamp,controls.gain,controls.bass,controls.mid,controls.treble,controls.joseEra,controls.joseExtraStage,controls.joseGain2,controls.joseArchitecture,controls.preamp==PreampModel::Jose?controls.joseBias:controls.coldBias,controls.preamp==PreampModel::Jose?controls.joseBypass:controls.coldBypass,controls.rectoVoice,controls.evhVoice,controls.eco,controls.joseSAT?1.:controls.volume,controls.joseArchitecture==JoseArchitecture::JosePostEQ,controls.brightMode,controls.presence,controls.pittHi,controls.pittBoost,controls.pittEdge,controls.pittShift,controls.joseAdd,controls.marshallLow,controls.joseStageMode);
  if(controls.preamp!=PreampModel::Jose)v*=controls.volume;
