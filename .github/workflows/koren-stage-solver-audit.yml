@@ -1,0 +1,84 @@
+name: Koren stage and safeguarded solver audit
+on:
+  push:
+    paths:
+      - '.github/workflows/koren-stage-solver-audit.yml'
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instrument equation switch
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('Preamp.h')
+          s=p.read_text()
+          s=s.replace('inline double marshallKoren(double vp,double vg){','inline int auditMask=255; inline bool auditAnalytic=false;\\ninline double marshallKoren(double vp,double vg){')
+          pos=s.index('struct PreampStage')
+          s=s[:pos]+'''inline double auditDerivative(double vp,double vg,double rp,double rk){
+            if(vp<=0)return -1.;
+            double q=std::sqrt(300.+vp*vp), x=600.*(.01+vg/q);
+            double L=std::max(0.,x)+std::log1p(std::exp(-std::abs(x)));
+            double sig=x>=0?1./(1.+std::exp(-x)):std::exp(x)/(1.+std::exp(x));
+            double e=vp*L/600.;
+            double dxp=-600.*vg*vp/(q*q*q), dxg=600./q;
+            double de=-(rp+rk)*(L+vp*sig*dxp)/600.-rk*vp*sig*dxg/600.;
+            return 2.8/1060.*std::pow(e,.4)*de-1.;
+          }
+          '''+s[pos:]
+          old='double d=(residual(cur+eps)-f)/eps;'
+          assert old in s
+          s=s.replace(old,'double d=auditAnalytic?auditDerivative(vp,grid-k,s.rp,bypass?0.:s.rk):(residual(cur+eps)-f)/eps;')
+          s=s.replace('true,sourceR);','(auditMask&(1<<i))!=0,sourceR);')
+          s=s.replace('marshallKoren(followerSupply-k,v-k)','((auditMask&32)?marshallKoren(followerSupply-k,v-k):triodeCurrent(followerSupply-k,v-k))')
+          s=s.replace('marshallKoren(supply-k,100.+v-k)','((auditMask&32)?marshallKoren(supply-k,100.+v-k):triodeCurrent(supply-k,100.+v-k))')
+          for expr in ['supply-i*(rp+rk),-i*rk','p-k,g-k','p-peaveyCath,g-peaveyCath']:
+              s=s.replace('marshallKoren('+expr+')','((auditMask&64)?marshallKoren('+expr+'):triodeCurrent('+expr+'))')
+          s=s.replace('false,false,true);','false,false,(auditMask&128)!=0);')
+          p.write_text(s)
+          PY
+      - name: Benchmark matched circuit
+        run: |
+          cat > audit.cpp <<'CPP'
+          #include "Amp.h"
+          #include <chrono>
+          #include <iostream>
+          #include <cstdlib>
+          using namespace uhg;
+          int main(int argc,char** argv){
+            int model=std::atoi(argv[1]);
+            std::cout<<"model,mask,analytic,input,gain,master,hz,repeat,ns_sample,rms,dc,thd,h2,h3,h4,h5,h6,h7,h8,h9,h10\n";
+            constexpr double dt=1./48000.,pi=3.141592653589793;
+            for(double input:{.001,.03,.1,.3})for(double gain:{.1,.5,1.})for(double master:{.2,1.})for(int hz:{80,1000,4000})for(int trial=0;trial<19;++trial){
+              auditMask=trial==0?0:trial==1||trial==18?255:trial<10?1<<(trial-2):255^(1<<(trial-10)); auditAnalytic=trial==18; int rep=0;
+              Preamp p;
+              auto sample=[&](int n){return p.process(input*sqrt(2.)*sin(2*pi*hz*n*dt),300.,dt,static_cast<PreampModel>(model),gain,.5,.5,.5,JoseEra::Zener20,true,.7,JoseArchitecture::HBE,ColdBias::Native,CathodeBypass::Native,RectoVoice::EarlyRed,EVHVoice::Blue,false,1.,false,1,.5,true,false,false,false,false,false,2,audioPot(master));};
+              for(int n=0;n<9600;++n)sample(n);
+              double out[4800];
+              auto start=std::chrono::steady_clock::now();
+              for(int n=0;n<4800;++n)out[n]=sample(n+9600);
+              double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/4800.;
+              double sum=0,sq=0,h[11]{};
+              for(double v:out){sum+=v;sq+=v*v;}
+              for(int k=1;k<=10;++k){double a=0,b=0;for(int n=0;n<4800;++n){double phase=2*pi*hz*k*n*dt;a+=out[n]*sin(phase);b+=out[n]*cos(phase);}h[k]=sqrt(2*(a*a+b*b))/4800.;}
+              double thd=0;for(int k=2;k<=10;++k)thd+=h[k]*h[k];
+              std::cout<<model<<','<<auditMask<<','<<auditAnalytic<<','<<input<<','<<gain<<','<<master<<','<<hz<<','<<rep<<','<<ns<<','<<sqrt(std::max(0.,sq/4800.-pow(sum/4800.,2)))<<','<<sum/4800.<<','<<sqrt(thd)/std::max(1e-20,h[1]);
+              for(int k=2;k<=10;++k)std::cout<<','<<h[k]/std::max(1e-20,h[1]);std::cout<<'\n';
+            }
+          }
+          CPP
+          g++ -std=c++17 -O3 audit.cpp -o audit
+          ./audit ${{ matrix.model }} > koren.csv
+          git rev-parse HEAD > revision.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: koren-stage-${{ matrix.model }}
+          path: |
+            koren.csv
+            revision.txt
