@@ -281,6 +281,7 @@ struct AC50Preamp {
  }
 };
 struct Preamp {
+ PreampStage postRecovery; double postFollowerDC=0.,postRecoveryDC=0.;
  double peaveyInCap=0.,peaveyFbCap=0.,peaveyCath=0.; bool peaveyConditionReady=false;
  double peaveyCondition(double input,double supply,double dt){
   // AC-coupled local plate-to-grid feedback, provisional 220k/1M network.
@@ -292,7 +293,7 @@ struct Preamp {
   double p=(lo+hi)*.5,g=grid(p);peaveyInCap+=(input-peaveyInCap-g)*gi*dt/ci;peaveyFbCap+=(p-peaveyFbCap-g)*gf*dt/cf;peaveyCath+=(dt/(.01+dt))*(rk*triodeCurrent(p-peaveyCath,g-peaveyCath)-peaveyCath);return p;
  }
  std::array<PreampStage,5> stages{}; ToneStack tone; JoseClip jose; PreampModel active=PreampModel::Marshall; EVHVoice evhActive=EVHVoice::Blue; bool initialized=false; int stageModeActive=2; bool extraActive=true,addActive=false,lowActive=false,gain2Ready=false; double gain1DC=0; bool gain1Ready=false; double gain2DC=0; double outputDC=0, followerDC=0; double hbeRail=0.,hbeDriverRail=0.,hbeFollowerCurrent=.001; JoseArchitecture archActive=JoseArchitecture::Legacy; ColdBias biasActive=ColdBias::Native; CathodeBypass bypassActive=CathodeBypass::Native;
- double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,JoseArchitecture arch=JoseArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,RectoVoice recto=RectoVoice::EarlyRed,EVHVoice evh=EVHVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false,bool joseAdd=false,bool lowInput=false,int stageMode=2){
+ double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,JoseArchitecture arch=JoseArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,RectoVoice recto=RectoVoice::EarlyRed,EVHVoice evh=EVHVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false,bool joseAdd=false,bool lowInput=false,int stageMode=2,double masterPosition=-1.){
  bool evhFamily=model==PreampModel::EVH5150III; if(!evhFamily)evh=model==PreampModel::EVHRed?EVHVoice::Red:EVHVoice::Blue; model=resolveEVH(model,evh);
  model=resolveRecto(model,recto);
  if(arch==JoseArchitecture::Legacy)arch=extraStage?JoseArchitecture::HBE:JoseArchitecture::Classic;
@@ -361,9 +362,26 @@ struct Preamp {
  const bool narrow=recto==RectoVoice::EarlyOrangeModern||recto==RectoVoice::RoadKing3Modern;
  const double presenceR=modern?22000.+((narrow||recto==RectoVoice::EarlyRed)?25000.:100000.)*std::clamp(presence,0.,1.):0.;
  if(rectoFamily){p.cb=20e-9;p.cm=20e-9;}
- if(model==PreampModel::Peavey5150) return tone.process(v,dt,audioPot(bass),mid,treble,p.slope,p.ct,p.cb,p.cm,470000.,47000.,50000.,33000.,10e-9);
- v=tone.process(v,dt,(stockMarshall||traditional||modernJose)?audioPot(bass):bass,mid,treble,p.slope,p.ct,p.cb,p.cm,model==PreampModel::Jose && arch==JoseArchitecture::Snorkler?38000.:600.,presenceR);
- if(clipping&&postEQ)v=jose.process(v,dt,era,volume);return v;
+ // Native master is a loaded divider terminating the tone stack.
+ const bool nativeMaster=masterPosition>=0.&&(stockMarshall||modernJose||rectoFamily||model==PreampModel::Peavey5150);
+ const double t=std::clamp(masterPosition,0.,1.);
+ const double pot=1e6, load=model==PreampModel::Peavey5150?10e6:1e6;
+ const double lower=std::max(1.,pot*t), upper=std::max(1.,pot*(1.-t));
+ const double shunt=lower*load/(lower+load);
+ const double termination=nativeMaster?upper+shunt:1e6;
+ const double wiper=nativeMaster?(t==0.?0.:shunt/termination):1.;
+ if(model==PreampModel::Peavey5150){
+  v=tone.process(v,dt,audioPot(bass),mid,treble,p.slope,p.ct,p.cb,p.cm,470000.,47000.,50000.,33000.,10e-9,termination)*wiper;
+  if(!nativeMaster)return v;
+  // Provisional AC-coupled follower and return triode, matching the diagnostic topology.
+  double lo=0.,hi=supply;for(int j=0;j<22;++j){double k=(lo+hi)*.5;if(triodeCurrent(supply-k,100.+v-k)>k/100000.)lo=k;else hi=k;}
+  double f=(lo+hi)*.5;if(postFollowerDC==0.)postFollowerDC=f;postFollowerDC+=dt/(.02+dt)*(f-postFollowerDC);
+  const StageSpec recovery{68000.,3300.,4.7e-9,47e-9,1e6,1.,0.};
+  double p=postRecovery.process(f-postFollowerDC,supply,dt,recovery);
+  if(postRecoveryDC==0.)postRecoveryDC=p;postRecoveryDC+=dt/(.02+dt)*(p-postRecoveryDC);return p-postRecoveryDC;
+ }
+ v=tone.process(v,dt,(stockMarshall||traditional||modernJose)?audioPot(bass):bass,mid,treble,p.slope,p.ct,p.cb,p.cm,model==PreampModel::Jose && arch==JoseArchitecture::Snorkler?38000.:600.,presenceR,25000.,0.,3e-9,termination);
+ if(clipping&&postEQ)v=jose.process(v,dt,era,volume);return v*wiper;
  }
 };
 }
