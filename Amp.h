@@ -69,7 +69,8 @@ struct LightEmissionTable {
  double get(double w,double k)const{double x=w*(W-1)/16.,y=std::log1p(k)*(K-1)/std::log(65.);int i=std::min(W-2,int(x)),j=std::min(K-2,int(y));double f=x-i,g=y-j;return (1-g)*(r[j*W+i]*(1-f)+r[j*W+i+1]*f)+g*(r[(j+1)*W+i]*(1-f)+r[(j+1)*W+i+1]*f);}
 };
 inline const LightEmissionTable lightEmission{};
-struct Engine {
+template<bool LightSolver> struct EngineImpl {
+ static constexpr bool lightSolver=LightSolver;
 #ifdef UHG_ISOLATION
  bool freezeCath=false,freezeScreen=false,freezeSupply=false,directGrid=false;
  unsigned long long auditFeedbackCalls=0,auditFeedbackExhausted=0; double auditPiInput=0.,auditPreampVolts=0.,auditPiA=0.,auditPiB=0.;
@@ -426,4 +427,6 @@ struct Engine {
  double processPreampOnly(double x){if(!std::isfinite(x))x=0;double out=0;for(int j=1;j<=oversampling;++j)out+=preampOnlyStep(prev+(x-prev)*j/oversampling);prev=x;return out/oversampling;}
  double process(double x){if(!std::isfinite(x))x=0;double out=0;for(int j=1;j<=oversampling;++j){double y=step(prev+(x-prev)*j/oversampling);if(!std::isfinite(y)){reset();return 0;}out+=y;}prev=x;double y=out/oversampling;outputDC+=coeff.outputAlpha*(y-outputDC);return y-outputDC;}
 };
+using Engine=EngineImpl<false>;
+using LightEngine=EngineImpl<true>;
 }
