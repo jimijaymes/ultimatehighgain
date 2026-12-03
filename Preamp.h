@@ -93,7 +93,7 @@ inline double nominalTriodeSource(double rp,double rk,double ck){return 1./(1./r
 struct PreampStage {
  double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0; bool init=false;
  std::array<double,8> coeffKey{};bool coeffReady=false;double gc=0,gp=0,gr=0,gl=0,link=0,den=0,effective=0;
- double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false,bool peaveyPot=false,bool koren=false,double sourceR=0.,double extraGridLoad=0.){
+ double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false,bool peaveyPot=false,bool koren=false,double sourceR=0.,double extraGridLoad=0.,bool unifiedCathode=true){
  if(koren)eco=false;
  // Implicit coupling capacitor/grid leak and piecewise grid conduction.
  // Backward-Euler nodal solve: coupling cap, series peaker, pot and grid load.
@@ -171,7 +171,34 @@ struct PreampStage {
  double trial=i+f/derivative;i=(trial>lo&&trial<hi)?trial:(lo+hi)*.5;
  }
  cath=base+effectiveR*i;lastCurrent=i;
- }else if(s.ck>0){
+ }else if(s.ck>0 && unifiedCathode){
+   const double h=dt/s.ck, den=1+h/s.rk, base=cath/den, cr=h/den, R=s.rp+cr;
+   double lo=0.,hi=std::max(0.,(supply-base)/R);
+   i=std::clamp(lastCurrent,lo,hi);
+   for(int n=0;n<24;++n){
+     double vp=supply-base-R*i, g=vg-base-cr*i;
+     double f=(koren?marshallKoren(vp,g):triodeCurrent(vp,g))-i;
+     if(std::abs(f)<1e-10)break;
+     if(f>0)lo=i;else hi=i;
+     double d=-1.;
+     if(koren&&vp>0){
+       double q=std::sqrt(300.+vp*vp),x=600.*(.01+g/q);
+       double L=std::max(0.,x)+std::log1p(std::exp(-std::abs(x)));
+       double sig=x>=0?1./(1.+std::exp(-x)):std::exp(x)/(1.+std::exp(x));
+       double e=vp*L/600.;
+       double de=(-R*L+vp*sig*600.*(-cr/q+g*vp*R/(q*q*q)))/600.;
+       d+=2.8/1060.*std::pow(e,.4)*de;
+     }else if(!koren){
+       constexpr double K=.0012/(1.125*1.0606601717798212);
+       double u=std::max(0.,1.125+g+2+(vp-250)/100),root=std::sqrt(u);
+       d-=1.5*K*root*(cr+R/100)*std::clamp(vp/10.,0.,1.);
+       if(vp>0&&vp<10)d-=K*u*root*R/10.;
+     }
+     double next=d<0?i-f/d:(lo+hi)*.5;
+     i=next>lo&&next<hi?next:(lo+hi)*.5;
+   }
+   cath=base+cr*i;lastCurrent=i;
+  }else if(s.ck>0){
  // Implicit cathode capacitor update; monotonic current decreases with cathode voltage.
  double h=dt/s.ck, old=cath, lo=0,hi=std::max(old,supply);
  const double cathDen=1+h/s.rk;double next=std::clamp((old+h*i)/cathDen,lo,hi);
@@ -355,7 +382,7 @@ struct Preamp {
  if((revF||rectoRaw(recto)||model==PreampModel::Peavey5150)&&first)bright=1e-9;
  if(modernJose&&(first||second))bright=brightMode==8?1000e-12:brightMode==5?2700e-12:caps[std::clamp(brightMode,0,7)];
  double sourceR=0.; if(model==PreampModel::Peavey5150&&i>0){const auto& prev=p.stages[i-1];sourceR=nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
- v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||rectoRaw(recto))&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,true,sourceR,modernJose&&kongTight&&i==1?1./470000.:0.);
+ v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||rectoRaw(recto))&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,true,sourceR,modernJose&&kongTight&&i==1?1./470000.:0.,model!=PreampModel::EVHRed);
  }
 
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
