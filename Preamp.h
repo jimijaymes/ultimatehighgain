@@ -86,6 +86,10 @@ inline double marshallKoren(double vp,double vg){
  double e=vp/600.*(std::max(0.,x)+std::log1p(std::exp(-std::abs(x))));
  return 2.*std::pow(e,1.4)/1060.;
 }
+// Shared nominal 12AX7 small-signal parameters; circuit-specific values remain at call sites.
+inline double nominalTriodeGain(double rp,double rk,double ck){return 100.*rp/(62000.+rp+(ck>0?0.:101.*rk));}
+inline double nominalTriodeMiller(double rp,double rk,double ck){return 2.3e-12+2.4e-12*(1.+nominalTriodeGain(rp,rk,ck));}
+inline double nominalTriodeSource(double rp,double rk,double ck){return 1./(1./rp+1./(62000.+(ck>0?0.:101.*rk)));}
 struct PreampStage {
  double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0; bool init=false;
  std::array<double,8> coeffKey{};bool coeffReady=false;double gc=0,gp=0,gr=0,gl=0,link=0,den=0,effective=0;
@@ -102,7 +106,7 @@ struct PreampStage {
  const double gstop=1./stopper;
  // Nominal small-signal Miller approximation, 12AX7 mu=100, rp=62k.
  // Unbypassed cathode degeneration reduces effective voltage gain.
- const double av=100.*s.rp/(62000.+s.rp+(s.ck>0?0.:101.*s.rk));
+ const double av=nominalTriodeGain(s.rp,s.rk,s.ck);
  const double cm=(s.gridC+2.3e-12+2.4e-12*(1.+av)+(rectoGain?20e-12:0.))/dt;
  if(!init){coupling=in;peak=0;brightHistory=0;gridHistory=0;}
  auto solve=[&](double grid,double fixedCath,bool bypass){
@@ -350,7 +354,7 @@ struct Preamp {
  if(rectoRaw(recto)&&first){p.stages[i].seriesR=1100000.;p.stages[i].peakC=82e-12;}
  if((revF||rectoRaw(recto)||model==PreampModel::Peavey5150)&&first)bright=1e-9;
  if(modernJose&&(first||second))bright=brightMode==8?1000e-12:brightMode==5?2700e-12:caps[std::clamp(brightMode,0,7)];
- double sourceR=0.; if(model==PreampModel::Peavey5150&&i>0){const auto& prev=p.stages[i-1];sourceR=1./(1./prev.rp+1./(62000.+(prev.ck>0?0.:101.*prev.rk)));}
+ double sourceR=0.; if(model==PreampModel::Peavey5150&&i>0){const auto& prev=p.stages[i-1];sourceR=nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
  v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||rectoRaw(recto))&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,true,sourceR,modernJose&&kongTight&&i==1?1./470000.:0.);
  }
 
