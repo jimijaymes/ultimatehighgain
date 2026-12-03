@@ -1,0 +1,76 @@
+name: Historical full amplifier CPU regression
+on:
+  push:
+    paths: ['.github/workflows/full-historical-regression.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build and benchmark pinned versions
+        run: |
+          cat > /tmp/audit.cpp <<'CPP'
+          #include "Amp.h"
+          #include <vector>
+          #include <chrono>
+          #include <iostream>
+          #include <numeric>
+          #include <iomanip>
+          #include <complex>
+          using namespace uhg;
+          constexpr double pi=3.141592653589793;
+          template<class E> void run(int model,int mode,int version){
+          for(int section=0;section<3;++section)for(int rate:{44100,48000,96000})for(double gain:{0.,.1,.2,.3,.4,.5,.6,.7,.8,.9,1.})for(double master:{.1,.5,1.})for(int hz:{80,1000,4000,8000})for(double input:{.03,.2,1.}){
+          if(model>=29&&section!=2)continue;
+          if(section==2&&gain!=.5)continue;
+          E e;auto& c=e.controls;c.eco=mode==1;c.light=mode==2;c.gain=gain;c.master=master;c.joseGain2=.7;c.linkPower=false;
+          if(model>=1&&model<=3){c.preamp=PreampModel::Jose;c.joseArchitecture=model==1?JoseArchitecture::Classic:model==2?JoseArchitecture::HBE:JoseArchitecture::Snorkler;}
+          if(model==4){c.preamp=PreampModel::Peavey5150;c.power=PowerModel::Peavey;}
+          if(model>=5&&model<=18){c.preamp=PreampModel::DualRectifier;c.rectoVoice=static_cast<RectoVoice>(model-5);c.power=rectoModern(c.rectoVoice)?PowerModel::RectoModern:PowerModel::RectoVintage;}
+          if(model==19){c.preamp=PreampModel::VHT;c.power=PowerModel::VHT;}
+          if(model>=20&&model<=24){c.preamp=PreampModel::EVH5150III;c.evhVoice=static_cast<EVHVoice>(model-20);c.power=PowerModel::EVH;}
+          if(model>=25&&model<=28){c.preamp=PreampModel::AC50;c.power=PowerModel::AC50;c.ac50.architecture=std::min(2,model-25);c.ac50Modern=model==28;}
+          if(model>=29)c.power=static_cast<PowerModel>(model-29);
+          c.powerOnly=section==2;e.prepare(rate);
+          int n=rate/10,warm=rate/5;double volts=section==2?input*30.:input;
+          auto tick=[&](int i){double x=volts*sqrt(2.)/5.493063*sin(2*pi*hz*i/rate);return section==0?e.processPreampOnly(x):e.process(x);};
+          for(int i=0;i<warm;++i)tick(i);
+          std::vector<double> y(n);auto start=std::chrono::steady_clock::now();for(int i=0;i<n;++i)y[i]=tick(i+warm);double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/n;
+          double mean=std::accumulate(y.begin(),y.end(),0.)/n,sq=0,fund=0,harm=0;bool finite=true;
+          for(double v:y){sq+=(v-mean)*(v-mean)/n;finite&=std::isfinite(v);}
+          for(int k=1;k*hz<rate/2;++k){double a=0,b=0;for(int i=0;i<n;++i){double ph=2*pi*hz*k*i/rate;a+=y[i]*cos(ph);b+=y[i]*sin(ph);}double p=2*(a*a+b*b)/(double(n)*n);if(k==1)fund=p;else harm+=p;}
+          std::cout<<version<<','<<model<<','<<mode<<','<<section<<','<<rate<<','<<input<<','<<gain<<','<<master<<','<<hz<<','<<ns<<','<<sqrt(sq)<<','<<sqrt(fund)<<','<<sqrt(harm/std::max(1e-30,fund))<<','<<sqrt(std::max(0.,sq-fund-harm)/std::max(1e-30,fund))<<','<<finite<<'\n';
+          }}
+          int main(int argc,char**argv){int m=atoi(argv[1]),v=atoi(argv[2]);std::cout<<std::setprecision(12);run<Engine>(m,0,v);run<Engine>(m,1,v);
+          #ifdef SEPARATE_LIGHT
+          run<LightEngine>(m,2,v);
+          #else
+          run<Engine>(m,2,v);
+          #endif
+          }
+          CPP
+          echo 'version,model,mode,section,rate,input,gain,master,hz,ns_sample,rms,fundamental,thd,nonharmonic,finite' > results.csv
+          v=0
+          for ref in 3cd1eec38cef69f5bbebbb3c8d342acda42fc72c 54afffe087dc9a992ed37416a6cf6ae266e53454 593db2b5c0ba10da54d130f81785d95414a9df0b 98fa68c; do
+            git worktree add --detach /tmp/engine-$ref "$ref"
+            flag=''
+            if grep -q 'using LightEngine' /tmp/engine-$ref/Amp.h; then flag=-DSEPARATE_LIGHT; fi
+            g++ -std=c++17 -O3 $flag -I/tmp/engine-$ref /tmp/audit.cpp -o /tmp/audit-$ref
+            echo "$v,$ref" >> versions.csv
+            /tmp/audit-$ref ${{ matrix.model }} "$v" >> results.csv
+            v=$((v+1))
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: historical-${{ matrix.model }}
+          path: |
+            results.csv
+            versions.csv
