@@ -1,0 +1,98 @@
+name: Cross-preamp numerical solver audit
+on:
+  push:
+    paths: ['.github/workflows/preamp-common-solver-audit.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10,11,12,13]
+        equation: [0,1,2]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select numerical method without changing triode law
+        env:
+          EQ: ${{ matrix.equation }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p=Path('Preamp.h');s=p.read_text();t=int(os.environ['EQ'])
+          if t==1:
+              # Shared stages: eliminate cathode capacitor unknown exactly.
+              i=s.index(' }else if(s.ck>0){')
+              j=s.index(' }else cath=i*s.rk;',i)
+              s=s[:i]+''' }else if(s.ck>0){
+                double h=dt/s.ck, den=1+h/s.rk, base=cath/den, cr=h/den, R=s.rp+cr;
+                double lo=0.,hi=std::max(0.,(supply-base)/R);
+                i=std::clamp(i,lo,hi);
+                auto f=[&](double q){double k=base+cr*q;return (koren?marshallKoren(supply-s.rp*q-k,vg-k):triodeCurrent(supply-s.rp*q-k,vg-k))-q;};
+                for(int n=0;n<24;++n){double v=f(i);if(std::abs(v)<1e-10)break;if(v>0)lo=i;else hi=i;double d=(f(i+1e-8)-v)/1e-8;double next=d<0?i-v/d:(lo+hi)*.5;i=next>lo&&next<hi?next:(lo+hi)*.5;}
+                cath=base+cr*i;lastCurrent=i;
+              '''+s[j:]
+              # AC50 reverse comparison: nested implicit cathode solve.
+              a=s.index('struct AC50Triode');b=s.index('struct AC50Preamp',a);q=s[a:b]
+              old='current=solveCurrent(grid,supply,base,rp+cr,cr,current);'
+              assert old in q
+              q=q.replace(old,'''if(ck>0){double h=dt/ck,den=1+h/rk,old=cath,lo=0.,hi=std::max(old,supply),k=old;for(int n=0;n<16;++n){current=solveCurrent(grid,supply,k,rp,0.,current);double f=old+h*current-k*den;if(std::abs(f)<1e-7)break;if(f>0)lo=k;else hi=k;double next=(old+h*current)/den;k=next>lo&&next<hi?next:(lo+hi)*.5;}current=solveCurrent(grid,supply,k,rp,0.,current); }else current=solveCurrent(grid,supply,base,rp+cr,cr,current);''')
+              s=s[:a]+q+s[b:]
+          if t==2:
+              # AC50 reverse comparison: same equation, finite difference Newton derivative.
+              a=s.index('struct AC50Triode');b=s.index('struct AC50Preamp',a);q=s[a:b]
+              old='double next=i+f/d;'
+              assert old in q
+              q=q.replace(old,'''double eps=1e-8;double vp2=supply-base-resistance*(i+eps),vg2=grid-base-cathR*(i+eps);double f2=triodeCurrent(vp2,vg2)-(i+eps);double deriv=(f2-f)/eps;double next=deriv<0?i-f/deriv:(lo+hi)*.5;''')
+              s=s[:a]+q+s[b:]
+          p.write_text(s)
+          PY
+      - name: Benchmark filtered oversampling
+        run: |
+          cat > os.cpp <<'CPP'
+          #include "Amp.h"
+          #include <vector>
+          #include <chrono>
+          #include <iostream>
+          #include <numeric>
+          #include <iomanip>
+          #include <complex>
+          using namespace uhg;
+          constexpr double pi=3.141592653589793;
+          struct FIR {
+            std::vector<double> h,z; size_t pos=0;
+            FIR(int factor){int half=32*factor;h.resize(2*half+1);z.resize(h.size());double sum=0;for(int i=-half;i<=half;++i){double fc=.45/factor;double w=.42+.5*cos(pi*i/half)+.08*cos(2*pi*i/half);double v=(i?sin(2*pi*fc*i)/(pi*i):2*fc)*w;h[i+half]=v;sum+=v;}for(double &v:h)v/=sum;}
+            double tick(double x){z[pos]=x;double y=0;size_t j=pos;for(double v:h){y+=v*z[j];j=j?j-1:z.size()-1;}pos=(pos+1)%z.size();return y;}
+          };
+          int main(int argc,char**argv){
+            int model=atoi(argv[1]),eq=atoi(argv[2]);
+            if(model<11&&eq==2)return 0;
+            std::cout<<std::setprecision(12)<<"model,equation,section,rate,factor,filter,input,gain,hz,ns_sample,fundamental,thd,nonharmonic,latency_samples,finite\n";
+            for(int section:{0})for(int rate:{48000})for(int factor:{1})for(int filter:{0,1}){
+              if(factor==1&&filter==1)continue;
+              if(section==2&&eq!=0)continue;
+              for(double input:{.03,.2,1.0})for(int g=0;g<=10;++g)for(int hz:{80,160,320,640,1000,2000,4000,6000,8000}){
+                Engine e;auto &c=e.controls;c.preamp=static_cast<PreampModel>(std::min(model,11));c.ac50.architecture=std::max(0,model-11);double gain=g/10.;c.gain=gain;c.master=.5;c.joseGain2=.7;c.powerOnly=section==2;c.benchDirect=section==2;
+                e.oversampling=filter?1:factor;e.prepare(rate*(filter?factor:1));
+                FIR up(factor),down(factor);
+                auto core=[&](double x){return section==0?e.processPreampOnly(x):e.process(x);};
+                auto tick=[&](double x){if(!filter)return core(x);double y=0;for(int k=0;k<factor;++k){double u=up.tick(k==0?x*factor:0.);y=down.tick(core(u));}return y;};
+                int n=4800,warm=14400;double scale=std::pow(10.,-14./20.)/.775;
+                auto x=[&](int i){return input*scale*sin(2*pi*hz*i/rate);};
+                for(int i=0;i<warm;++i)tick(x(i));
+                std::vector<double> y(n);auto start=std::chrono::steady_clock::now();for(int i=0;i<n;++i)y[i]=tick(x(i+warm));double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/n;
+                double mean=std::accumulate(y.begin(),y.end(),0.)/n,sq=0,fund=0,harm=0;bool finite=true;
+                for(double v:y){sq+=(v-mean)*(v-mean)/n;finite&=std::isfinite(v);}
+                for(int k=1;k*hz<rate/2;++k){double a=0,b=0;for(int i=0;i<n;++i){double ph=2*pi*hz*k*i/rate;a+=y[i]*cos(ph);b+=y[i]*sin(ph);}double p=2*(a*a+b*b)/(double(n)*n);if(k==1)fund=p;else harm+=p;}
+                std::cout<<model<<','<<eq<<','<<section<<','<<rate<<','<<factor<<','<<filter<<','<<input<<','<<gain<<','<<hz<<','<<ns<<','<<sqrt(fund)<<','<<sqrt(harm/std::max(1e-30,fund))<<','<<sqrt(std::max(0.,sq-fund-harm)/std::max(1e-30,fund))<<','<<(filter?64:0)<<','<<finite<<'\n';
+              }
+            }
+          }
+          CPP
+          g++ -std=c++17 -O3 os.cpp -o os
+          ./os ${{ matrix.model }} ${{ matrix.equation }} > solver.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: solver-${{ matrix.model }}-${{ matrix.equation }}
+          path: solver.csv
