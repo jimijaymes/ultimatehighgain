@@ -327,7 +327,7 @@ struct AC50Preamp {
 struct Preamp {
  PreampStage postRecovery; double postFollowerDC=0.,postRecoveryDC=0.;
  double peaveyInCap=0.,peaveyFbCap=0.,peaveyCath=0.; bool peaveyConditionReady=false;
- double peaveyCondition(double input,double supply,double dt){
+ double peaveyCondition(double input,double supply,double dt,int peaveyKorenMask){
   // AC-coupled local plate-to-grid feedback, 1M/1M network per 1992 reconstruction.
   constexpr double ri=1e6,rf=1e6,rp=100e3,rk=2200.,ci=22e-9,cf=22e-9,rg=1e6;
   if(!peaveyConditionReady){double lo=0.,hi=supply/(rp+rk);for(int j=0;j<32;++j){double i=(lo+hi)*.5;if(((peaveyKorenMask&64)?marshallKoren(supply-i*(rp+rk),-i*rk):triodeCurrent(supply-i*(rp+rk),-i*rk))>i)lo=i;else hi=i;}double i=(lo+hi)*.5;peaveyCath=i*rk;peaveyInCap=input;peaveyFbCap=supply-i*rp;peaveyConditionReady=true;}
@@ -398,7 +398,7 @@ struct Preamp {
  }
 
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
- if(model==PreampModel::Peavey5150)v=peaveyCondition(v,supply,dt);
+ if(model==PreampModel::Peavey5150)v=peaveyCondition(v,supply,dt,peaveyKorenMask);
  const double followerSupply=(modernJose||stockMarshall)?hbeDriverRail:supply; double follower=v; if(model!=PreampModel::Peavey5150&&!(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)){{double lo=0,hi=followerSupply;for(int j=0;j<22;++j){double k=(lo+hi)*.5; if(marshallKoren(followerSupply-k,v-k)>k/100000.)lo=k;else hi=k;} follower=(lo+hi)*.5;}}if(modernJose||stockMarshall)hbeFollowerCurrent=follower/100000.;if(followerDC==0)followerDC=follower;followerDC+=dt/(.02+dt)*(follower-followerDC);v=(follower-followerDC); if(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)v=(follower-followerDC);
  const bool clipping=model==PreampModel::Jose && arch!=JoseArchitecture::Stock;
  if(clipping&&!postEQ)v=jose.process(v,dt,era,volume);
