@@ -1,0 +1,96 @@
+name: Cross-preamp voicing and loading audit
+on:
+  push:
+    paths: ['.github/workflows/preamp-voicing-crosscheck.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10,11,12,13]
+        equation: [0,1,2,3,4]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select numerical method without changing triode law
+        env:
+          EQ: ${{ matrix.equation }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p=Path('Preamp.h');s=p.read_text();t=int(os.environ['EQ'])
+          if t==1:
+              # Nominal Miller for AC50 destination stages, preserve all other parameters.
+              a=s.index('struct AC50Preamp');b=s.index('struct Preamp {',a);q=s[a:b]
+              old='s[dest].cath,peaker);'
+              assert old in q
+              q=q.replace(old,'s[dest].cath,peaker,470000.,38000.,nominalTriodeMiller(dest==1&&c.architecture==2?82000.:100000.,dest==2||dest==3?1500.:dest==4?r[c.extraR]:2700.,dest==2||dest==3?(c.architecture!=2?25e-6:0.):dest==4?(c.extraR==4?0.:c.lowMidDrive?.68e-6:ec[c.extraC]):(dest==1&&c.architecture==2&&c.lowMidDrive?.68e-6:ck[c.bypass[dest==1?1-(c.order?1:0):(c.order?1:0)]])));')
+              s=s[:a]+q+s[b:]
+          if t==2:
+              # Shared nominal output impedance on all cascaded stages.
+              old='if(model==PreampModel::Peavey5150&&i>0){const auto& prev'
+              assert old in s
+              s=s.replace(old,'if(i>0){const auto& prev')
+          if t==3:
+              # Shared stage grid current: AC50 nonlinear law, identical threshold.
+              old='if(vg>threshold)vg=(rhsG+gd*threshold)/(gg+gd);'
+              assert old in s
+              s=s.replace(old,'''if(vg>threshold){double lo=threshold,hi=vg;for(int j=0;j<16;++j){double u=std::max(0.,vg-threshold),root=std::sqrt(u),f=gg*vg+u*root/102000.-rhsG;if(std::abs(f)<1e-11)break;if(f>0)hi=vg;else lo=vg;double next=vg-f/(gg+1.5*root/102000.);vg=next>lo&&next<hi?next:(lo+hi)*.5;}}''')
+          if t==4:
+              # AC50 reverse comparison: shared linear grid conduction law.
+              a=s.index('struct AC50Link');b=s.index('struct AC50Triode',a);q=s[a:b]
+              i=q.index(' if(v>threshold){');j=q.index(' const double w=',i)
+              q=q[:i]+' if(v>threshold)v=(rhs+threshold/68000.)/(den+1./68000.);\\n'+q[j:]
+              s=s[:a]+q+s[b:]
+          p.write_text(s)
+          PY
+      - name: Benchmark filtered oversampling
+        run: |
+          cat > os.cpp <<'CPP'
+          #include "Amp.h"
+          #include <vector>
+          #include <chrono>
+          #include <iostream>
+          #include <numeric>
+          #include <iomanip>
+          #include <complex>
+          using namespace uhg;
+          constexpr double pi=3.141592653589793;
+          struct FIR {
+            std::vector<double> h,z; size_t pos=0;
+            FIR(int factor){int half=32*factor;h.resize(2*half+1);z.resize(h.size());double sum=0;for(int i=-half;i<=half;++i){double fc=.45/factor;double w=.42+.5*cos(pi*i/half)+.08*cos(2*pi*i/half);double v=(i?sin(2*pi*fc*i)/(pi*i):2*fc)*w;h[i+half]=v;sum+=v;}for(double &v:h)v/=sum;}
+            double tick(double x){z[pos]=x;double y=0;size_t j=pos;for(double v:h){y+=v*z[j];j=j?j-1:z.size()-1;}pos=(pos+1)%z.size();return y;}
+          };
+          int main(int argc,char**argv){
+            int model=atoi(argv[1]),eq=atoi(argv[2]);
+            if((model<11&&(eq==1||eq==4))||(model>=11&&(eq==2||eq==3)))return 0;
+            std::cout<<std::setprecision(12)<<"model,equation,section,rate,factor,filter,input,gain,hz,ns_sample,fundamental,thd,nonharmonic,latency_samples,finite\n";
+            for(int section:{0})for(int rate:{48000})for(int factor:{1})for(int filter:{0,1}){
+              if(factor==1&&filter==1)continue;
+              if(section==2&&eq!=0)continue;
+              for(double input:{.03,.2,1.0})for(int g=0;g<=10;++g)for(int hz:{80,160,320,640,1000,2000,4000,6000,8000}){
+                Engine e;auto &c=e.controls;c.preamp=static_cast<PreampModel>(std::min(model,11));c.ac50.architecture=std::max(0,model-11);double gain=g/10.;c.gain=gain;c.master=.5;c.joseGain2=.7;c.powerOnly=section==2;c.benchDirect=section==2;
+                e.oversampling=filter?1:factor;e.prepare(rate*(filter?factor:1));
+                FIR up(factor),down(factor);
+                auto core=[&](double x){return section==0?e.processPreampOnly(x):e.process(x);};
+                auto tick=[&](double x){if(!filter)return core(x);double y=0;for(int k=0;k<factor;++k){double u=up.tick(k==0?x*factor:0.);y=down.tick(core(u));}return y;};
+                int n=4800,warm=14400;double scale=std::pow(10.,-14./20.)/.775;
+                auto x=[&](int i){return input*scale*sin(2*pi*hz*i/rate);};
+                for(int i=0;i<warm;++i)tick(x(i));
+                std::vector<double> y(n);auto start=std::chrono::steady_clock::now();for(int i=0;i<n;++i)y[i]=tick(x(i+warm));double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/n;
+                double mean=std::accumulate(y.begin(),y.end(),0.)/n,sq=0,fund=0,harm=0;bool finite=true;
+                for(double v:y){sq+=(v-mean)*(v-mean)/n;finite&=std::isfinite(v);}
+                for(int k=1;k*hz<rate/2;++k){double a=0,b=0;for(int i=0;i<n;++i){double ph=2*pi*hz*k*i/rate;a+=y[i]*cos(ph);b+=y[i]*sin(ph);}double p=2*(a*a+b*b)/(double(n)*n);if(k==1)fund=p;else harm+=p;}
+                std::cout<<model<<','<<eq<<','<<section<<','<<rate<<','<<factor<<','<<filter<<','<<input<<','<<gain<<','<<hz<<','<<ns<<','<<sqrt(fund)<<','<<sqrt(harm/std::max(1e-30,fund))<<','<<sqrt(std::max(0.,sq-fund-harm)/std::max(1e-30,fund))<<','<<(filter?64:0)<<','<<finite<<'\n';
+              }
+            }
+          }
+          CPP
+          g++ -std=c++17 -O3 os.cpp -o os
+          ./os ${{ matrix.model }} ${{ matrix.equation }} > voicing.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voicing-${{ matrix.model }}-${{ matrix.equation }}
+          path: voicing.csv
