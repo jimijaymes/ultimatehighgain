@@ -1,0 +1,89 @@
+name: Mixed rate and efficient oversampling audit
+on:
+  push:
+    paths: ['.github/workflows/oversampling-mixed-rate-audit.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10,11,12,13]
+        equation: [0,1]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Expose exact preamp voltage interface in audit copy
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('Amp.h');s=p.read_text()
+          assert 'double step(double x)' in s
+          s=s.replace('double step(double x)','double step(double x, bool externalPreamp=false)')
+          s=s.replace('if(!controls.powerOnly&&!controls.inverterOnly){','if(!externalPreamp&&!controls.powerOnly&&!controls.inverterOnly){',1)
+          s=s.replace('}else if(!controls.benchDirect)v*=smoothMaster(controls.master);','}else if(!externalPreamp&&!controls.benchDirect)v*=smoothMaster(controls.master);',1)
+          s=s.replace('double preampOnlyStep(double x){double v=x*(.775*std::sqrt(2.)/std::pow(10.,-14./20.));','double preampOnlyStep(double x){double v=x*5.493063;')
+          p.write_text(s)
+          PY
+      - name: Benchmark filtered oversampling
+        run: |
+          cat > os.cpp <<'CPP'
+          #include "Amp.h"
+          #include <vector>
+          #include <chrono>
+          #include <iostream>
+          #include <numeric>
+          #include <iomanip>
+          #include <complex>
+          using namespace uhg;
+          constexpr double pi=3.141592653589793;
+          struct FIR {
+            std::vector<double> h,z; size_t pos=0;
+            FIR(int factor){int half=32*factor;h.resize(2*half+1);z.resize(h.size());double sum=0;for(int i=-half;i<=half;++i){double fc=.45/factor;double w=.42+.5*cos(pi*i/half)+.08*cos(2*pi*i/half);double v=(i?sin(2*pi*fc*i)/(pi*i):2*fc)*w;h[i+half]=v;sum+=v;}for(double &v:h)v/=sum;}
+            double tick(double x){z[pos]=x;double y=0;size_t j=pos;for(double v:h){y+=v*z[j];j=j?j-1:z.size()-1;}pos=(pos+1)%z.size();return y;}
+          };
+          struct Half {
+            FIR f{2}; double z[129]{}; int pos=0;
+            Half(){double sum=0;for(int i=-64;i<=64;++i){double w=.42+.5*cos(pi*i/64)+.08*cos(2*pi*i/64);f.h[i+64]=(i?sin(pi*i/2)/(pi*i):.5)*w;sum+=f.h[i+64];}for(auto &v:f.h)v/=sum;}
+            double push(double x,bool output){z[pos]=x;double y=0;if(output){for(int k=1;k<129;k+=2)y+=f.h[k]*z[(pos-k+129)%129];y+=f.h[64]*z[(pos-64+129)%129];}pos=(pos+1)%129;return y;}
+            template<class F> void up(double x,F emit){emit(push(2*x,true));emit(push(0,true));}
+            template<class F> void down(double a,double b,F emit){push(a,false);emit(push(b,true));}
+          };
+          template<class E> void run(int model,int eq){
+            std::cout<<std::setprecision(12)<<"model,mode,pre_factor,power_factor,filter,input,gain,master,hz,ns_sample,fundamental,thd,nonharmonic,finite\n";
+            for(int pf:{1,2,4})for(int wf:{1,2,4})for(int filter:{0,1}){
+              if(wf>pf||(pf==1&&filter==1)||(pf!=wf&&filter==0))continue;
+              for(double input:{.03,.2,1.0})for(double gain:{.2,.5,1.})for(double master:{.2,1.})for(int hz:{100,1000,3100,5300,7100}){
+                int rate=48000; E pre,power;auto &c=pre.controls;c.preamp=static_cast<PreampModel>(std::min(model,11));c.ac50.architecture=std::max(0,model-11);c.gain=gain;c.master=master;c.joseGain2=.7;power.controls=c;
+                pre.prepare(rate*pf);power.prepare(rate*wf);
+                Half up1,up2,mid1,mid2,out1,out2; FIR refUp(pf),refDown(pf);
+                auto tick=[&](double x){
+                  if(pf==wf&&filter==0){if(pf==1)return pre.process(x);double y=0;for(int k=0;k<pf;++k)y=refDown.tick(pre.process(refUp.tick(k==0?x*pf:0.)));return y;}
+                  double u[4]{},v[4]{},w[4]{},y[4]{};int n=0;
+                  if(pf==1)u[n++]=x;else up1.up(x,[&](double a){if(pf==2)u[n++]=a;else up2.up(a,[&](double b){u[n++]=b;});});
+                  if(pf==wf){for(int k=0;k<pf;++k)y[k]=pre.process(u[k]);}
+                  else {for(int k=0;k<pf;++k)v[k]=pre.preampOnlyStep(u[k])*30./.251188643150958/5.493063;
+                    int m=0;if(pf==4){for(int k=0;k<4;k+=2)mid2.down(v[k],v[k+1],[&](double a){w[m++]=a;});}else {w[0]=v[0];w[1]=v[1];m=2;}
+                    if(wf==1){double a=0;mid1.down(w[0],w[1],[&](double b){a=b;});y[0]=power.step(a,true);}else for(int k=0;k<wf;++k)y[k]=power.step(w[k],true);
+                  }
+                  if(wf==1)return y[0];double z[2]{},result=0;int j=0;if(wf==4){for(int k=0;k<4;k+=2)out2.down(y[k],y[k+1],[&](double a){z[j++]=a;});}else {z[0]=y[0];z[1]=y[1];}out1.down(z[0],z[1],[&](double a){result=a;});return result;
+                };
+                int n=4800,warm=14400;double scale=std::sqrt(2.)/5.493063;
+                auto x=[&](int i){return input*scale*sin(2*pi*hz*i/rate);};
+                for(int i=0;i<warm;++i)tick(x(i));
+                std::vector<double> y(n);auto start=std::chrono::steady_clock::now();for(int i=0;i<n;++i)y[i]=tick(x(i+warm));double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/n;
+                double mean=std::accumulate(y.begin(),y.end(),0.)/n,sq=0,fund=0,harm=0;bool finite=true;
+                for(double v:y){sq+=(v-mean)*(v-mean)/n;finite&=std::isfinite(v);}
+                for(int k=1;k*hz<rate/2;++k){double a=0,b=0;for(int i=0;i<n;++i){double ph=2*pi*hz*k*i/rate;a+=y[i]*cos(ph);b+=y[i]*sin(ph);}double p=2*(a*a+b*b)/(double(n)*n);if(k==1)fund=p;else harm+=p;}
+                std::cout<<model<<','<<eq<<','<<pf<<','<<wf<<','<<filter<<','<<input<<','<<gain<<','<<master<<','<<hz<<','<<ns<<','<<sqrt(fund)<<','<<sqrt(harm/std::max(1e-30,fund))<<','<<sqrt(std::max(0.,sq-fund-harm)/std::max(1e-30,fund))<<','<<finite<<'\n';
+              }
+            }
+          }
+          int main(int argc,char**argv){int m=atoi(argv[1]),e=atoi(argv[2]);if(e)run<LightEngine>(m,e);else run<Engine>(m,e);}
+          CPP
+          g++ -std=c++17 -O3 os.cpp -o os
+          ./os ${{ matrix.model }} ${{ matrix.equation }} > oversampling.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mixed-rate-${{ matrix.model }}-${{ matrix.equation }}
+          path: oversampling.csv
