@@ -45,7 +45,9 @@ jobs:
           # AC50 has a separate solver; add selectable Koren gain-stage law, retaining native followers.
           s=s.replace('double cath=0,plate=0,follower=0,current=0;bool ready=false;', 'double cath=0,plate=0,follower=0,current=0;bool ready=false;bool auditKoren=false;')
           s=s.replace('static double solveCurrent(double grid','double solveCurrent(double grid')
-          s=s.replace('constexpr double K=.0012/(1.125*1.0606601717798212);','if(auditKoren){double lo=0.,hi=std::max(0.,(supply-base)/resistance);for(int j=0;j<24;++j){double i=(lo+hi)*.5;if(marshallKoren(supply-base-resistance*i,grid-base-cathR*i)>i)lo=i;else hi=i;}return (lo+hi)*.5;} constexpr double K=.0012/(1.125*1.0606601717798212);')
+          start=s.index('struct AC50Triode'); end=s.index('struct AC50Preamp',start); a=s[start:end]
+          a=a.replace('constexpr double K=.0012/(1.125*1.0606601717798212);','if(auditKoren){double lo=0.,hi=std::max(0.,(supply-base)/resistance);for(int j=0;j<24;++j){double i=(lo+hi)*.5;if(marshallKoren(supply-base-resistance*i,grid-base-cathR*i)>i)lo=i;else hi=i;}return (lo+hi)*.5;} constexpr double K=.0012/(1.125*1.0606601717798212);')
+          s=s[:start]+a+s[end:]
           s=s.replace('const double caps[]={0,47e-12','for(int j=0;j<5;++j)s[j].auditKoren=(auditMask&(1<<j))!=0; const double caps[]={0,47e-12')
           p.write_text(s)
           PY
