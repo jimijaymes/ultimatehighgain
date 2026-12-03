@@ -1,0 +1,76 @@
+name: Same runner preamp numerical and loading audit
+on:
+  push:
+    paths: ['.github/workflows/preamp-numerical-paired.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10,11,12,13]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instrument audit-only switches
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('Preamp.h');s=p.read_text()
+          def rep(a,b):
+              global s
+              assert a in s,a
+              s=s.replace(a,b,1)
+          rep('inline double audioPot(double x)', 'inline int auditTrial=0; inline double audioPot(double x)')
+          rep('return std::expm1(4.394449154672439*x)/80.;','if(auditTrial==5||auditTrial==7){static thread_local double keys[8]{-1,-1,-1,-1,-1,-1,-1,-1},values[8]{};static thread_local unsigned pos=0;for(int j=0;j<8;++j)if(keys[j]==x)return values[j];unsigned j=pos++%8;keys[j]=x;return values[j]=std::expm1(4.394449154672439*x)/80.;}return std::expm1(4.394449154672439*x)/80.;')
+          rep('double i=solve(vg,cath,s.ck>0);','double i=((auditTrial==1||auditTrial==7)&&!eco&&s.ck>0&&unifiedCathode)?lastCurrent:solve(vg,cath,s.ck>0);')
+          rep('struct PreampStage {','''template<class F> inline double auditRoot(F f,double lo,double hi,double guess,int steps){
+            double x=std::clamp(guess,lo,hi);
+            for(int j=0;j<steps;++j){double y=f(x);if(std::abs(y)<1e-12)return x;if(y>0)lo=x;else hi=x;double d=(f(x+.001)-y)/.001;double n=x-y/d;x=std::isfinite(n)&&n>lo&&n<hi?n:(lo+hi)*.5;}return x;
+          }
+          struct PreampStage {''')
+          rep('double lo=0,hi=followerSupply;for(int j=0;j<22;++j)', 'if(auditTrial==2||auditTrial==7){follower=auditRoot([&](double k){return marshallKoren(followerSupply-k,v-k)-k/100000.;},0.,followerSupply,followerDC,32);}else {double lo=0,hi=followerSupply;for(int j=0;j<22;++j)')
+          rep('follower=(lo+hi)*.5;}}if(modernJose','follower=(lo+hi)*.5;}}}if(modernJose')
+          rep('double lo=0.,hi=supply;for(int j=0;j<28;++j)', 'double lo=0.,hi=supply;if(auditTrial==3||auditTrial==7){double root=auditRoot([&](double p){double g=grid(p),k=peaveyCath;return (supply-p)/rp-((peaveyKorenMask&64)?marshallKoren(p-k,g-k):triodeCurrent(p-k,g-k))-(p-peaveyFbCap-g)*gf;},lo,hi,peaveyFbCap,40);lo=hi=root;}else for(int j=0;j<28;++j)')
+          rep('double sourceR=0.; if(model==PreampModel::Peavey5150&&i>0)', 'double sourceR=0.; if((model==PreampModel::Peavey5150||(auditTrial==6&&!low))&&i>0)')
+          rep('struct AC50EQ {','struct AC50EQ { double inverse[6][6]{}; std::array<double,8> key{}; bool cached=false;')
+          a=s.index(' for(int k=0;k<6;++k)',s.index('struct AC50EQ {'));b=s.index(' {double z=dt/ct',a)
+          original=s[a:b]
+          s=s[:a]+''' if(auditTrial==4||auditTrial==7){
+            std::array<double,8> now{dt,bass,treble,double(shift),double(depth),double(mode),bassCap,slopeR};
+            if(!cached||key!=now){double m[6][12]{};for(int i=0;i<6;++i){for(int j=0;j<6;++j)m[i][j]=a[i][j];m[i][i+6]=1.;}
+              for(int k=0;k<6;++k){int p=k;for(int j=k+1;j<6;++j)if(std::abs(m[j][k])>std::abs(m[p][k]))p=j;for(int j=0;j<12;++j)std::swap(m[k][j],m[p][j]);double d=m[k][k];if(std::abs(d)<1e-15)return 0.;for(int j=0;j<12;++j)m[k][j]/=d;for(int i=0;i<6;++i)if(i!=k){double f=m[i][k];for(int j=0;j<12;++j)m[i][j]-=f*m[k][j];}}
+              for(int i=0;i<6;++i)for(int j=0;j<6;++j)inverse[i][j]=m[i][j+6];key=now;cached=true;}
+            double rhs[6];for(int i=0;i<6;++i)rhs[i]=a[i][6];for(int i=0;i<6;++i){a[i][6]=0;for(int j=0;j<6;++j)a[i][6]+=inverse[i][j]*rhs[j];}
+          }else {'''+original+'}\n'+s[b:]
+          p.write_text(s)
+          PY
+      - name: Paired benchmark
+        run: |
+          cat > audit.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <vector>
+          #include <numeric>
+          #include <chrono>
+          #include <iomanip>
+          using namespace uhg;
+          template<class E> void run(int model,int mode){
+            constexpr double tau=6.283185307179586;
+            for(double input:{.03,.2,1.})for(double gain:{.1,.5,1.})for(double master:{.2,1.})for(int hz:{80,1000,4000,8000})for(int repeat=0;repeat<2;++repeat)for(int t=0;t<8;++t){
+              auditTrial=repeat?7-t:t;E e;e.controls.preamp=static_cast<PreampModel>(std::min(model,11));e.controls.ac50.architecture=std::max(0,model-11);e.controls.gain=gain;e.controls.master=master;e.controls.joseGain2=.7;e.prepare(48000);
+              auto tick=[&](int i){return e.processPreampOnly(input*sqrt(2.)/5.493063*sin(tau*hz*i/48000.));};
+              for(int i=0;i<9600;++i)tick(i);std::vector<double> y(4800);auto start=std::chrono::steady_clock::now();for(int i=0;i<4800;++i)y[i]=tick(i+9600);double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/4800;
+              double mean=std::accumulate(y.begin(),y.end(),0.)/4800,sq=0,fund=0,harm=0;bool finite=true;for(double v:y){sq+=(v-mean)*(v-mean)/4800;finite&=std::isfinite(v);}
+              for(int k=1;k*hz<24000;++k){double a=0,b=0;for(int i=0;i<4800;++i){double ph=tau*hz*k*i/48000.;a+=y[i]*cos(ph);b+=y[i]*sin(ph);}double p=2*(a*a+b*b)/(4800.*4800.);if(k==1)fund=p;else harm+=p;}
+              std::cout<<model<<','<<mode<<','<<auditTrial<<','<<repeat<<','<<input<<','<<gain<<','<<master<<','<<hz<<','<<ns<<','<<sqrt(fund)<<','<<sqrt(harm/std::max(1e-30,fund))<<','<<sqrt(std::max(0.,sq-fund-harm)/std::max(1e-30,fund))<<','<<finite<<'\n';
+            }
+          }
+          int main(int argc,char**argv){int m=atoi(argv[1]);std::cout<<std::setprecision(12)<<"model,mode,trial,repeat,input,gain,master,hz,ns_sample,fundamental,thd,nonharmonic,finite\n";run<Engine>(m,0);run<LightEngine>(m,1);}
+          CPP
+          g++ -std=c++17 -O3 audit.cpp -o audit
+          ./audit ${{ matrix.model }} > paired.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paired-preamp-${{ matrix.model }}
+          path: paired.csv
