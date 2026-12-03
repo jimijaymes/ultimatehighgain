@@ -1,0 +1,81 @@
+name: Native supply anchored sensitivity audit
+on:
+  push:
+    paths: ['.github/workflows/native-preamp-supply-audit.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10,11,12,13]
+        trial: [0,1,2]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instrument isolated trials
+        env:
+          TRIAL: ${{ matrix.trial }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          t=int(os.environ['TRIAL'])
+          p=Path('Preamp.h')
+          s=p.read_text()
+          if t:
+              # Sensitivity experiment: preserve each native nominal rail and DC bias.
+              # Independent local RC nodes, not a claimed schematic topology.
+              old='double hbeRail=0.,hbeDriverRail=0.,hbeFollowerCurrent=.001;'
+              assert old in s
+              s=s.replace(old,old+' double auditRail[5]{}, auditIdle[5]{}, auditAnchor[5]{};')
+              old='  v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,'
+              assert old in s
+              R=[0,1000,4700][t]
+              s=s.replace(old,'''  double stageSupply=(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply;
+              if(!modernJose&&!stockMarshall&&model!=PreampModel::Peavey5150){
+                const auto& q=p.stages[i];
+                if(auditAnchor[i]!=supply){double lo=0.,hi=supply/(q.rp+q.rk);for(int j=0;j<40;++j){double z=(lo+hi)*.5;if(marshallKoren(supply-z*(q.rp+q.rk),-z*q.rk)>z)lo=z;else hi=z;}auditIdle[i]=(lo+hi)*.5;auditRail[i]=supply;auditAnchor[i]=supply;}
+                constexpr double R='''+str(R)+''', C=47e-6;
+                if(stages[i].init){double target=supply-R*(stages[i].lastCurrent-auditIdle[i]);auditRail[i]+=(dt/(R*C+dt))*(target-auditRail[i]);}
+                stageSupply=auditRail[i];
+              }
+              v=stages[i].process(v,stageSupply,''')
+          p.write_text(s)
+          PY
+      - name: Sweep gain and frequency
+        run: |
+          cat > passive.cpp <<'CPP'
+          #include "Amp.h"
+          #include <chrono>
+          #include <iostream>
+          #include <vector>
+          #include <numeric>
+          #include <iomanip>
+          using namespace uhg;
+          int main(int argc,char**argv){
+            int model=atoi(argv[1]),trial=atoi(argv[2]);
+            std::cout<<std::setprecision(12)<<"model,trial,native_supply,rate,input,gain,gain2,master,hz,ns_sample,fundamental,gain_db,thd,residual_ratio,finite\n";
+            constexpr double tau=6.283185307179586;
+            for(int rate:{44100,48000,96000})for(double input:{.03,.2})for(int sweep:{0,1})for(int g=0;g<=10;++g)for(int hz:{80,160,320,640,1000,2000,4000,6000,8000}){
+              if(sweep==1&&model!=1&&model<11)continue;
+              double gain=sweep?.5:g/10.,g2=sweep?g/10.:.5,dt=1./rate;
+              Engine engine; engine.controls.preamp=model>=11?PreampModel::AC50:static_cast<PreampModel>(model); const double nativeSupply=engine.preampSupply(); Preamp p; AC50Preamp ac; AC50Controls c;c.architecture=std::max(0,model-11);
+              auto sample=[&](int n){double x=input*sqrt(2.)*sin(tau*hz*n*dt);if(model>=11)return ac.process(x,nativeSupply,dt,gain,g2,.5,.5,c,false);return p.process(x,nativeSupply,dt,static_cast<PreampModel>(model),gain,.5,.5,.5,JoseEra::Zener20,true,g2,JoseArchitecture::HBE,ColdBias::Native,CathodeBypass::Native,RectoVoice::EarlyRed,EVHVoice::Blue,false,1.,false,1,.5,true,false,false,false,false,false,2,audioPot(.5));};
+              int cycle=rate/std::gcd(rate,hz),n=cycle*std::max(1,rate/(20*cycle)),warm=cycle*std::max(1,rate/(5*cycle));
+              for(int i=0;i<warm;++i)sample(i);
+              std::vector<double> y(n);auto start=std::chrono::steady_clock::now();for(int i=0;i<n;++i)y[i]=sample(i+warm);
+              double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/n;
+              double mean=std::accumulate(y.begin(),y.end(),0.)/n,sq=0,fund=0,harm=0;bool finite=true;
+              for(double v:y){sq+=(v-mean)*(v-mean)/n;finite&=std::isfinite(v);}
+              for(int k=1;k*hz<rate/2;++k){double a=0,b=0;for(int i=0;i<n;++i){double ph=tau*hz*k*i*dt;a+=y[i]*cos(ph);b+=y[i]*sin(ph);}double power=2*(a*a+b*b)/(double(n)*n);if(k==1)fund=power;else harm+=power;}
+              std::cout<<model<<','<<trial<<','<<nativeSupply<<','<<rate<<','<<input<<','<<gain<<','<<g2<<",0.5,"<<hz<<','<<ns<<','<<sqrt(fund)<<','<<20*log10(std::max(1e-20,sqrt(fund))/input)<<','<<sqrt(harm/std::max(1e-30,fund))<<','<<sqrt(std::max(0.,sq-fund-harm)/std::max(1e-30,fund))<<','<<finite<<'\n';
+            }
+          }
+          CPP
+          g++ -std=c++17 -O3 passive.cpp -o passive
+          ./passive ${{ matrix.model }} ${{ matrix.trial }} > passive.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-supply-${{ matrix.model }}-${{ matrix.trial }}
+          path: passive.csv
