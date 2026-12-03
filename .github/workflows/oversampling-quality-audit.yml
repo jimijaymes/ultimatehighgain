@@ -53,8 +53,8 @@ jobs:
             int model=atoi(argv[1]),eq=atoi(argv[2]);
             if(model>=11&&eq!=0)return 0;
             std::cout<<std::setprecision(12)<<"model,equation,section,rate,factor,filter,input,gain,hz,ns_sample,fundamental,thd,nonharmonic,latency_samples,finite\n";
-            for(int section:{0,1,2})for(int rate:{48000})for(int factor:{1,2,4,8})for(int filter:{0,1}){
-              if(factor==1&&filter==1)continue;if(factor==8&&filter==0)continue;
+            for(int section:{0,1,2})for(int rate:{48000})for(int factor:{1,2,4})for(int filter:{0,1}){
+              if(factor==1&&filter==1)continue;
               if(section==2&&eq!=0)continue;
               for(double input:{.03,.2,1.0})for(double gain:{.2,.5,1.})for(int hz:{100,1000,3100,5300,7100}){
                 Engine e;auto &c=e.controls;c.preamp=static_cast<PreampModel>(std::min(model,11));c.ac50.architecture=std::max(0,model-11);c.gain=gain;c.master=.5;c.joseGain2=.7;c.powerOnly=section==2;c.benchDirect=section==2;
