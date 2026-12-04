@@ -10,11 +10,12 @@ jobs:
       fail-fast: false
       matrix:
         power: [0,1,2,3,4,5,6,7,8,9]
-        trial: [old, reference, emission, screen]
+        trial: [old, reference]
     steps:
       - uses: actions/checkout@v4
         with:
           ref: 0e063a6ace966223e7df86d9e291d983c9c521ec
+          fetch-depth: 0
       - name: Matched compiler trials
         run: |
           lscpu > cpu.txt
@@ -49,7 +50,9 @@ jobs:
           CPP
           trial=${{ matrix.trial }}
           if [ "$trial" = old ]; then
-            git show 51f1db909bd004641e8905c594af2d6faf49727a:Amp.h > Amp.h
+            git show 51f1db909bd004641e8905c594af2d6faf49727a:Amp.h > /tmp/old-Amp.h
+            cp /tmp/old-Amp.h Amp.h
+            git rev-parse 51f1db909bd004641e8905c594af2d6faf49727a > revision.txt
           fi
           if [ "$trial" = emission ] || [ "$trial" = screen ]; then
             TRIAL="$trial" python3 - <<'PY'
