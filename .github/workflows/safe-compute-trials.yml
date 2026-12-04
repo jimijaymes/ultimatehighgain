@@ -1,0 +1,66 @@
+name: Safe compiler optimization trials
+on:
+  push:
+    paths: ['.github/workflows/safe-compute-trials.yml']
+  workflow_dispatch:
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        power: [0,1,2,3,4,5,6,7,8,9]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 51f1db909bd004641e8905c594af2d6faf49727a
+      - name: Matched compiler trials
+        run: |
+          lscpu > cpu.txt
+          git rev-parse HEAD > revision.txt
+          cat > /tmp/bench.cpp <<'CPP'
+          #include "Amp.h"
+          #include <chrono>
+          #include <iostream>
+          #include <iomanip>
+          #include <vector>
+          #include <algorithm>
+          #include <cmath>
+          #include <ctime>
+          using namespace uhg;
+          int main(int argc,char**argv){
+          int model=atoi(argv[1]);std::cout<<std::setprecision(14);
+          for(int mode=0;mode<3;++mode)for(int rate:{48000,96000})for(int hz:{80,1000,4000})for(double drive:{1.,5.,15.,30.})for(int burst:{0,100}){
+          Engine e;e.controls.power=static_cast<PowerModel>(model);e.controls.linkPower=false;e.controls.powerOnly=true;e.controls.eco=mode==1;e.controls.light=mode==2;e.controls.master=1.;e.prepare(rate);
+          constexpr double pi=3.141592653589793;
+          auto input=[&](int i,double v){return v*sqrt(2.)/5.493063*sin(2*pi*hz*i/rate);};
+          for(int i=0;i<rate/5;++i)e.process(input(i,drive));
+          int n=rate/10;std::vector<double> y(n),times;times.reserve(n/32+1);
+          if(burst)for(int i=0;i<rate*burst/1000;++i)e.process(input(i,30.));
+          auto cpu=std::clock();auto start=std::chrono::steady_clock::now();
+          for(int i=0;i<n;){auto a=std::chrono::steady_clock::now();int end=std::min(n,i+32);for(;i<end;++i)y[i]=e.process(input(i,drive));times.push_back(std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-a).count());}
+          double wall=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/n, cp=1e9*(std::clock()-cpu)/CLOCKS_PER_SEC/n;
+          double dc=0,sq=0,fund=0,harm=0;bool finite=true;for(double v:y){dc+=v/n;finite &= std::isfinite(v);}for(double v:y)sq+=(v-dc)*(v-dc)/n;
+          for(int k=1;k*hz<rate/2;++k){double a=0,b=0;for(int i=0;i<n;++i){double p=2*pi*hz*k*i/rate;a+=y[i]*cos(p);b+=y[i]*sin(p);}double p=2*(a*a+b*b)/(double(n)*n);if(k==1)fund=p;else harm+=p;}
+          std::sort(times.begin(),times.end());std::cout<<model<<','<<mode<<','<<rate<<','<<hz<<','<<drive<<','<<burst<<','<<wall<<','<<cp<<','<<times.back()<<','<<dc<<','<<sqrt(sq)<<','<<sqrt(fund)<<','<<sqrt(harm/std::max(1e-30,fund))<<','<<sqrt(std::max(0.,sq-fund-harm)/std::max(1e-30,fund))<<','<<finite<<",0\n";
+          }}
+          CPP
+          for trial in reference native no_vector native_lto; do
+            case "$trial" in
+              reference) flags="-O3";;
+              native) flags="-O3 -march=native";;
+              no_vector) flags="-O3 -fno-tree-vectorize";;
+              native_lto) flags="-O3 -march=native -flto";;
+            esac
+            g++ -std=c++17 $flags -ffp-contract=off -I. /tmp/bench.cpp -o /tmp/bench
+            echo 'model,mode,rate,hz,drive,burst_ms,wall_ns_sample,cpu_ns_sample,max_block32_us,dc,rms,fundamental,thd,nonharmonic,finite,added_buffer_samples' > "$trial.csv"
+            /tmp/bench ${{ matrix.power }} >> "$trial.csv"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safe-compute-${{ matrix.power }}
+          path: |
+            *.csv
+            cpu.txt
+            revision.txt
