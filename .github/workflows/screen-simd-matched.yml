@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [windows-latest]
         power: [0,1,2,3,4,5,6,7,8,9]
     steps:
       - uses: actions/checkout@v4
@@ -96,7 +96,7 @@ jobs:
             if [ "$trial" = screen ]; then TRIAL=screen python patch.py; fi
             if [ "$trial" = old ]; then cp old.h Amp.h; fi
             if [ "$RUNNER_OS" = Windows ]; then
-              cl.exe /nologo /std:c++17 /O2 /EHsc /fp:precise /Fe:"$trial.exe" bench.cpp
+              MSYS2_ARG_CONV_EXCL="*" cl.exe /nologo /std:c++17 /O2 /EHsc /fp:precise /Fe:"$trial.exe" bench.cpp
             else
               g++ -std=c++17 -O3 -ffp-contract=off bench.cpp -o "$trial.exe"
             fi
