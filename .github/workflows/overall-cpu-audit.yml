@@ -1,0 +1,66 @@
+name: Overall matched CPU audit
+on:
+  push:
+    paths: ['.github/workflows/overall-cpu-audit.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pre: [0,1,2,3,4,5,6,7,8,9,10,11]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f10e3a41c98dd3d820e607c2cbb369419349539d
+          fetch-depth: 0
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: bash
+        run: |
+          set -e
+          cat > bench.cpp <<'CPP'
+          #define NOMINMAX
+          #include <windows.h>
+          #include "Amp.h"
+          #include <chrono>
+          #include <iostream>
+          #include <iomanip>
+          #include <vector>
+          using namespace uhg;
+          double cpu(){FILETIME a,b,c,d;GetProcessTimes(GetCurrentProcess(),&a,&b,&c,&d);ULARGE_INTEGER k,u;k.LowPart=c.dwLowDateTime;k.HighPart=c.dwHighDateTime;u.LowPart=d.dwLowDateTime;u.HighPart=d.dwHighDateTime;return double(k.QuadPart+u.QuadPart)*100.;}
+          template<class E> void run(int pre,int mode){
+          for(int rate:{48000,96000})for(int os:{1,2,4})for(int section:{0,1})for(double gain:{.2,.5,.9})for(int modern:{0,1}){
+          if(modern&&pre!=11)continue;
+          E e;e.controls.preamp=static_cast<PreampModel>(pre);e.controls.ac50Modern=modern;e.controls.eco=mode==1;e.controls.light=mode==2;e.controls.powerOnly=section==1;e.controls.gain=gain;e.controls.master=gain>.5?.25:.8;e.oversampling=os;e.prepare(rate);
+          std::vector<double> x(rate/2);for(size_t i=0;i<x.size();++i)x[i]=.2/5.493063*sqrt(2.)*(sin(6.283185307*110*i/rate)+.3*sin(6.283185307*997*i/rate));
+          for(double v:x)e.process(v);
+          double sum=0,peak=0,worst=0;bool finite=true;auto start=std::chrono::steady_clock::now();double c=cpu();
+          for(int rep=0;rep<4;++rep)for(size_t i=0;i<x.size();){auto a=std::chrono::steady_clock::now();size_t end=std::min(x.size(),i+32);for(;i<end;++i){double y=e.process(x[i]);sum+=y*y;peak=std::max(peak,std::abs(y));finite &= std::isfinite(y);}worst=std::max(worst,std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-a).count());}
+          double cp=(cpu()-c)/(4*x.size()),wall=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/(4*x.size());
+          std::cout<<pre<<','<<modern<<','<<mode<<','<<rate<<','<<os<<','<<section<<','<<gain<<','<<cp<<','<<wall<<','<<worst<<','<<sqrt(sum/(4*x.size()))<<','<<peak<<','<<finite<<'\n';
+          }}
+          int main(int argc,char**argv){std::cout<<std::setprecision(17);int p=atoi(argv[1]);run<Engine>(p,0);run<Engine>(p,1);run<LightEngine>(p,2);}
+          CPP
+          for trial in current screen historical; do
+            case "$trial" in
+              current) rev=f10e3a41c98dd3d820e607c2cbb369419349539d;;
+              screen) rev=0e063a6ace966223e7df86d9e291d983c9c521ec;;
+              historical) rev=51f1db909bd004641e8905c594af2d6faf49727a;;
+            esac
+            git show "$rev:Amp.h" > Amp.h
+            MSYS2_ARG_CONV_EXCL="*" cl.exe /nologo /std:c++17 /O2 /EHsc /fp:precise /Fe:"$trial.exe" bench.cpp
+          done
+          for rep in 1 2; do
+            order="historical screen current"
+            if [ "$rep" = 2 ]; then order="current screen historical"; fi
+            for trial in $order; do
+              echo 'pre,modern,mode,rate,oversampling,section,gain,cpu_ns_sample,wall_ns_sample,max_block32_us,rms,peak,finite' > "$trial-$rep.csv"
+              ./"$trial.exe" ${{ matrix.pre }} >> "$trial-$rep.csv"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: overall-cpu-${{ matrix.pre }}
+          path: '*.csv'
