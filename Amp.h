@@ -76,7 +76,7 @@ template<bool LightSolver> struct EngineImpl {
  unsigned long long auditFeedbackCalls=0,auditFeedbackExhausted=0; double auditPiInput=0.,auditPreampVolts=0.,auditPiA=0.,auditPiB=0.;
  double testCath=10.,testScreen=310.,testSupply=320.,testGrid1=0.,testGrid2=0.,testPrimaryResidual=0.,testScreenResidual=0.;
 #endif
- struct Prepared {double dt=0;PowerModel model=PowerModel::Marshall;bool tubeRect=false,spongy=false,valid=false;double target=0;double invRatio,magStep,invFlux,capG,invG,coilG,invDen,indStep,rs,supplyStep,invSupplyR,screenAlpha,feedbackScale,reflectedZ,screenDrop,cathDen;PhaseInverterSpec ps;double cutA=0,cutDen=0,modernAlpha=0,outputAlpha=0;double presence=-1,modernGain=0,presenceR=0;Tube tube=Tube::EL34;bool tubeValid=false;TubeData tubeData{};double share=0,ref=0,u0=0,plateRef=0,plateSlopeDen=0;}; Prepared coeff{};
+ struct Prepared {double dt=0;PowerModel model=PowerModel::Marshall;bool tubeRect=false,spongy=false,valid=false;double target=0;double invRatio,magStep,invFlux,capG,invG,coilG,invDen,indStep,rs,supplyStep,invSupplyR,screenAlpha,feedbackScale,reflectedZ,screenDrop,cathDen;PhaseInverterSpec ps;double cutA=0,cutDen=0,modernAlpha=0,outputAlpha=0;double presence=-1,modernGain=0,presenceR=0;Tube tube=Tube::EL34;bool tubeValid=false;TubeData tubeData{};double share=0,ref=0,u0=0,plateRef=0,plateSlopeDen=0,outputDen=0,magDen=0;}; Prepared coeff{};
  Circuit circuit; Controls controls; int oversampling=1; double fs=48000,dt=1./48000; Preamp preamp; AC50Preamp ac50Preamp; PhaseInverter pi; double piSupplyNode=0., rectoPiInputCap=0., rectoFilterA=0., rectoFilterB=0.; GridCoupling grid1,grid2; double magI=0; PresenceNetwork presenceNet; double supply=450, screen=440,bias=-40, fb=0,fbLow=0,flux=0,leak=0,capV=0,indI=0,coilI=0, bassZ=0,trebleZ=0, prev=0,gridBlock=0; double sagCurrentSum=0, sagScreenSum=0; int sagCount=0; double debugPreamp=0; double outputDC=0; double screenEstimate1=440,screenEstimate2=440; double measuredPlate1=0,measuredPlate2=0,measuredScreen=0; double peakPlate=0,cathodeV=0,cutState=0,modernState=0; Tube active=Tube::EL34; bool ready=false,activeAC50Hundred=false,activeAC50Modern=false; PowerModel activePower=PowerModel::Marshall;
  PowerModel selectedPower() const {if(!controls.linkPower)return controls.power; switch(controls.preamp){case PreampModel::AC50:return PowerModel::AC50;case PreampModel::Peavey5150:return PowerModel::Peavey;case PreampModel::DualRectifier:return rectoModern(controls.rectoVoice)?PowerModel::RectoModern:PowerModel::RectoVintage;case PreampModel::VHT:return PowerModel::VHT;case PreampModel::EVH5150III:return PowerModel::EVH;default:return PowerModel::Marshall;}}
 
@@ -129,10 +129,10 @@ template<bool LightSolver> struct EngineImpl {
  const bool supplyChanged=modelChanged||rectChanged||coeff.spongy!=controls.spongy;
  if(modelChanged){
  coeff.invRatio=std::sqrt(q.load/q.primary);coeff.invFlux=1/q.fluxLimit;coeff.rs=q.load*.12;
- coeff.screenDrop=q.B-q.screen;coeff.ps=inverterSpec(m);coeff.feedbackScale=std::sqrt(q.feedbackTap/q.load);
+ coeff.outputDen=std::sqrt(2.*q.load*100.);coeff.screenDrop=q.B-q.screen;coeff.ps=inverterSpec(m);coeff.feedbackScale=std::sqrt(q.feedbackTap/q.load);
  }
  if(modelChanged||rateChanged){
- coeff.magStep=dt/q.transformerL;
+ coeff.magStep=dt/q.transformerL;coeff.magDen=1+100*coeff.magStep;
  constexpr double Lm=.018,omega=6.283185307*95.;
  coeff.capG=1/(omega*omega*Lm*dt);coeff.indStep=dt/Lm;
  coeff.invG=1/(1/(q.load*5.45)+coeff.indStep+coeff.capG);
@@ -212,7 +212,7 @@ template<bool LightSolver> struct EngineImpl {
    case PowerModel::AC50:r=22000.;cap=16e-6;break;
    case PowerModel::VHT:r=33000.;cap=47e-6;break;
   }
-  const auto ps=inverterSpec(m);
+  const auto ps=coeff.ps;
   const double upstream=m==PowerModel::AC30?supply:screen;
   if(controls.powerTrial&1){cap=m==PowerModel::MiniRecto?47e-6:cap; }
   // VHT split-load reduced-order driver has no explicit triode current state.
@@ -315,7 +315,7 @@ template<bool LightSolver> struct EngineImpl {
  const double loadHistory=coeff.capG*capV-indI;
  const double reflectedHistory=controls.benchResistive?0.:(loadHistory*coeff.invG-coeff.coilG*coilI)/coeff.invRatio;
  const double loadZ=controls.benchResistive?q.primary:coeff.reflectedZ;
- const double magDen=1+100*coeff.magStep;
+ const double magDen=coeff.magDen;
  const double reflectedZ=loadZ/(1+loadZ*coeff.magStep/magDen);
  double lo=-2*localPlate,hi=2*localPlate;
  Branch cachedA{},cachedB{};double cachedV=0;bool cached=false;
@@ -335,11 +335,11 @@ template<bool LightSolver> struct EngineImpl {
  double emf=primaryV;magI=(magI+coeff.magStep*emf)/magDen;flux+=dt*(emf-flux*35);
  // Use the same transformer voltage in the load solve and state update.
  double source=emf*coeff.invRatio;
- if(controls.benchResistive){fb=source;return 0.251188643150958*fb/std::sqrt(2.*q.load*100.);}
+ if(controls.benchResistive){fb=source;return 0.251188643150958*fb/coeff.outputDen;}
  double history=loadHistory;
  const double oldCoilI=coilI;
  double nextI=(source+coeff.coilG*coilI-history*coeff.invG)*coeff.invDen;
- capV=(nextI+history)*coeff.invG;indI+=coeff.indStep*capV;coilI=nextI;fb=q.load*.8*coilI+capV+(.0005/dt)*(coilI-oldCoilI);return 0.251188643150958*fb/std::sqrt(2.*q.load*100.);
+ capV=(nextI+history)*coeff.invG;indI+=coeff.indStep*capV;coilI=nextI;fb=q.load*.8*coilI+capV+(.0005/dt)*(coilI-oldCoilI);return 0.251188643150958*fb/coeff.outputDen;
  
  }
 
@@ -388,7 +388,7 @@ template<bool LightSolver> struct EngineImpl {
  economyCap=z*(current+hist);economyInd+=gl*economyCap;economyCoil=current;
  // Physical speaker terminal voltage, before digital monitoring scaling.
  fb=drive-rs*current;
- return 0.251188643150958*fb/std::sqrt(2.*q.load*100.);
+ return 0.251188643150958*fb/coeff.outputDen;
  }
  static double smoothMaster(double x){x=std::clamp(x,0.,1.);return std::expm1(4.394449154672439*x)/80.;}
  // Reduced-order loaded master: source Thevenin resistance, pot track and native PI/loop grid return.
