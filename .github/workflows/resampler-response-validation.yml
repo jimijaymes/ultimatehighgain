@@ -1,0 +1,78 @@
+name: Resampler independent response validation
+on:
+  push:
+    paths: ['.github/workflows/resampler-response-validation.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f10e3a41c98dd3d820e607c2cbb369419349539d
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Expose exact preamp voltage interface in audit copy
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('Amp.h');s=p.read_text()
+          assert 'double step(double x)' in s
+          s=s.replace('double step(double x)','double step(double x, bool externalPreamp=false)')
+          s=s.replace('if(!controls.powerOnly&&!controls.inverterOnly){','if(!externalPreamp&&!controls.powerOnly&&!controls.inverterOnly){',1)
+          s=s.replace('}else if(!controls.benchDirect)v*=smoothMaster(controls.master);','}else if(!externalPreamp&&!controls.benchDirect)v*=smoothMaster(controls.master);',1)
+          s=s.replace('double preampOnlyStep(double x){double v=x*(.775*std::sqrt(2.)/std::pow(10.,-14./20.));','double preampOnlyStep(double x){double v=x*5.493063;')
+          s=s.replace('return 0.251188643150958*v/30.;}', 'return v;}')
+          p.write_text(s)
+          PY
+      - name: Benchmark filtered oversampling
+        shell: bash
+        run: |
+          cat > os.cpp <<'CPP'
+          #define NOMINMAX
+          #include <windows.h>
+          #include "Amp.h"
+          #include <vector>
+          #include <chrono>
+          #include <iostream>
+          #include <numeric>
+          #include <iomanip>
+          #include <complex>
+          using namespace uhg;
+          constexpr double pi=3.141592653589793;
+          struct FIR {
+            std::vector<double> h,z; size_t pos=0;
+            FIR(int factor){int half=32*factor;h.resize(2*half+1);z.resize(h.size());double sum=0;for(int i=-half;i<=half;++i){double fc=.45/factor;double w=.42+.5*cos(pi*i/half)+.08*cos(2*pi*i/half);double v=(i?sin(2*pi*fc*i)/(pi*i):2*fc)*w;h[i+half]=v;sum+=v;}for(double &v:h)v/=sum;}
+            double tick(double x){z[pos]=x;double y=0;size_t j=pos;for(double v:h){y+=v*z[j];j=j?j-1:z.size()-1;}pos=(pos+1)%z.size();return y;}
+          };
+          struct Half {
+            FIR f{2}; double z[129]{}; int pos=0;
+            Half(){double sum=0;for(int i=-64;i<=64;++i){double w=.42+.5*cos(pi*i/64)+.08*cos(2*pi*i/64);f.h[i+64]=(i?sin(pi*i/2)/(pi*i):.5)*w;sum+=f.h[i+64];}for(auto &v:f.h)v/=sum;}
+            double push(double x,bool output){z[pos]=x;double y=0;if(output){for(int k=1;k<129;k+=2)y+=f.h[k]*z[(pos-k+129)%129];y+=f.h[64]*z[(pos-64+129)%129];}pos=(pos+1)%129;return y;}
+            template<class F> void up(double x,F emit){z[pos]=2*x;double a=f.h[64]*z[(pos-64+129)%129];pos=(pos+1)%129;z[pos]=0;double b=0;for(int k=1;k<129;k+=2)b+=f.h[k]*z[(pos-k+129)%129];pos=(pos+1)%129;emit(a);emit(b);}
+            template<class F> void down(double a,double b,F emit){push(a,false);emit(push(b,true));}
+          };
+          struct AP {double x=0,y=0;double tick(double v,double a){double o=a*(v-y)+x;x=v;y=o;return o;}};
+          struct Resampler {
+            Half fir; AP a[3],b[3]; bool iir=false;
+            double branch(double x,bool odd){static constexpr double c[]={.036681502163648,.274631759379454,.561098969787919,.769741833862266,.892260818003879,.962094548378084};for(int k=0;k<3;++k)x=(odd?b[k]:a[k]).tick(x,c[2*k+odd]);return x;}
+            template<class F> void up(double x,F emit){if(iir){emit(branch(x,false));emit(branch(x,true));}else fir.up(x,emit);}
+            template<class F> void down(double x,double y,F emit){if(iir)emit(.5*(branch(x,true)+branch(y,false)));else fir.down(x,y,emit);}
+          };
+          double cpu(){FILETIME a,b,c,d;GetProcessTimes(GetCurrentProcess(),&a,&b,&c,&d);ULARGE_INTEGER k,u;k.LowPart=c.dwLowDateTime;k.HighPart=c.dwHighDateTime;u.LowPart=d.dwLowDateTime;u.HighPart=d.dwHighDateTime;return 100.*(k.QuadPart+u.QuadPart);}
+          int main(){
+            std::cout<<"filter,direction,hz,gain_db,phase_rad,image_db\n";
+            for(int f:{1,2})for(int dir:{0,1})for(int hz=100;hz<=47900;hz+=100){
+              if(dir==0&&hz>=24000)continue;
+              Resampler r;r.iir=f==2;std::complex<double> a=0.,b=0.;int n=9600;
+              for(int i=0;i<n;++i){if(dir==0){int j=0;r.up(cos(2*pi*hz*i/48000),[&](double y){int k=2*i+j++;if(i>=4800){a+=y*std::polar(1.,-2*pi*hz*k/96000);b+=y*std::polar(1.,-2*pi*(48000-hz)*k/96000);}});}else{r.down(cos(2*pi*hz*(2*i)/96000),cos(2*pi*hz*(2*i+1)/96000),[&](double y){if(i>=4800)a+=y*std::polar(1.,-2*pi*hz*i/48000);});}}
+              double norm=dir==0?4800:2400;std::cout<<f<<','<<dir<<','<<hz<<','<<20*log10(std::max(1e-15,std::abs(a)/norm))<<','<<std::arg(a)<<','<<20*log10(std::max(1e-15,std::abs(b)/norm))<<'\n';
+            }
+          }
+          CPP
+          MSYS2_ARG_CONV_EXCL="*" cl.exe /nologo /std:c++17 /O2 /EHsc /fp:precise /Fe:os.exe os.cpp
+          ./os.exe > response.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resampler-response
+          path: response.csv
