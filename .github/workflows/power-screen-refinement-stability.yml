@@ -1,0 +1,108 @@
+name: Power screen refinement stability audit
+on:
+  push:
+    paths: ['.github/workflows/power-screen-stability-stability.yml']
+  workflow_dispatch:
+jobs:
+  matched:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+        power: [0,1,2,3,4,5,6,7,8,9]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 945a3986d7668dec5ed3c62038111495f28b72c7
+          fetch-depth: 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - name: Prepare and run matched variants
+        shell: bash
+        run: |
+          set -e
+          cat > bench.cpp <<'CPP'
+          #include "Amp.h"
+          #include <chrono>
+          #include <iostream>
+          #include <iomanip>
+          #include <vector>
+          #include <algorithm>
+          #include <cmath>
+          #include <ctime>
+          #define NOMINMAX
+          #include <windows.h>
+          #include <stdexcept>
+          static unsigned long long ticks(FILETIME t){return (static_cast<unsigned long long>(t.dwHighDateTime)<<32)|t.dwLowDateTime;}
+          static unsigned long long cpuTicks(bool thread){FILETIME c,e,k,u;BOOL ok=thread?GetThreadTimes(GetCurrentThread(),&c,&e,&k,&u):GetProcessTimes(GetCurrentProcess(),&c,&e,&k,&u);if(!ok)throw std::runtime_error("CPU timer failed");return ticks(k)+ticks(u);}
+          using namespace uhg;
+          template<class E> void bench(int model,int mode){
+          std::cout<<std::setprecision(17);
+          for(int rate:{48000,96000})for(int hz:{80,1000,4000,8000})for(double drive:{0.,.0001,.001,.01,.1,1.,15.,30.})for(int burst:{0,100})for(int modern:{0,1}){
+          if(modern&&model!=8)continue;E e;e.controls.ac50Modern=modern;e.controls.power=static_cast<PowerModel>(model);e.controls.linkPower=false;e.controls.powerOnly=true;e.controls.eco=mode==1;e.controls.light=mode==2;e.controls.master=1.;e.prepare(rate);
+          constexpr double pi=3.141592653589793;
+          auto input=[&](int i,double v){return v*sqrt(2.)/5.493063*sin(2*pi*hz*i/rate);};
+          for(int i=0;i<rate/5;++i)e.process(input(i,drive));
+          int n=rate/10;std::vector<double> y(n),times;times.reserve(n/32+1);
+          if(burst)for(int i=0;i<rate*burst/1000;++i)e.process(input(i,30.));
+          auto cpu=cpuTicks(false), threadCpu=cpuTicks(true);auto start=std::chrono::steady_clock::now();
+          for(int i=0;i<n;){auto a=std::chrono::steady_clock::now();int end=std::min(n,i+32);for(;i<end;++i)y[i]=e.process(input(i,drive));times.push_back(std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-a).count());}
+          double wall=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/n, cp=100.*(cpuTicks(false)-cpu)/n, tp=100.*(cpuTicks(true)-threadCpu)/n;
+          double peak=0,jump=0,nyquist=0,tail=0;for(int i=0;i<n;++i){peak=std::max(peak,std::abs(y[i]));nyquist+=y[i]*(i%2?-1.:1.)/n;if(i)jump=std::max(jump,std::abs(y[i]-y[i-1]));if(i>=n*9/10)tail+=y[i]*y[i]/(n-n*9/10);}double dc=0,sq=0,fund=0,harm=0;bool finite=true;for(double v:y){dc+=v/n;finite &= std::isfinite(v);}for(double v:y)sq+=(v-dc)*(v-dc)/n;
+          for(int k=1;k*hz<rate/2;++k){double a=0,b=0;for(int i=0;i<n;++i){double p=2*pi*hz*k*i/rate;a+=y[i]*cos(p);b+=y[i]*sin(p);}double p=2*(a*a+b*b)/(double(n)*n);if(k==1)fund=p;else harm+=p;}
+          std::sort(times.begin(),times.end());std::cout<<model<<','<<modern<<','<<mode<<','<<rate<<','<<hz<<','<<drive<<','<<burst<<','<<wall<<','<<cp<<','<<tp<<','<<times.back()<<','<<dc<<','<<sqrt(sq)<<','<<sqrt(fund)<<','<<sqrt(harm/std::max(1e-30,fund))<<','<<sqrt(std::max(0.,sq-fund-harm)/std::max(1e-30,fund))<<','<<finite<<",0,"<<peak<<","<<jump<<","<<std::abs(nyquist)<<","<<sqrt(tail)<<"\n";
+          }}
+          int main(int argc,char**argv){int m=atoi(argv[1]);bench<Engine>(m,0);bench<Engine>(m,1);bench<LightEngine>(m,2);}
+          CPP
+          cat > patch.py <<'PY'
+          import sys
+          p='Amp.h'
+          s=open(p).read()
+          def replace(a,b):
+            global s
+            assert s.count(a)==1,(a,s.count(a))
+            s=s.replace(a,b)
+          trial=sys.argv[1]
+          if trial!='reference':
+            anchor='const double cur=screenAt(z);if(std::abs(z+q.screenR*cur-screenAvailable)<.05)'
+            replace(anchor,'''double cur=screenAt(z);double err=z+q.screenR*cur-screenAvailable;
+            for(int refine=0;refine<'''+('2' if trial=='dense' else '1')+''';++refine){
+              if(std::abs(err)<.05)break;
+              double u=std::max(0.,gridBase+(z-t.vs)/t.mu);
+              double derivative=1+q.screenR*coeff.share*collect/coeff.ref/t.vs*(lastEmission+(u>1e-12?1.5*lastEmission*z/(u*t.mu):0.));
+              double next=std::clamp(z-err/derivative,0.,screenAvailable);
+              z=next;cur=screenAt(z);err=z+q.screenR*cur-screenAvailable;
+            }
+            if(std::abs(err)<.05)''')
+            if trial=='screen':
+              replace('static constexpr int W=257,K=129;','static constexpr int W=129,K=65;')
+          open(p,'w').write(s)
+          PY
+          cp Amp.h original.h
+          for trial in reference voltage screen dense; do
+            cp original.h Amp.h
+            python patch.py "$trial"
+            if [ "$RUNNER_OS" = Windows ]; then
+              MSYS2_ARG_CONV_EXCL="*" cl.exe /nologo /std:c++17 /O2 /EHsc /fp:precise /Fe:"$trial.exe" bench.cpp
+            else
+              g++ -std=c++17 -O3 -ffp-contract=off bench.cpp -o "$trial.exe"
+            fi
+          done
+          for rep in 1 2 3 4; do
+            case "$rep" in
+              1) order="reference voltage screen dense";;
+              2) order="voltage dense reference screen";;
+              3) order="screen reference dense voltage";;
+              4) order="dense screen voltage reference";;
+            esac
+            for trial in $order; do
+              echo 'model,modern,mode,rate,hz,drive,burst_ms,wall_ns_sample,cpu_ns_sample,thread_cpu_ns_sample,max_block32_us,dc,rms,fundamental,thd,nonharmonic,finite,added_buffer_samples,peak,max_sample_jump,nyquist_amplitude,tail_rms' > "$trial-$rep.csv"
+              ./"$trial.exe" ${{ matrix.power }} >> "$trial-$rep.csv"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: power-screen-stability-${{ matrix.os }}-${{ matrix.power }}
+          path: '*.csv'
