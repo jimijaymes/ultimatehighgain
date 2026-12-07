@@ -1,0 +1,133 @@
+name: 48 kHz multicore CPU and AA matrix
+on:
+  push:
+    paths: ['.github/workflows/cpu-multicore-aa-48.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,3,6,8]
+        equation: [0,1,2,3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0d331a36fc3f5c7f1f0740b8ff72bc29755b45aa
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Benchmark existing AA and pipeline configurations
+        shell: bash
+        run: |
+          set -e
+          cat > patch.py <<'PY'
+          p='Preamp.h'
+          s=open(p).read()
+          def rep(a,b):
+            global s
+            assert s.count(a)==1,(a,s.count(a))
+            s=s.replace(a,b)
+          rep('struct PreampStage {', '''inline int aaTrial=0,aaOrder=2;
+          struct AuditAA {
+            double z1=0,z2=0,b0=0,b1=0,b2=0,a1=0,a2=0,lastDt=0,lastFc=0;int lastOrder=0;
+            double run(double x,double dt,double fc){
+              if(!aaTrial)return x;
+              if(dt!=lastDt||fc!=lastFc||aaOrder!=lastOrder){
+                double k=std::tan(3.141592653589793*std::min(fc*dt,.49));
+                if(aaOrder==1){b0=b1=k/(1+k);b2=a2=0;a1=(k-1)/(k+1);}
+                else{double d=1+1.414213562373095*k+k*k;b0=k*k/d;b1=2*b0;b2=b0;a1=2*(k*k-1)/d;a2=(1-1.414213562373095*k+k*k)/d;}
+                z1=x*(1-b0);z2=x*(b2-a2);lastDt=dt;lastFc=fc;lastOrder=aaOrder;
+              }
+              double y=b0*x+z1;z1=b1*x-a1*y+z2;z2=b2*x-a2*y;return y;
+            }
+          };
+          inline double aaInputFc(){return aaTrial==1?12000.:aaTrial==2?10000.:8000.;}
+          inline double aaStageFc(){return aaTrial==1?18000.:aaTrial==2?14000.:12000.;}
+          struct PreampStage { AuditAA aa;''')
+          rep(' if(koren)eco=false;', ' in=aa.run(in,dt,aaStageFc());if(koren)eco=false;')
+          rep('struct AC50Triode {','struct AC50Triode { AuditAA aa;')
+          rep(' if(!ready){current=solveCurrent(0,supply,0,rp+rk,rk,0);',' grid=aa.run(grid,dt,aaStageFc());if(!ready){current=solveCurrent(0,supply,0,rp+rk,rk,0);')
+          open(p,'w').write(s)
+          PY
+          python patch.py
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('Amp.h');s=p.read_text()
+          anchor='double v=externalPreamp?x:x*5.493063;'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,anchor+' if(!externalPreamp&&!controls.powerOnly&&!controls.inverterOnly)v=auditInput.run(v,dt,aaInputFc());')
+          anchor='}else if(!externalPreamp&&!controls.benchDirect)v*=smoothMaster(controls.master);'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,'v=auditOutput.run(v,dt,aaStageFc());'+anchor)
+          s=s.replace(' Circuit circuit; Controls controls;', ' AuditAA auditInput,auditOutput; Circuit circuit; Controls controls;')
+          s=s.replace('void reset(){sagCurrentSum','void reset(){auditInput={};auditOutput={};sagCurrentSum')
+          p.write_text(s)
+          PY
+          cat > os.cpp <<'CPP'
+          #define NOMINMAX
+          #include <windows.h>
+          #include "Amp.h"
+          #include <vector>
+          #include <chrono>
+          #include <iostream>
+          #include <numeric>
+          #include <iomanip>
+          #include <complex>
+          #include <thread>
+          #include <atomic>
+          #include <array>
+          using namespace uhg;
+          constexpr double pi=3.141592653589793;
+          struct FIR {
+            std::vector<double> h,z; size_t pos=0;
+            FIR(int factor){int half=32*factor;h.resize(2*half+1);z.resize(h.size());double sum=0;for(int i=-half;i<=half;++i){double fc=.45/factor;double w=.42+.5*cos(pi*i/half)+.08*cos(2*pi*i/half);double v=(i?sin(2*pi*fc*i)/(pi*i):2*fc)*w;h[i+half]=v;sum+=v;}for(double &v:h)v/=sum;}
+            double tick(double x){z[pos]=x;double y=0;size_t j=pos;for(double v:h){y+=v*z[j];j=j?j-1:z.size()-1;}pos=(pos+1)%z.size();return y;}
+          };
+          struct Half {
+            FIR f{2}; double z[129]{}; int pos=0;
+            Half(){double sum=0;for(int i=-64;i<=64;++i){double w=.42+.5*cos(pi*i/64)+.08*cos(2*pi*i/64);f.h[i+64]=(i?sin(pi*i/2)/(pi*i):.5)*w;sum+=f.h[i+64];}for(auto &v:f.h)v/=sum;}
+            double push(double x,bool output){z[pos]=x;double y=0;if(output){for(int k=1;k<129;k+=2)y+=f.h[k]*z[(pos-k+129)%129];y+=f.h[64]*z[(pos-64+129)%129];}pos=(pos+1)%129;return y;}
+            template<class F> void up(double x,F emit){z[pos]=2*x;double a=f.h[64]*z[(pos-64+129)%129];pos=(pos+1)%129;z[pos]=0;double b=0;for(int k=1;k<129;k+=2)b+=f.h[k]*z[(pos-k+129)%129];pos=(pos+1)%129;emit(a);emit(b);}
+            template<class F> void down(double a,double b,F emit){push(a,false);emit(push(b,true));}
+          };
+          struct AP {double x=0,y=0;double tick(double v,double a){double o=a*(v-y)+x;x=v;y=o;return o;}};
+          struct Resampler {
+            Half fir; AP a[3],b[3]; bool iir=false;
+            double branch(double x,bool odd){static constexpr double c[]={.036681502163648,.274631759379454,.561098969787919,.769741833862266,.892260818003879,.962094548378084};for(int k=0;k<3;++k)x=(odd?b[k]:a[k]).tick(x,c[2*k+odd]);return x;}
+            template<class F> void up(double x,F emit){if(iir){emit(branch(x,false));emit(branch(x,true));}else fir.up(x,emit);}
+            template<class F> void down(double x,double y,F emit){if(iir)emit(.5*(branch(x,true)+branch(y,false)));else fir.down(x,y,emit);}
+          };
+          double cpu(){FILETIME a,b,c,d;GetProcessTimes(GetCurrentProcess(),&a,&b,&c,&d);ULARGE_INTEGER k,u;k.LowPart=c.dwLowDateTime;k.HighPart=c.dwHighDateTime;u.LowPart=d.dwLowDateTime;u.HighPart=d.dwHighDateTime;return 100.*(k.QuadPart+u.QuadPart);}
+          template<class E> struct Split {
+            E pre,power; Resampler up[3],mid[3],out[3]; int pf,wf; double dc=0,alpha;
+            Split(int model,int rate,int p,int w,bool iir,int mode):pf(p),wf(w),alpha(1-exp(-2*pi*8/rate)){
+              auto &c=pre.controls;c.eco=mode==1;c.light=mode==2;c.maxAccuracy=mode==3;c.preamp=PreampModel::Marshall;c.linkPower=false;c.power=static_cast<PowerModel>(model);c.ac50Modern=model==8;c.ac50.architecture=std::max(0,model-11);c.gain=.5;c.master=.5;c.joseGain2=.7;power.controls=c;
+              pre.prepare(rate*pf);power.prepare(rate*wf);for(int j=0;j<3;++j)up[j].iir=mid[j].iir=out[j].iir=iir;
+            }
+            void first(double x,double* dst){double u[8]{x},tmp[8]{};for(int n=1,j=0;n<pf;n*=2,++j){int k=0;for(int i=0;i<n;++i)up[j].up(u[i],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+2*n,u);}for(int i=0;i<pf;++i)u[i]=pre.step(u[i],false,true);for(int n=pf,j=0;n>wf;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)mid[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);}std::copy(u,u+wf,dst);}
+            double second(const double* src){double u[8]{},tmp[8]{};for(int i=0;i<wf;++i)u[i]=power.step(src[i],true);for(int n=wf,j=0;n>1;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)out[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);}dc+=alpha*(u[0]-dc);return u[0]-dc;}
+          };
+          template<class E> void run(int model,int eq){
+            std::cout<<"model,mode,rate,pf,wf,resampler,filter_trial,filter_order,block,buffer_blocks,serial_us_sample,serial_cpu_us_sample,parallel_us_sample,parallel_cpu_us_sample,offline_realtime_ratio,max_pre_us,max_power_us,simulated_missed_blocks,max_error,finite\n";
+            for(int rate:{48000})for(int quality:{0,1,2,3,4,5,6})for(int filter:{1,2})for(int trial:{0,1,2,3})for(int order:{1,2}){
+              int pf=quality==4?1:quality==5?2:quality==6?4:quality==0?2:quality==1?4:8,wf=quality>=4?pf:quality==0?1:quality==3?4:2;if((trial==0&&order==1)||(trial!=0&&pf>2)||(pf==1&&filter==2))continue;aaTrial=trial;aaOrder=order;
+              constexpr int N=16384;std::vector<double>x(N),ref(N),y(N);for(int i=0;i<N;++i)x[i]=(.2+.8*(i/512%4==0))*(sin(2*pi*110*i/rate)+.2*sin(2*pi*3100*i/rate))/5.493063;
+              Split<E> serial(model,rate,pf,wf,filter==2,eq);double v[8];double serialCpuStart=cpu();auto t=std::chrono::steady_clock::now();for(int i=0;i<N;++i){serial.first(x[i],v);ref[i]=serial.second(v);}double serialUs=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-t).count()/N;double serialCpuUs=(cpu()-serialCpuStart)/1000/N;
+              for(int B:{16,32,64,128,256,512,1024}){
+                Split<E> p(model,rate,pf,wf,filter==2,eq);int blocks=N/B;std::vector<double> volts(N*wf),preEnd(blocks),powerEnd(blocks),preDur(blocks),powerDur(blocks);std::atomic<int> ready{0};auto start=std::chrono::steady_clock::now();double cp=cpu();
+                auto elapsed=[&](){return std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-start).count();};
+                std::thread worker([&](){for(int b=0;b<blocks;++b){double a=elapsed();for(int i=b*B;i<(b+1)*B;++i)p.first(x[i],&volts[i*wf]);preEnd[b]=elapsed();preDur[b]=preEnd[b]-a;ready.store(b+1,std::memory_order_release);}});
+                for(int b=0;b<blocks;++b){while(ready.load(std::memory_order_acquire)<=b)std::this_thread::yield();double a=elapsed();for(int i=b*B;i<(b+1)*B;++i)y[i]=p.second(&volts[i*wf]);powerEnd[b]=elapsed();powerDur[b]=powerEnd[b]-a;}worker.join();double wall=elapsed(),cpuUs=(cpu()-cp)/1000/N,err=0;bool finite=true;for(int i=0;i<N;++i){err=std::max(err,std::abs(y[i]-ref[i]));finite&=std::isfinite(y[i]);}
+                double period=1e6*B/rate;
+                for(int delay:{1,2,4,8,16}){double a=0,b=0;int missed=0;for(int j=0;j<blocks;++j){a=std::max(a,(j+1)*period)+preDur[j];b=std::max(a,b)+powerDur[j];missed+=b>(j+1+delay)*period;}std::cout<<model<<','<<eq<<','<<rate<<','<<pf<<','<<wf<<','<<filter<<','<<trial<<','<<order<<','<<B<<','<<delay<<','<<serialUs<<','<<serialCpuUs<<','<<wall/N<<','<<cpuUs<<','<<wall/(1e6*N/rate)<<','<<*std::max_element(preDur.begin(),preDur.end())<<','<<*std::max_element(powerDur.begin(),powerDur.end())<<','<<missed<<','<<err<<','<<finite<<'\n';}
+              }
+            }
+          }
+          int main(int argc,char**argv){int m=atoi(argv[1]),e=atoi(argv[2]);if(e==2)run<LightEngine>(m,e);else run<Engine>(m,e);}
+          CPP
+          MSYS2_ARG_CONV_EXCL="*" cl.exe /nologo /std:c++17 /O2 /EHsc /fp:precise /Fe:os.exe os.cpp
+          ./os.exe ${{ matrix.model }} ${{ matrix.equation }} > pipeline.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pipeline-${{ matrix.model }}-${{ matrix.equation }}
+          path: pipeline.csv
