@@ -19,6 +19,7 @@ jobs:
         run: |
           cat > historical.cpp <<'CPP'
           #include "Amp.h"
+          using namespace uhg;
           #include <iostream>
           #include <fstream>
           #include <cmath>
