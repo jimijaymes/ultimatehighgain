@@ -6,6 +6,8 @@
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
+#include <array>
+#include <chrono>
 namespace uhg::processing {
 constexpr double pi=3.141592653589793;
 struct FIR {
@@ -29,10 +31,18 @@ struct Resampler {
 };
 template<class E> struct Split {
   E pre,power; std::thread worker; std::mutex mutex; std::condition_variable cv; bool quit=false, pending=false; std::atomic<int> ready{0}; const float* input=nullptr; int count=0, filter=0; std::vector<double> volts;
- ~Split(){stop();}
+ ~Split(){stopBuffered();stop();}
  void stop(){if(worker.joinable()){{std::lock_guard<std::mutex> l(mutex);quit=true;}cv.notify_one();worker.join();}quit=false;pending=false;}
  void start(int capacity){stop();volts.resize(size_t(capacity)*8);worker=std::thread([this]{for(;;){std::unique_lock<std::mutex> l(mutex);cv.wait(l,[this]{return quit||pending;});if(quit)return;pending=false;l.unlock();aaTrial=filter;for(int i=0;i<count;++i){first(input[i],&volts[size_t(i)*8]);ready.store(i+1,std::memory_order_release);}aaTrial=0;}});}
  bool parallel(float* x,int n,int aa){if(!worker.joinable()||size_t(n)*8>volts.size())return false;{std::lock_guard<std::mutex> l(mutex);input=x;count=n;filter=aa;ready.store(0,std::memory_order_relaxed);pending=true;}cv.notify_one();for(int i=0;i<n;++i){while(ready.load(std::memory_order_acquire)<=i)std::this_thread::yield();double y=second(&volts[size_t(i)*8]);x[i]=std::isfinite(y)?float(y):0.f;}return true;}
+ using Control=decltype(pre.controls);
+ struct Job {std::vector<float> in,out;std::vector<double> voltage;Control controls;int n=0,aa=0;};
+ std::array<Job,32> jobs; std::thread preWorker,powerWorker; std::atomic<bool> ending{false};std::atomic<unsigned long long> submitted{0},preDone{0},powerDone{0};unsigned long long consumed=0;int capacity=0;std::atomic<unsigned long long> underruns{0};
+ void stopBuffered(){ending.store(true);if(preWorker.joinable())preWorker.join();if(powerWorker.joinable())powerWorker.join();}
+ void startBuffered(int cap){stopBuffered();capacity=cap;for(auto& j:jobs){j.in.resize(cap);j.out.resize(cap);j.voltage.resize(size_t(cap)*8);}submitted=preDone=powerDone=0;consumed=0;ending=false;
+ preWorker=std::thread([this]{unsigned long long k=0;while(!ending.load()){if(k>=submitted.load(std::memory_order_acquire)){std::this_thread::sleep_for(std::chrono::microseconds(50));continue;}auto& j=jobs[k%32];pre.controls=j.controls;aaTrial=j.aa;for(int i=0;i<j.n;++i)first(j.in[i],&j.voltage[size_t(i)*8]);aaTrial=0;preDone.store(++k,std::memory_order_release);}});
+ powerWorker=std::thread([this]{unsigned long long k=0;while(!ending.load()){if(k>=preDone.load(std::memory_order_acquire)){std::this_thread::sleep_for(std::chrono::microseconds(50));continue;}auto& j=jobs[k%32];power.controls=j.controls;for(int i=0;i<j.n;++i){double y=second(&j.voltage[size_t(i)*8]);j.out[i]=std::isfinite(y)?float(y):0.f;}powerDone.store(++k,std::memory_order_release);}});}
+ bool buffered(float* x,int n,int aa,int delay,const Control& c){if(n!=capacity||!preWorker.joinable())return false;auto k=submitted.load(std::memory_order_relaxed);if(k-consumed>=32){++underruns;std::fill(x,x+n,0.f);return true;}auto& j=jobs[k%32];std::copy(x,x+n,j.in.begin());j.n=n;j.aa=aa;j.controls=c;submitted.store(k+1,std::memory_order_release);if(k<(unsigned)delay){std::fill(x,x+n,0.f);return true;}auto target=k-delay;if(powerDone.load(std::memory_order_acquire)>target){std::copy_n(jobs[target%32].out.begin(),n,x);consumed=target+1;}else{++underruns;std::fill(x,x+n,0.f);}return true;}
  Resampler up[3],mid[3],out[3]; int pf,wf; double dc=0,alpha;
   Split()=default;
  void prepare(double rate,int p,int w,bool iir){pf=p;wf=w;alpha=1-exp(-2*pi*8/rate);dc=0;for(int j=0;j<3;++j){up[j]=Resampler{};mid[j]=Resampler{};out[j]=Resampler{};up[j].iir=mid[j].iir=out[j].iir=iir;}pre.prepare(rate*pf);power.prepare(rate*wf);}
