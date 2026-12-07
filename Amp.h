@@ -10,8 +10,8 @@ inline double lp(double x,double &z,double f,double dt){z+=(1-std::exp(-6.283185
 // Reduced-order RC feedback divider, with series presence rheostat and capacitor.
 struct PresenceNetwork {
  double depthLow=0; double capacitor=0; double keyDt=0,keyRf=0,keyRg=0,keyRp=0,keyC=0,rth=0,a=0,den=0;
- double process(double tap,double dt,double rf,double rg,double rp,double c,double depth=0){
-  depthLow+=(1-std::exp(-6.283185307*120.*dt))*(tap-depthLow);tap-=.75*std::clamp(depth,0.,1.)*depthLow;
+ double process(double tap,double dt,double rf,double rg,double rp,double c,double depth=0,double depthStrength=.75){
+  depthLow+=(1-std::exp(-6.283185307*120.*dt))*(tap-depthLow);tap-=depthStrength*std::clamp(depth,0.,1.)*depthLow;
   if(dt!=keyDt||rf!=keyRf||rg!=keyRg||rp!=keyRp||c!=keyC){keyDt=dt;keyRf=rf;keyRg=rg;keyRp=rp;keyC=c;rth=rf*rg/(rf+rg);a=dt/c;den=rth+rp+a;}
   const double vth=tap*rg/(rf+rg), i=(vth-capacitor)/den;
   capacitor+=a*i;
@@ -272,7 +272,7 @@ template<bool LightSolver> struct EngineImpl {
  if(freezeSupply)supply=testSupply;
  testScreenResidual=0.;
 #endif
- double feedback=(controls.disableFeedback||activePower==PowerModel::RectoModern||activePower==PowerModel::AC30||(m==PowerModel::AC50&&!controls.ac50Modern))?0.:presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?((controls.powerTrial&1048576)?470000.:(controls.powerTrial&524288)?330000.:(controls.powerTrial&262144)?220000.:(controls.ac50Damping<=.5?180000.-120000.*clamp(controls.ac50Damping,0.,.5):140000.-40000.*clamp(controls.ac50Damping,.5,1.))):m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:((m==PowerModel::RectoVintage&&(controls.powerTrial&64))?90000.:q.feedbackR)),q.feedbackGround,coeff.presenceR,(m==PowerModel::RectoVintage&&(controls.powerTrial&64))?47e-9:q.presenceC,(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))&&!(controls.powerTrial&2097152)?controls.resonance:0.);
+ double feedback=(controls.disableFeedback||activePower==PowerModel::RectoModern||activePower==PowerModel::AC30||(m==PowerModel::AC50&&!controls.ac50Modern))?0.:presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?((controls.powerTrial&1048576)?470000.:(controls.powerTrial&524288)?330000.:(controls.powerTrial&262144)?220000.:(controls.ac50Damping<=.5?180000.-120000.*clamp(controls.ac50Damping,0.,.5):140000.-40000.*clamp(controls.ac50Damping,.5,1.))):m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:((m==PowerModel::RectoVintage&&(controls.powerTrial&64))?90000.:q.feedbackR)),q.feedbackGround,coeff.presenceR,(m==PowerModel::RectoVintage&&(controls.powerTrial&64))?47e-9:(m==PowerModel::AC50&&controls.ac50Modern?220e-9:q.presenceC),(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))&&!(controls.powerTrial&2097152)?controls.resonance:0.,m==PowerModel::AC50&&controls.ac50Modern?.95:.75);
  double d1,d2;if(controls.inverterOnly){splitPhase(v,0.,m,ps,controls.eco,d1,d2);return (d1-d2)/100.*0.251188643150958;}splitPhase(v,feedback,m,ps,controls.eco,d1,d2);
  if(m==PowerModel::AC30){d1=-d1;d2=-d2; // Physical plate AC polarity; native open loop has no feedback sign dependency.
  double diff=d1-d2;double sourceR=100000.;double a=coeff.cutA;double i=(diff-cutState)/coeff.cutDen;cutState+=a*i;d1-=i*sourceR*.5;d2+=i*sourceR*.5;}
@@ -363,7 +363,7 @@ template<bool LightSolver> struct EngineImpl {
  ++auditFeedbackCalls;
 #endif
  pi=oldPI;rectoFilterA=oldFA;rectoFilterB=oldFB;piSupplyNode=oldPiSupplyNode;presenceNet=oldPresence;economyLow=low;economyCap=cap;economyInd=ind;economyCoil=coil;cutState=cut;modernState=modern;
- double feedback=closed?presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?((controls.powerTrial&1048576)?470000.:(controls.powerTrial&524288)?330000.:(controls.powerTrial&262144)?220000.:(controls.ac50Damping<=.5?180000.-120000.*clamp(controls.ac50Damping,0.,.5):140000.-40000.*clamp(controls.ac50Damping,.5,1.))):m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:((m==PowerModel::RectoVintage&&(controls.powerTrial&64))?90000.:q.feedbackR)),q.feedbackGround,coeff.presenceR,(m==PowerModel::RectoVintage&&(controls.powerTrial&64))?47e-9:q.presenceC,(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))&&!(controls.powerTrial&2097152)?controls.resonance:0.):0.;
+ double feedback=closed?presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?((controls.powerTrial&1048576)?470000.:(controls.powerTrial&524288)?330000.:(controls.powerTrial&262144)?220000.:(controls.ac50Damping<=.5?180000.-120000.*clamp(controls.ac50Damping,0.,.5):140000.-40000.*clamp(controls.ac50Damping,.5,1.))):m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:((m==PowerModel::RectoVintage&&(controls.powerTrial&64))?90000.:q.feedbackR)),q.feedbackGround,coeff.presenceR,(m==PowerModel::RectoVintage&&(controls.powerTrial&64))?47e-9:(m==PowerModel::AC50&&controls.ac50Modern?220e-9:q.presenceC),(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))&&!(controls.powerTrial&2097152)?controls.resonance:0.,m==PowerModel::AC50&&controls.ac50Modern?.95:.75):0.;
  double a,b;splitPhase(input,feedback,m,ps,true,a,b);
  if(m==PowerModel::VHT&&controls.vhtBuffered){a=vhtDriver(a);b=vhtDriver(b);}
  if(m==PowerModel::AC30){double i=(a-b-cutState)/coeff.cutDen;cutState+=coeff.cutA*i;a-=i*50000.;b+=i*50000.;}
