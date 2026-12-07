@@ -2,6 +2,10 @@
 #include "Amp.h"
 #include <vector>
 #include <algorithm>
+#include <thread>
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
 namespace uhg::processing {
 constexpr double pi=3.141592653589793;
 struct FIR {
@@ -24,7 +28,12 @@ struct Resampler {
   template<class F> void down(double x,double y,F emit){if(iir)emit(.5*(branch(x,true)+branch(y,false)));else fir.down(x,y,emit);}
 };
 template<class E> struct Split {
-  E pre,power; Resampler up[3],mid[3],out[3]; int pf,wf; double dc=0,alpha;
+  E pre,power; std::thread worker; std::mutex mutex; std::condition_variable cv; bool quit=false, pending=false; std::atomic<int> ready{0}; const float* input=nullptr; int count=0, filter=0; std::vector<double> volts;
+ ~Split(){stop();}
+ void stop(){if(worker.joinable()){{std::lock_guard<std::mutex> l(mutex);quit=true;}cv.notify_one();worker.join();}quit=false;pending=false;}
+ void start(int capacity){stop();volts.resize(size_t(capacity)*8);worker=std::thread([this]{for(;;){std::unique_lock<std::mutex> l(mutex);cv.wait(l,[this]{return quit||pending;});if(quit)return;pending=false;l.unlock();aaTrial=filter;for(int i=0;i<count;++i){first(input[i],&volts[size_t(i)*8]);ready.store(i+1,std::memory_order_release);}aaTrial=0;}});}
+ bool parallel(float* x,int n,int aa){if(!worker.joinable()||size_t(n)*8>volts.size())return false;{std::lock_guard<std::mutex> l(mutex);input=x;count=n;filter=aa;ready.store(0,std::memory_order_relaxed);pending=true;}cv.notify_one();for(int i=0;i<n;++i){while(ready.load(std::memory_order_acquire)<=i)std::this_thread::yield();double y=second(&volts[size_t(i)*8]);x[i]=std::isfinite(y)?float(y):0.f;}return true;}
+ Resampler up[3],mid[3],out[3]; int pf,wf; double dc=0,alpha;
   Split()=default;
  void prepare(double rate,int p,int w,bool iir){pf=p;wf=w;alpha=1-exp(-2*pi*8/rate);dc=0;for(int j=0;j<3;++j){up[j]=Resampler{};mid[j]=Resampler{};out[j]=Resampler{};up[j].iir=mid[j].iir=out[j].iir=iir;}pre.prepare(rate*pf);power.prepare(rate*wf);}
    void first(double x,double* dst){double u[8]{x},tmp[8]{};for(int n=1,j=0;n<pf;n*=2,++j){int k=0;for(int i=0;i<n;++i)up[j].up(u[i],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+2*n,u);}for(int i=0;i<pf;++i)u[i]=pre.step(u[i],false,true);for(int n=pf,j=0;n>wf;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)mid[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);}std::copy(u,u+wf,dst);}
