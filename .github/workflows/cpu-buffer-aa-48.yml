@@ -18,6 +18,49 @@ jobs:
       - shell: bash
         run: |
           set -e
+          cat > patch.py <<'PY'
+          p='Preamp.h'
+          s=open(p).read()
+          def rep(a,b):
+            global s
+            assert s.count(a)==1,(a,s.count(a))
+            s=s.replace(a,b)
+          rep('struct PreampStage {', '''inline int aaTrial=0,aaOrder=2;
+          struct AuditAA {
+            double z1=0,z2=0,b0=0,b1=0,b2=0,a1=0,a2=0,lastDt=0,lastFc=0;int lastOrder=0;
+            double run(double x,double dt,double fc){
+              if(!aaTrial)return x;
+              if(dt!=lastDt||fc!=lastFc||aaOrder!=lastOrder){
+                double k=std::tan(3.141592653589793*std::min(fc*dt,.49));
+                if(aaOrder==1){b0=b1=k/(1+k);b2=a2=0;a1=(k-1)/(k+1);}
+                else{double d=1+1.414213562373095*k+k*k;b0=k*k/d;b1=2*b0;b2=b0;a1=2*(k*k-1)/d;a2=(1-1.414213562373095*k+k*k)/d;}
+                z1=x*(1-b0);z2=x*(b2-a2);lastDt=dt;lastFc=fc;lastOrder=aaOrder;
+              }
+              double y=b0*x+z1;z1=b1*x-a1*y+z2;z2=b2*x-a2*y;return y;
+            }
+          };
+          inline double aaInputFc(){return aaTrial==1?12000.:aaTrial==2?10000.:8000.;}
+          inline double aaStageFc(){return aaTrial==1?18000.:aaTrial==2?14000.:12000.;}
+          struct PreampStage { AuditAA aa;''')
+          rep(' if(koren)eco=false;', ' in=aa.run(in,dt,aaStageFc());if(koren)eco=false;')
+          rep('struct AC50Triode {','struct AC50Triode { AuditAA aa;')
+          rep(' if(!ready){current=solveCurrent(0,supply,0,rp+rk,rk,0);',' grid=aa.run(grid,dt,aaStageFc());if(!ready){current=solveCurrent(0,supply,0,rp+rk,rk,0);')
+          open(p,'w').write(s)
+          PY
+          python patch.py
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('Amp.h');s=p.read_text()
+          anchor='double v=externalPreamp?x:x*5.493063;'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,anchor+' if(!externalPreamp&&!controls.powerOnly&&!controls.inverterOnly)v=auditInput.run(v,dt,aaInputFc());')
+          anchor='}else if(!externalPreamp&&!controls.benchDirect)v*=smoothMaster(controls.master);'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,'v=auditOutput.run(v,dt,aaStageFc());'+anchor)
+          s=s.replace(' Circuit circuit; Controls controls;', ' AuditAA auditInput,auditOutput; Circuit circuit; Controls controls;')
+          s=s.replace('void reset(){sagCurrentSum','void reset(){auditInput={};auditOutput={};sagCurrentSum')
+          p.write_text(s)
+          PY
           cat > bench.cpp <<'CPP'
           #define NOMINMAX
           #include <windows.h>
@@ -43,18 +86,18 @@ jobs:
           };
           double cpu(){FILETIME a,b,c,d;GetThreadTimes(GetCurrentThread(),&a,&b,&c,&d);ULARGE_INTEGER k,u;k.LowPart=c.dwLowDateTime;k.HighPart=c.dwHighDateTime;u.LowPart=d.dwLowDateTime;u.HighPart=d.dwHighDateTime;return double(k.QuadPart+u.QuadPart)*1e-7;}
           template<class E> void run(int model,int mode){
-            for(int factor:{1,2,4,8,16})for(int block:{16,32,64,128,256,512,1024})for(int rep=0;rep<3;++rep){
-              E e;e.controls.eco=mode==1;e.controls.light=mode==2;e.controls.maxAccuracy=mode==3;e.controls.preamp=PreampModel::Marshall;e.controls.linkPower=false;e.controls.power=static_cast<PowerModel>(model);e.controls.ac50Modern=model==8;e.controls.gain=.5;e.controls.master=.5;e.prepare(48000*factor);
+            for(int factor:{1,2,4,8,16})for(int trial:{0,1,2,3})for(int order:{1,2})for(int block:{16,32,64,128,256,512,1024})for(int rep=0;rep<3;++rep){
+              if((trial==0&&order==1)||(trial!=0&&factor>2))continue;aaTrial=trial;aaOrder=order;E e;e.controls.eco=mode==1;e.controls.light=mode==2;e.controls.maxAccuracy=mode==3;e.controls.preamp=PreampModel::Marshall;e.controls.linkPower=false;e.controls.power=static_cast<PowerModel>(model);e.controls.ac50Modern=model==8;e.controls.gain=.5;e.controls.master=.5;e.prepare(48000*factor);
               Half ups[4],outs[4];
               auto tick=[&](double x){if(factor==1)return e.process(x);double u[16]{},v[16]{},tmp[16]{};u[0]=x;for(int n=1,stage=0;n<factor;n*=2,++stage){int j=0;for(int k=0;k<n;++k)ups[stage].up(u[k],[&](double a){tmp[j++]=a;});std::copy(tmp,tmp+2*n,u);}for(int k=0;k<factor;++k)v[k]=e.process(u[k]);for(int n=factor,stage=0;n>1;n/=2,++stage){int j=0;for(int k=0;k<n;k+=2)outs[stage].down(v[k],v[k+1],[&](double a){tmp[j++]=a;});std::copy(tmp,tmp+n/2,v);}return v[0];};
               std::vector<double> x(48000);for(int i=0;i<48000;++i)x[i]=.05*sin(2*pi*110*i/48000)+.025*sin(2*pi*997*i/48000);
               for(int i=0;i<12000;++i)tick(x[i]);int n=48000/block*block;double sum=0,peak=0;bool finite=true;int misses=0;std::vector<double> times;times.reserve(n/block);double c=cpu();auto start=std::chrono::steady_clock::now();
               for(int i=0;i<n;i+=block){auto a=std::chrono::steady_clock::now();for(int j=0;j<block;++j){double y=tick(x[i+j]);finite &= std::isfinite(y);sum+=y;}double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-a).count();times.push_back(sec);peak=std::max(peak,sec);misses+=sec>block/48000.;}
               double wall=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count(),ct=cpu()-c;std::sort(times.begin(),times.end());double deadline=block/48000.;
-              std::cout<<model<<','<<mode<<','<<factor<<','<<block<<','<<rep<<','<<ct/n*1e9<<','<<wall/n*1e9<<','<<ct/n*48000*100<<','<<wall/n*48000*100<<','<<peak/deadline*100<<','<<times[size_t(.99*(times.size()-1))]/deadline*100<<','<<misses<<','<<finite<<','<<sum<<'\n';
+              std::cout<<model<<','<<mode<<','<<factor<<','<<trial<<','<<order<<','<<block<<','<<rep<<','<<ct/n*1e9<<','<<wall/n*1e9<<','<<ct/n*48000*100<<','<<wall/n*48000*100<<','<<peak/deadline*100<<','<<times[size_t(.99*(times.size()-1))]/deadline*100<<','<<misses<<','<<finite<<','<<sum<<'\n';
             }
           }
-          int main(int argc,char**argv){int m=atoi(argv[1]);std::cout<<"model,mode,factor,buffer,rep,cpu_ns_sample,wall_ns_sample,cpu_pct_one_core,wall_pct_deadline,peak_block_pct,p99_block_pct,misses,finite,checksum\n";run<Engine>(m,0);run<Engine>(m,1);run<LightEngine>(m,2);run<Engine>(m,3);}
+          int main(int argc,char**argv){int m=atoi(argv[1]);std::cout<<"model,mode,factor,filter_trial,filter_order,buffer,rep,cpu_ns_sample,wall_ns_sample,cpu_pct_one_core,wall_pct_deadline,peak_block_pct,p99_block_pct,misses,finite,checksum\n";run<Engine>(m,0);run<Engine>(m,1);run<LightEngine>(m,2);run<Engine>(m,3);}
           CPP
           MSYS2_ARG_CONV_EXCL="*" cl.exe /nologo /std:c++17 /O2 /EHsc /fp:precise /Fe:bench.exe bench.cpp
           ./bench.exe ${{ matrix.model }} > matrix.csv
