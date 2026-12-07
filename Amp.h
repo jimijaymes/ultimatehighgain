@@ -64,9 +64,10 @@ struct Triode {
 // r=z/S, w=U/(S/mu), k=K*(S/mu)^1.5.
 struct LightEmissionTable {
  static constexpr int W=257,K=129;
- std::array<float,W*K> r{};
- LightEmissionTable(){for(int j=0;j<K;++j){double k=std::expm1(j*std::log(65.)/(K-1));for(int i=0;i<W;++i){double w=16.*i/(W-1),lo=0,hi=1;for(int n=0;n<28;++n){double x=(lo+hi)*.5,u=std::max(0.,w+x-1.);if(x+k*x*u*std::sqrt(u)>1)hi=x;else lo=x;}r[j*W+i]=float((lo+hi)*.5);}}}
- double get(double w,double k)const{double x=w*(W-1)/16.,y=std::log1p(k)*(K-1)/std::log(65.);int i=std::min(W-2,int(x)),j=std::min(K-2,int(y));double f=x-i,g=y-j;return (1-g)*(r[j*W+i]*(1-f)+r[j*W+i+1]*f)+g*(r[(j+1)*W+i]*(1-f)+r[(j+1)*W+i+1]*f);}
+ std::array<float,W*K> r{}; std::array<double,65537> axis{};
+ LightEmissionTable(){for(size_t i=0;i<axis.size();++i)axis[i]=std::log1p(double(i)/1024.)*(K-1)/std::log(65.);for(int j=0;j<K;++j){double k=std::expm1(j*std::log(65.)/(K-1));for(int i=0;i<W;++i){double w=16.*i/(W-1),lo=0,hi=1;for(int n=0;n<28;++n){double x=(lo+hi)*.5,u=std::max(0.,w+x-1.);if(x+k*x*u*std::sqrt(u)>1)hi=x;else lo=x;}r[j*W+i]=float((lo+hi)*.5);}}}
+ double axisCoordinate(double k)const{double p=k*1024.;int i=std::min(65535,int(p));return axis[i]+(axis[i+1]-axis[i])*(p-i);}
+ double get(double w,double k)const{double x=w*(W-1)/16.,y=axisCoordinate(k);int i=std::min(W-2,int(x)),j=std::min(K-2,int(y));double f=x-i,g=y-j;return (1-g)*(r[j*W+i]*(1-f)+r[j*W+i+1]*f)+g*(r[(j+1)*W+i]*(1-f)+r[(j+1)*W+i+1]*f);}
 };
 inline const LightEmissionTable lightEmission{};
 template<bool LightSolver> struct EngineImpl {
