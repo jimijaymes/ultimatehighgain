@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 945a3986d7668dec5ed3c62038111495f28b72c7
+          ref: 0e063a6ace966223e7df86d9e291d983c9c521ec
           fetch-depth: 0
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
