@@ -70,7 +70,7 @@ class Processor final : public juce::AudioProcessor {
  knobs[2].label.setText(amp==5&&ac==0?"Normal Bass":"Bass",juce::dontSendNotification);
  knobs[4].label.setText(amp==5&&ac==0?"Normal Treble":"Treble",juce::dontSendNotification);
  knobs[11].label.setText("Brilliant Bass",juce::dontSendNotification);knobs[12].label.setText("Brilliant Treble",juce::dontSendNotification);
- if(amp==5){c(18);c(37);for(int i=26;i<=30;++i)c(i);if(ac==0){for(int i=31;i<=36;++i)c(i);k(11);k(12);}if(ac==1){c(19);c(20);c(21);c(40);}if(ac==2){for(int i:{20,21,22,23,24,25,39,40,41,42,46})c(i);}
+ if(amp==5){c(18);c(37);for(int i=26;i<=30;++i)c(i);if(ac==0){for(int i=31;i<=36;++i)c(i);k(11);k(12);}if(ac==1){c(19);c(20);c(21);c(40);}if(ac==2){for(int i:{40,41,42,46})c(i);}
  const char* names[]={"Bright","Shift","Depth","EQ","Bypass"};for(int i=0;i<5;++i){choices[26+i].label.setText(juce::String(ac==0?"Normal ":"")+names[i],juce::dontSendNotification);choices[31+i].label.setText(juce::String("Brilliant ")+names[i],juce::dontSendNotification);}}
  toggles[0].button.setButtonText("Extra gain stage");toggles[1].button.setButtonText("Marshall low input");
  knobs[8].label.setText(amp==0?"Volume":"Channel volume",juce::dontSendNotification);
