@@ -60,7 +60,7 @@ class Processor final : public juce::AudioProcessor {
  for(int i:{0,1,5,6,10,11,47,48})c(i);t(2);
  if(amp==0){c(2);c(13);if(jose){c(7);c(8);c(9);c(12);t(0);if(hbe){c(45);t(10);}}else t(1);}
  if(amp==1){c(7);c(8);c(13);}
- if(amp==2){for(int i:{14,15,16})c(i);int a=(int)p.v("Recto architecture");choices[15].box.changeItemText(1,a==0?"Orange":a==1?"Channel 2":"Channel 3");choices[15].box.changeItemText(2,a==0?"Red":a==1?"Channel 3":"Channel 4");choices[16].box.setItemEnabled(3,a==1);}
+ if(amp==2){c(14);c(16);if((int)p.v("Recto architecture")!=1)c(15);int a=(int)p.v("Recto architecture");choices[15].box.changeItemText(1,a==0?"Orange":a==1?"Channel 2":"Channel 3");choices[15].box.changeItemText(2,a==0?"Red":a==1?"Channel 3":"Channel 4");choices[16].box.setItemEnabled(3,a==1);}
  if(amp==4||power==5)c(4);if(amp==3)for(int i=6;i<10;++i)t(i);
  if(power==2||power==3||power==6){t(3);t(4);}if(power==7)c(17);
  if(power==8){c(43);c(44);if(p.v("AC50 power mode")>.5)k(13);}
