@@ -1,0 +1,88 @@
+name: Preamp low rate antialias filter audit
+on:
+  push:
+    paths: ['.github/workflows/preamp-low-rate-aa.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10,11,12,13]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a3d2a2b8b5e317cf664729d2f3bf39248a6921a8
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: bash
+        run: |
+          set -e
+          cat > patch.py <<'PY'
+          p='Preamp.h'
+          s=open(p).read()
+          def rep(a,b):
+            global s
+            assert s.count(a)==1,(a,s.count(a))
+            s=s.replace(a,b)
+          rep('struct PreampStage {', '''inline int aaTrial=0,aaOrder=2;
+          struct AuditAA {
+            double z1=0,z2=0,b0=0,b1=0,b2=0,a1=0,a2=0,lastDt=0,lastFc=0;int lastOrder=0;
+            double run(double x,double dt,double fc){
+              if(!aaTrial)return x;
+              if(dt!=lastDt||fc!=lastFc||aaOrder!=lastOrder){
+                double k=std::tan(3.141592653589793*std::min(fc*dt,.49));
+                if(aaOrder==1){b0=b1=k/(1+k);b2=a2=0;a1=(k-1)/(k+1);}
+                else{double d=1+1.414213562373095*k+k*k;b0=k*k/d;b1=2*b0;b2=b0;a1=2*(k*k-1)/d;a2=(1-1.414213562373095*k+k*k)/d;}
+                z1=x*(1-b0);z2=x*(b2-a2);lastDt=dt;lastFc=fc;lastOrder=aaOrder;
+              }
+              double y=b0*x+z1;z1=b1*x-a1*y+z2;z2=b2*x-a2*y;return y;
+            }
+          };
+          inline double aaInputFc(){return aaTrial==1?12000.:aaTrial==2?10000.:8000.;}
+          inline double aaStageFc(){return aaTrial==1?18000.:aaTrial==2?14000.:12000.;}
+          struct PreampStage { AuditAA aa;''')
+          rep(' if(koren)eco=false;', ' in=aa.run(in,dt,aaStageFc());if(koren)eco=false;')
+          rep('struct AC50Triode {','struct AC50Triode { AuditAA aa;')
+          rep(' if(!ready){current=solveCurrent(0,supply,0,rp+rk,rk,0);',' grid=aa.run(grid,dt,aaStageFc());if(!ready){current=solveCurrent(0,supply,0,rp+rk,rk,0);')
+          open(p,'w').write(s)
+          PY
+          python patch.py
+          cat > bench.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <vector>
+          #include <complex>
+          #include <chrono>
+          using namespace uhg;
+          constexpr double pi=3.141592653589793;
+          // Windowed sinc decimation for the high-rate reference; same cabinet proxy for all.
+          double sinc(double x){return std::abs(x)<1e-12?1:sin(pi*x)/(pi*x);}
+          template<class E> void run(int model,int rate,int factor,int trial,int order,double gain,int hz,double drive){
+            aaTrial=trial;aaOrder=order;E e;e.controls.preamp=static_cast<PreampModel>(std::min(model,11));e.controls.ac50.architecture=model>=11?model-11:0;e.controls.gain=gain;e.controls.master=.5;e.prepare(rate*factor);
+            AuditAA input,output;int n=rate/10, pad=128*factor;std::vector<double> raw(n*factor+2*pad),y(n);
+            auto sample=[&](int i){return drive*sin(2*pi*hz*i/(rate*factor));};
+            for(int i=-rate*factor/5;i<-pad;++i){double x=input.run(sample(i),e.dt,aaInputFc());output.run(e.step(x,false,true),e.dt,aaStageFc());}
+            auto t=std::chrono::steady_clock::now();
+            for(int i=0;i<(int)raw.size();++i){double x=input.run(sample(i-pad),e.dt,aaInputFc());raw[i]=output.run(e.step(x,false,true),e.dt,aaStageFc());}
+            double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-t).count()/raw.size()*factor;
+            std::vector<double> h(2*pad+1);double sum=0;
+            for(int k=-pad;k<=pad;++k){double w=.42+.5*cos(pi*k/pad)+.08*cos(2*pi*k/pad);h[k+pad]=.9/factor*sinc(.9*k/factor)*w;sum+=h[k+pad];}
+            for(int i=0;i<n;++i){if(factor==1)y[i]=raw[i+pad];else for(int k=-pad;k<=pad;++k)y[i]+=raw[i*factor+pad+k]*h[k+pad]/sum;}
+            // Coherent DFT: report harmonic and nonharmonic energy, raw and cabinet-weighted.
+            double total=0,alias=0,ct=0,ca=0,fund=0,dc=0;bool finite=true;
+            for(double v:y){dc+=v/n;finite &= std::isfinite(v);}
+            for(int bin=1;bin<=n/2;++bin){double f=double(bin)*rate/n;if(f>20000)break;double a=0,b=0;for(int i=0;i<n;++i){double p=2*pi*bin*i/n;a+=y[i]*cos(p);b+=y[i]*sin(p);}double power=2*(a*a+b*b)/(double(n)*n);double weight=1/(1+pow(f/5500.,8));total+=power;ct+=power*weight;if(bin%(hz/10)!=0){alias+=power;ca+=power*weight;}if(bin==hz/10)fund=power;}
+            std::cout<<model<<','<<rate<<','<<factor<<','<<trial<<','<<order<<','<<gain<<','<<hz<<','<<drive<<','<<ns<<','<<total<<','<<alias<<','<<ct<<','<<ca<<','<<fund<<','<<dc<<','<<finite<<"\n";
+          }
+          int main(int argc,char**argv){std::cout<<std::setprecision(17);int m=atoi(argv[1]);for(int rate:{44100,48000,96000})for(double gain:{.3,.9})for(int hz:{1100,3100,5300})for(double drive:{.04,.2}){for(int f:{1,2,4,16})run<LightEngine>(m,rate,f,0,2,gain,hz,drive);for(int f:{1,2})for(int trial:{1,2,3})for(int order:{1,2})run<LightEngine>(m,rate,f,trial,order,gain,hz,drive);}}
+          CPP
+          MSYS2_ARG_CONV_EXCL="*" cl.exe /nologo /std:c++17 /O2 /EHsc /fp:precise bench.cpp
+          echo 'model,rate,factor,trial,order,gain,hz,drive,wall_ns_host_sample,raw_power,raw_nonharmonic,cab_power,cab_nonharmonic,fundamental_power,dc,finite' > aa.csv
+          ./bench.exe ${{ matrix.model }} >> aa.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: preamp-aa-${{ matrix.model }}
+          path: aa.csv
