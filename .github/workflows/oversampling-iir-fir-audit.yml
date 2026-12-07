@@ -1,0 +1,109 @@
+name: Matched FIR IIR quality and ringing audit
+on:
+  push:
+    paths: ['.github/workflows/oversampling-iir-fir-audit.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10,11,12,13]
+        equation: [0,1]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f10e3a41c98dd3d820e607c2cbb369419349539d
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Expose exact preamp voltage interface in audit copy
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('Amp.h');s=p.read_text()
+          assert 'double step(double x)' in s
+          s=s.replace('double step(double x)','double step(double x, bool externalPreamp=false)')
+          s=s.replace('if(!controls.powerOnly&&!controls.inverterOnly){','if(!externalPreamp&&!controls.powerOnly&&!controls.inverterOnly){',1)
+          s=s.replace('}else if(!controls.benchDirect)v*=smoothMaster(controls.master);','}else if(!externalPreamp&&!controls.benchDirect)v*=smoothMaster(controls.master);',1)
+          s=s.replace('double preampOnlyStep(double x){double v=x*(.775*std::sqrt(2.)/std::pow(10.,-14./20.));','double preampOnlyStep(double x){double v=x*5.493063;')
+          s=s.replace('return 0.251188643150958*v/30.;}', 'return v;}')
+          p.write_text(s)
+          PY
+      - name: Benchmark filtered oversampling
+        shell: bash
+        run: |
+          cat > os.cpp <<'CPP'
+          #define NOMINMAX
+          #include <windows.h>
+          #include "Amp.h"
+          #include <vector>
+          #include <chrono>
+          #include <iostream>
+          #include <numeric>
+          #include <iomanip>
+          #include <complex>
+          using namespace uhg;
+          constexpr double pi=3.141592653589793;
+          struct FIR {
+            std::vector<double> h,z; size_t pos=0;
+            FIR(int factor){int half=32*factor;h.resize(2*half+1);z.resize(h.size());double sum=0;for(int i=-half;i<=half;++i){double fc=.45/factor;double w=.42+.5*cos(pi*i/half)+.08*cos(2*pi*i/half);double v=(i?sin(2*pi*fc*i)/(pi*i):2*fc)*w;h[i+half]=v;sum+=v;}for(double &v:h)v/=sum;}
+            double tick(double x){z[pos]=x;double y=0;size_t j=pos;for(double v:h){y+=v*z[j];j=j?j-1:z.size()-1;}pos=(pos+1)%z.size();return y;}
+          };
+          struct Half {
+            FIR f{2}; double z[129]{}; int pos=0;
+            Half(){double sum=0;for(int i=-64;i<=64;++i){double w=.42+.5*cos(pi*i/64)+.08*cos(2*pi*i/64);f.h[i+64]=(i?sin(pi*i/2)/(pi*i):.5)*w;sum+=f.h[i+64];}for(auto &v:f.h)v/=sum;}
+            double push(double x,bool output){z[pos]=x;double y=0;if(output){for(int k=1;k<129;k+=2)y+=f.h[k]*z[(pos-k+129)%129];y+=f.h[64]*z[(pos-64+129)%129];}pos=(pos+1)%129;return y;}
+            template<class F> void up(double x,F emit){z[pos]=2*x;double a=f.h[64]*z[(pos-64+129)%129];pos=(pos+1)%129;z[pos]=0;double b=0;for(int k=1;k<129;k+=2)b+=f.h[k]*z[(pos-k+129)%129];pos=(pos+1)%129;emit(a);emit(b);}
+            template<class F> void down(double a,double b,F emit){push(a,false);emit(push(b,true));}
+          };
+          struct AP {double x=0,y=0;double tick(double v,double a){double o=a*(v-y)+x;x=v;y=o;return o;}};
+          struct Resampler {
+            Half fir; AP a[3],b[3]; bool iir=false;
+            double branch(double x,bool odd){static constexpr double c[]={.036681502163648,.274631759379454,.561098969787919,.769741833862266,.892260818003879,.962094548378084};for(int k=0;k<3;++k)x=(odd?b[k]:a[k]).tick(x,c[2*k+odd]);return x;}
+            template<class F> void up(double x,F emit){if(iir){emit(branch(x,false));emit(branch(x,true));}else fir.up(x,emit);}
+            template<class F> void down(double x,double y,F emit){if(iir)emit(.5*(branch(x,true)+branch(y,false)));else fir.down(x,y,emit);}
+          };
+          double cpu(){FILETIME a,b,c,d;GetProcessTimes(GetCurrentProcess(),&a,&b,&c,&d);ULARGE_INTEGER k,u;k.LowPart=c.dwLowDateTime;k.HighPart=c.dwHighDateTime;u.LowPart=d.dwLowDateTime;u.HighPart=d.dwHighDateTime;return 100.*(k.QuadPart+u.QuadPart);}
+          template<class E> void run(int model,int eq){
+            std::cout<<std::setprecision(12)<<"model,mode,pre_factor,power_factor,filter,input,gain,master,hz,wall_ns_sample,cpu_ns_sample,max_block32_us,fundamental,phase_rad,thd,nonharmonic,finite,impulse_peak_sample,energy_centroid_samples,prepeak_energy_ratio,postpeak_energy_ratio,settle_sample,dc_group_delay_samples\n";
+            for(int quality=0;quality<4;++quality)for(int filter:{1,2}){
+              int pf=quality==0?2:quality==1?4:8,wf=quality==0?1:quality==3?4:2;
+              for(double input:{.2,1.0})for(double gain:{.5,1.})for(double master:{.2,1.})for(int hz:{100,1000,3100,5300,7100}){
+                int rate=48000; E pre,power;auto &c=pre.controls;c.preamp=static_cast<PreampModel>(std::min(model,11));c.ac50.architecture=std::max(0,model-11);c.gain=gain;c.master=master;c.joseGain2=.7;power.controls=c;
+                pre.prepare(rate*pf);power.prepare(rate*wf);
+                Resampler ups[4],mids[4],outs[4];for(int j=0;j<4;++j)ups[j].iir=mids[j].iir=outs[j].iir=filter==2;
+                auto tick=[&](double x,bool linear=false){
+                  double u[16]{},v[16]{},tmp[16]{};u[0]=x;
+                for(int n=1,stage=0;n<pf;n*=2,++stage){int j=0;for(int k=0;k<n;++k)ups[stage].up(u[k],[&](double a){tmp[j++]=a;});std::copy(tmp,tmp+2*n,u);}
+                if(pf==wf){for(int k=0;k<pf;++k)v[k]=pre.process(u[k]);}
+                else {for(int k=0;k<pf;++k)v[k]=linear?u[k]:pre.preampOnlyStep(u[k])/5.493063;
+                  for(int n=pf,stage=0;n>wf;n/=2,++stage){int j=0;for(int k=0;k<n;k+=2)mids[stage].down(v[k],v[k+1],[&](double a){tmp[j++]=a;});std::copy(tmp,tmp+n/2,v);}
+                  for(int k=0;k<wf;++k)if(!linear)v[k]=power.step(v[k],true);
+                }
+                for(int n=wf,stage=0;n>1;n/=2,++stage){int j=0;for(int k=0;k<n;k+=2)outs[stage].down(v[k],v[k+1],[&](double a){tmp[j++]=a;});std::copy(tmp,tmp+n/2,v);}
+                return v[0];
+                };
+                std::vector<double> impulse(2048);for(int i=0;i<2048;++i)impulse[i]=tick(i==0?1.:0.,true);
+                int peak=0,settle=0;double energy=0,centroid=0,before=0,after=0,dc=0,moment=0;
+                for(int i=0;i<2048;++i)if(std::abs(impulse[i])>std::abs(impulse[peak]))peak=i;
+                for(int i=0;i<2048;++i){double e=impulse[i]*impulse[i];energy+=e;centroid+=i*e;dc+=impulse[i];moment+=i*impulse[i];if(i<peak)before+=e;if(i>peak)after+=e;if(std::abs(impulse[i])>std::abs(impulse[peak])*1e-4)settle=i;}
+                int n=4800,warm=14400;double scale=std::sqrt(2.)/5.493063;
+                auto x=[&](int i){return input*scale*sin(2*pi*hz*i/rate);};
+                for(int i=0;i<warm;++i)tick(x(i));
+                std::vector<double> y(n);auto start=std::chrono::steady_clock::now();double cp=cpu(),worst=0;for(int rep=0;rep<8;++rep)for(int i=0;i<n;){auto a=std::chrono::steady_clock::now();int end=std::min(n,i+32);for(;i<end;++i)y[i]=tick(x(i+warm+rep*n));worst=std::max(worst,std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-a).count());}cp=(cpu()-cp)/(8*n);double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/(8*n);
+                double mean=std::accumulate(y.begin(),y.end(),0.)/n,sq=0,fund=0,harm=0,phase=0;bool finite=true;
+                for(double v:y){sq+=(v-mean)*(v-mean)/n;finite&=std::isfinite(v);}
+                for(int k=1;k*hz<rate/2;++k){double a=0,b=0;for(int i=0;i<n;++i){double ph=2*pi*hz*k*i/rate;a+=y[i]*cos(ph);b+=y[i]*sin(ph);}double p=2*(a*a+b*b)/(double(n)*n);if(k==1){fund=p;phase=atan2(a,b);}else harm+=p;}
+                std::cout<<model<<','<<eq<<','<<pf<<','<<wf<<','<<filter<<','<<input<<','<<gain<<','<<master<<','<<hz<<','<<ns<<','<<cp<<','<<worst<<','<<sqrt(fund)<<','<<phase<<','<<sqrt(harm/std::max(1e-30,fund))<<','<<sqrt(std::max(0.,sq-fund-harm)/std::max(1e-30,fund))<<','<<finite<<','<<peak<<','<<centroid/energy<<','<<before/energy<<','<<after/energy<<','<<settle<<','<<moment/dc<<'\n';
+              }
+            }
+          }
+          int main(int argc,char**argv){int m=atoi(argv[1]),e=atoi(argv[2]);if(e)run<LightEngine>(m,e);else run<Engine>(m,e);}
+          CPP
+          MSYS2_ARG_CONV_EXCL="*" cl.exe /nologo /std:c++17 /O2 /EHsc /fp:precise /Fe:os.exe os.cpp
+          ./os.exe ${{ matrix.model }} ${{ matrix.equation }} > oversampling.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fir-iir-${{ matrix.model }}-${{ matrix.equation }}
+          path: oversampling.csv
