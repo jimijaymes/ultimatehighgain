@@ -1,0 +1,64 @@
+name: CPU buffer and anti-aliasing matrix 48 kHz
+on:
+  push:
+    paths: ['.github/workflows/cpu-buffer-aa-48.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,3,6,8]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0d331a36fc3f5c7f1f0740b8ff72bc29755b45aa
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: bash
+        run: |
+          set -e
+          cat > bench.cpp <<'CPP'
+          #define NOMINMAX
+          #include <windows.h>
+          #include "Amp.h"
+          #include <vector>
+          #include <chrono>
+          #include <iostream>
+          #include <numeric>
+          #include <iomanip>
+          using namespace uhg;
+          constexpr double pi=3.141592653589793;
+          struct FIR {
+            std::vector<double> h,z; size_t pos=0;
+            FIR(int factor){int half=32*factor;h.resize(2*half+1);z.resize(h.size());double sum=0;for(int i=-half;i<=half;++i){double fc=.45/factor;double w=.42+.5*cos(pi*i/half)+.08*cos(2*pi*i/half);double v=(i?sin(2*pi*fc*i)/(pi*i):2*fc)*w;h[i+half]=v;sum+=v;}for(double &v:h)v/=sum;}
+            double tick(double x){z[pos]=x;double y=0;size_t j=pos;for(double v:h){y+=v*z[j];j=j?j-1:z.size()-1;}pos=(pos+1)%z.size();return y;}
+          };
+          struct Half {
+            FIR f{2}; double z[129]{}; int pos=0;
+            Half(){double sum=0;for(int i=-64;i<=64;++i){double w=.42+.5*cos(pi*i/64)+.08*cos(2*pi*i/64);f.h[i+64]=(i?sin(pi*i/2)/(pi*i):.5)*w;sum+=f.h[i+64];}for(auto &v:f.h)v/=sum;}
+            double push(double x,bool output){z[pos]=x;double y=0;if(output){for(int k=1;k<129;k+=2)y+=f.h[k]*z[(pos-k+129)%129];y+=f.h[64]*z[(pos-64+129)%129];}pos=(pos+1)%129;return y;}
+            template<class F> void up(double x,F emit){z[pos]=2*x;double a=f.h[64]*z[(pos-64+129)%129];pos=(pos+1)%129;z[pos]=0;double b=0;for(int k=1;k<129;k+=2)b+=f.h[k]*z[(pos-k+129)%129];pos=(pos+1)%129;emit(a);emit(b);}
+            template<class F> void down(double a,double b,F emit){push(a,false);emit(push(b,true));}
+          };
+          double cpu(){FILETIME a,b,c,d;GetThreadTimes(GetCurrentThread(),&a,&b,&c,&d);ULARGE_INTEGER k,u;k.LowPart=c.dwLowDateTime;k.HighPart=c.dwHighDateTime;u.LowPart=d.dwLowDateTime;u.HighPart=d.dwHighDateTime;return double(k.QuadPart+u.QuadPart)*1e-7;}
+          template<class E> void run(int model,int mode){
+            for(int factor:{1,2,4,8,16})for(int block:{16,32,64,128,256,512,1024})for(int rep=0;rep<3;++rep){
+              E e;e.controls.eco=mode==1;e.controls.light=mode==2;e.controls.maxAccuracy=mode==3;e.controls.preamp=PreampModel::Marshall;e.controls.linkPower=false;e.controls.power=static_cast<PowerModel>(model);e.controls.ac50Modern=model==8;e.controls.gain=.5;e.controls.master=.5;e.prepare(48000*factor);
+              Half ups[4],outs[4];
+              auto tick=[&](double x){if(factor==1)return e.process(x);double u[16]{},v[16]{},tmp[16]{};u[0]=x;for(int n=1,stage=0;n<factor;n*=2,++stage){int j=0;for(int k=0;k<n;++k)ups[stage].up(u[k],[&](double a){tmp[j++]=a;});std::copy(tmp,tmp+2*n,u);}for(int k=0;k<factor;++k)v[k]=e.process(u[k]);for(int n=factor,stage=0;n>1;n/=2,++stage){int j=0;for(int k=0;k<n;k+=2)outs[stage].down(v[k],v[k+1],[&](double a){tmp[j++]=a;});std::copy(tmp,tmp+n/2,v);}return v[0];};
+              std::vector<double> x(48000);for(int i=0;i<48000;++i)x[i]=.05*sin(2*pi*110*i/48000)+.025*sin(2*pi*997*i/48000);
+              for(int i=0;i<12000;++i)tick(x[i]);int n=48000/block*block;double sum=0,peak=0;bool finite=true;int misses=0;std::vector<double> times;times.reserve(n/block);double c=cpu();auto start=std::chrono::steady_clock::now();
+              for(int i=0;i<n;i+=block){auto a=std::chrono::steady_clock::now();for(int j=0;j<block;++j){double y=tick(x[i+j]);finite &= std::isfinite(y);sum+=y;}double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-a).count();times.push_back(sec);peak=std::max(peak,sec);misses+=sec>block/48000.;}
+              double wall=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count(),ct=cpu()-c;std::sort(times.begin(),times.end());double deadline=block/48000.;
+              std::cout<<model<<','<<mode<<','<<factor<<','<<block<<','<<rep<<','<<ct/n*1e9<<','<<wall/n*1e9<<','<<ct/n*48000*100<<','<<wall/n*48000*100<<','<<peak/deadline*100<<','<<times[size_t(.99*(times.size()-1))]/deadline*100<<','<<misses<<','<<finite<<','<<sum<<'\n';
+            }
+          }
+          int main(int argc,char**argv){int m=atoi(argv[1]);std::cout<<"model,mode,factor,buffer,rep,cpu_ns_sample,wall_ns_sample,cpu_pct_one_core,wall_pct_deadline,peak_block_pct,p99_block_pct,misses,finite,checksum\n";run<Engine>(m,0);run<Engine>(m,1);run<LightEngine>(m,2);run<Engine>(m,3);}
+          CPP
+          MSYS2_ARG_CONV_EXCL="*" cl.exe /nologo /std:c++17 /O2 /EHsc /fp:precise /Fe:bench.exe bench.cpp
+          ./bench.exe ${{ matrix.model }} > matrix.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cpu-buffer-aa-${{ matrix.model }}
+          path: matrix.csv
