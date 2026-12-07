@@ -99,11 +99,27 @@ inline double korenResidualDerivative(double vp,double vg,double R,double cr){
  double de=(-R*L+vp*sig*600.*(-cr/q+vg*vp*R/(q*q*q)))/600.;
  return 2.8/1060.*std::pow(e,.4)*de-1.;
 }
-struct PreampStage {
+inline thread_local int aaTrial=0; inline constexpr int aaOrder=2;
+struct AuditAA {
+  double z1=0,z2=0,b0=0,b1=0,b2=0,a1=0,a2=0,lastDt=0,lastFc=0;int lastOrder=0;
+  double run(double x,double dt,double fc){
+    if(!aaTrial)return x;
+    if(dt!=lastDt||fc!=lastFc||aaOrder!=lastOrder){
+      double k=std::tan(3.141592653589793*std::min(fc*dt,.49));
+      if(aaOrder==1){b0=b1=k/(1+k);b2=a2=0;a1=(k-1)/(k+1);}
+      else{double d=1+1.414213562373095*k+k*k;b0=k*k/d;b1=2*b0;b2=b0;a1=2*(k*k-1)/d;a2=(1-1.414213562373095*k+k*k)/d;}
+      z1=x*(1-b0);z2=x*(b2-a2);lastDt=dt;lastFc=fc;lastOrder=aaOrder;
+    }
+    double y=b0*x+z1;z1=b1*x-a1*y+z2;z2=b2*x-a2*y;return y;
+  }
+};
+inline double aaInputFc(){return aaTrial==1?12000.:aaTrial==2?10000.:8000.;}
+inline double aaStageFc(){return aaTrial==1?18000.:aaTrial==2?14000.:12000.;}
+struct PreampStage { AuditAA aa;
  double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0; bool init=false;
  std::array<double,8> coeffKey{};bool coeffReady=false;double gc=0,gp=0,gr=0,gl=0,link=0,den=0,effective=0;
  double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false,bool peaveyPot=false,bool koren=false,double sourceR=0.,double extraGridLoad=0.,bool unifiedCathode=true){
- if(koren)eco=false;
+ in=aa.run(in,dt,aaStageFc());if(koren)eco=false;
  // Implicit coupling capacitor/grid leak and piecewise grid conduction.
  // Backward-Euler nodal solve: coupling cap, series peaker, pot and grid load.
  const double top=usePot?std::max(1.,potR*(1.-pot)):1.;
@@ -277,7 +293,7 @@ struct AC50Link {
  double i=g*(emf-w);double inputI=i;if(upPos>=0.){double wu=eu-i/(1./zup+gu);inputI=(eup-wu)/zup;upBrightCharge=(inputI+(upBright/dt)*upBrightCharge)*zu;}charge+=inputI*z0;peakCharge=(i+gp*peakCharge)*z2;brightCharge=(i+gb*brightCharge)*z3;gridHistory=v;return v;
  }
 };
-struct AC50Triode {
+struct AC50Triode { AuditAA aa;
  double cath=0,plate=0,follower=0,current=0;bool ready=false;
  // Warm-started safeguarded Newton solve, with analytic derivative of the existing triode law.
  bool useKoren=false;
@@ -288,7 +304,7 @@ struct AC50Triode {
  for(int n=0;n<16;++n){double vp=supply-base-resistance*i,vg=grid-base-cathR*i,u=std::max(0.,1.125+vg+2+(vp-250)/100),root=std::sqrt(u),knee=std::clamp(vp/10.,0.,1.);double f=K*u*root*knee-i;if(std::abs(f)<1e-10)break;if(f>0)lo=i;else hi=i;double d=1+1.5*K*root*(cathR+resistance/100)*knee;if(vp>0&&vp<10)d+=K*u*root*resistance/10.;double next=i+f/d;i=next>lo&&next<hi?next:(lo+hi)*.5;}return i;
  }
  double process(double grid,double supply,double dt,double rk,double ck,bool driveFollower=false,bool coupled=false,double rp=100000.){
- if(!ready){current=solveCurrent(0,supply,0,rp+rk,rk,0);cath=current*rk;plate=supply-current*100000.;follower=plate;ready=true;}
+ grid=aa.run(grid,dt,aaStageFc());if(!ready){current=solveCurrent(0,supply,0,rp+rk,rk,0);cath=current*rk;plate=supply-current*100000.;follower=plate;ready=true;}
  double base=0,cr=rk;if(ck>0){double h=dt/ck,den=1+h/rk;base=cath/den;cr=h/den;}
  // Default: original independent gain-stage and follower approach.
  current=solveCurrent(grid,supply,base,rp+cr,cr,current);
