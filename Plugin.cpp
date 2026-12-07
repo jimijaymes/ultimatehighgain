@@ -23,11 +23,11 @@ class Processor final : public juce::AudioProcessor {
  struct Knob {juce::Label label;juce::Slider slider;std::unique_ptr<SA> attachment;};
  struct Choice {juce::Label label;juce::ComboBox box;std::unique_ptr<CA> attachment;};
  struct Toggle {juce::ToggleButton button;std::unique_ptr<BA> attachment;};
- std::array<Knob,13> knobs;std::array<Choice,48> choices;std::array<Toggle,11> toggles;
+ std::array<Knob,13> knobs;std::array<Choice,49> choices;std::array<Toggle,11> toggles;
  juce::TextButton load{"Import IR"}, ampTab{"Amplifier"}, irTab{"Cabinet / IR"}, previous{"<"}, next{">"}, rename{"Rename"}, remove{"Delete"}; juce::ComboBox browser; juce::Array<juce::File> files; bool cabinetPage=false; std::vector<float> spectrum; double graphRate=48000;std::unique_ptr<juce::FileChooser> chooser;
  Editor(Processor& proc):AudioProcessorEditor(proc),p(proc){
  const char* ks[]={"Gain","Gain 2","Bass","Mid","Treble","Presence","Master","Output","Volume","Input trim","Resonance","AC50 Bass 2","AC50 Treble 2","AC50 Damping"};
- const char* cs[]={"Master taper","Amp","Marshall","Rectifier","EVH","Power amp","Tube","Cold bias","Bypass cap","Jose clip","CPU mode","Signal check","Clip position","Bright cap","Recto architecture","Recto channel","Recto voicing","AC30 cathode","AC50 architecture","AC50 order","AC50 coupling","AC50 coupling 2","AC50 tight","AC50 peak","AC50 extra R","AC50 extra C","AC50 bright 1","AC50 shift 1","AC50 depth 1","AC50 EQ 1","AC50 bypass 1","AC50 bright 2","AC50 shift 2","AC50 depth 2","AC50 EQ 2","AC50 bypass 2","AC50 brilliance","AC50 master","AC50 solver","AC50 smooth","AC50 final tight","AC50 Saturate","AC50 Low Mid Drive","AC50 power mode","AC50 wattage","HBE gain stages","AC50 Clean","Processing mode"};
+ const char* cs[]={"Master taper","Amp","Marshall","Rectifier","EVH","Power amp","Tube","Cold bias","Bypass cap","Jose clip","CPU mode","Signal check","Clip position","Bright cap","Recto architecture","Recto channel","Recto voicing","AC30 cathode","AC50 architecture","AC50 order","AC50 coupling","AC50 coupling 2","AC50 tight","AC50 peak","AC50 extra R","AC50 extra C","AC50 bright 1","AC50 shift 1","AC50 depth 1","AC50 EQ 1","AC50 bypass 1","AC50 bright 2","AC50 shift 2","AC50 depth 2","AC50 EQ 2","AC50 bypass 2","AC50 brilliance","AC50 master","AC50 solver","AC50 smooth","AC50 final tight","AC50 Saturate","AC50 Low Mid Drive","AC50 power mode","AC50 wattage","HBE gain stages","AC50 Clean","Processing mode","Anti-aliasing"};
  const char* ts[]={"Jose extra stage","Marshall low input","Link power","Spongy","Tube rectifier","Cabinet","Pitt Hi Gain","Pitt Boost","Pitt Edge","Pitt Shift","King Kong Tight"};
  for(size_t i=0;i<knobs.size();++i){auto& k=knobs[i];k.label.setText(ks[i],juce::dontSendNotification);k.label.setJustificationType(juce::Justification::centred);k.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);k.slider.setTextBoxStyle(juce::Slider::TextBoxBelow,false,70,22);addAndMakeVisible(k.label);addAndMakeVisible(k.slider);k.attachment=std::make_unique<SA>(p.state,ks[i],k.slider);if(i==7||i==9){k.slider.setTextValueSuffix(" dB");k.slider.setDoubleClickReturnValue(true,0.); }}
  for(size_t i=0;i<choices.size();++i){auto& c=choices[i];c.label.setText(cs[i],juce::dontSendNotification);auto* param=dynamic_cast<juce::AudioParameterChoice*>(p.state.getParameter(cs[i]));if(param)c.box.addItemList(param->choices,1);addAndMakeVisible(c.label);addAndMakeVisible(c.box);c.attachment=std::make_unique<CA>(p.state,cs[i],c.box);if(i==25||i==30){for(int id=1;id<=11;++id)c.box.setItemEnabled(id,id!=2&&id!=4&&id!=7&&id!=11);c.box.changeItemText(1,i==25?"Off (Native)":"Off");c.box.changeItemText(3,i==30?"100 pF (Native)":"100 pF");}}
@@ -52,7 +52,7 @@ class Processor final : public juce::AudioProcessor {
  for(auto& c:choices){c.label.setVisible(false);c.box.setVisible(false);}
  for(auto& t:toggles)t.button.setVisible(false);
  auto k=[&](int i){knobs[i].label.setVisible(true);knobs[i].slider.setVisible(true);};
- auto c=[&](int i){choices[i].label.setVisible(true);choices[i].box.setVisible(true);};
+ auto c=[&](int i){choices[i].label.setVisible(true);choices[i].box.setVisible(true);};c(47);c(48);
  auto t=[&](int i){toggles[i].button.setVisible(true);};
  t(5);
  if(!cabinetPage){
