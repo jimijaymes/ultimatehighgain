@@ -1,7 +1,7 @@
 name: Power screen combined full amplifier transient audit
 on:
   push:
-    paths: ['.github/workflows/power-screen-corrected-corrected.yml']
+    paths: ['.github/workflows/power-screen-combined-corrected.yml']
   workflow_dispatch:
 jobs:
   matched:
