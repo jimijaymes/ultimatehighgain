@@ -1,0 +1,34 @@
+#pragma once
+#include "Amp.h"
+#include <vector>
+#include <algorithm>
+namespace uhg::processing {
+constexpr double pi=3.141592653589793;
+struct FIR {
+  std::vector<double> h,z; size_t pos=0;
+  FIR(int factor){int half=32*factor;h.resize(2*half+1);z.resize(h.size());double sum=0;for(int i=-half;i<=half;++i){double fc=.45/factor;double w=.42+.5*cos(pi*i/half)+.08*cos(2*pi*i/half);double v=(i?sin(2*pi*fc*i)/(pi*i):2*fc)*w;h[i+half]=v;sum+=v;}for(double &v:h)v/=sum;}
+  double tick(double x){z[pos]=x;double y=0;size_t j=pos;for(double v:h){y+=v*z[j];j=j?j-1:z.size()-1;}pos=(pos+1)%z.size();return y;}
+};
+struct Half {
+  FIR f{2}; double z[129]{}; int pos=0;
+  Half(){double sum=0;for(int i=-64;i<=64;++i){double w=.42+.5*cos(pi*i/64)+.08*cos(2*pi*i/64);f.h[i+64]=(i?sin(pi*i/2)/(pi*i):.5)*w;sum+=f.h[i+64];}for(auto &v:f.h)v/=sum;}
+  double push(double x,bool output){z[pos]=x;double y=0;if(output){for(int k=1;k<129;k+=2)y+=f.h[k]*z[(pos-k+129)%129];y+=f.h[64]*z[(pos-64+129)%129];}pos=(pos+1)%129;return y;}
+  template<class F> void up(double x,F emit){z[pos]=2*x;double a=f.h[64]*z[(pos-64+129)%129];pos=(pos+1)%129;z[pos]=0;double b=0;for(int k=1;k<129;k+=2)b+=f.h[k]*z[(pos-k+129)%129];pos=(pos+1)%129;emit(a);emit(b);}
+  template<class F> void down(double a,double b,F emit){push(a,false);emit(push(b,true));}
+};
+struct AP {double x=0,y=0;double tick(double v,double a){double o=a*(v-y)+x;x=v;y=o;return o;}};
+struct Resampler {
+  Half fir; AP a[3],b[3]; bool iir=false;
+  double branch(double x,bool odd){static constexpr double c[]={.036681502163648,.274631759379454,.561098969787919,.769741833862266,.892260818003879,.962094548378084};for(int k=0;k<3;++k)x=(odd?b[k]:a[k]).tick(x,c[2*k+odd]);return x;}
+  template<class F> void up(double x,F emit){if(iir){emit(branch(x,false));emit(branch(x,true));}else fir.up(x,emit);}
+  template<class F> void down(double x,double y,F emit){if(iir)emit(.5*(branch(x,true)+branch(y,false)));else fir.down(x,y,emit);}
+};
+template<class E> struct Split {
+  E pre,power; Resampler up[3],mid[3],out[3]; int pf,wf; double dc=0,alpha;
+  Split()=default;
+ void prepare(double rate,int p,int w,bool iir){pf=p;wf=w;alpha=1-exp(-2*pi*8/rate);dc=0;for(int j=0;j<3;++j){up[j]=Resampler{};mid[j]=Resampler{};out[j]=Resampler{};up[j].iir=mid[j].iir=out[j].iir=iir;}pre.prepare(rate*pf);power.prepare(rate*wf);}
+   void first(double x,double* dst){double u[8]{x},tmp[8]{};for(int n=1,j=0;n<pf;n*=2,++j){int k=0;for(int i=0;i<n;++i)up[j].up(u[i],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+2*n,u);}for(int i=0;i<pf;++i)u[i]=pre.step(u[i],false,true);for(int n=pf,j=0;n>wf;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)mid[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);}std::copy(u,u+wf,dst);}
+  double second(const double* src){double u[8]{},tmp[8]{};for(int i=0;i<wf;++i)u[i]=power.step(src[i],true);for(int n=wf,j=0;n>1;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)out[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);}dc+=alpha*(u[0]-dc);return u[0]-dc;}
+};
+
+}
