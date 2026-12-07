@@ -1,0 +1,55 @@
+name: Cumulative ten-commit linked amplifier regression
+on:
+  push:
+    paths: ['.github/workflows/cumulative-linked-regression.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [79ea81aff80005f1d4c615037130ebc06abb30bb, 8ad1b9fb19f15f90c5fedd1c96b3809b0e46fa8e, 3f1e68ea02791c5b96c3f5361289d28fe355ef52, 55e672fd92ac9786b708654b5e9cede99de00f0c, 5251a79ef453551e6d14daebf21129823716133a, a3d2a2b8b5e317cf664729d2f3bf39248a6921a8, c5c5b6b12d71a2e9eedc28c0b8b7d0f78333edb6, 5a9e5d39b7ec405624ef7635698ddef5ce402119, 16ebdb038bcd199a3e10dbe031ecff33914ff75b]
+        amp: [0,1,2,3,4,5]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - name: Build matched harness
+        run: |
+          cat > historical.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <fstream>
+          #include <cmath>
+          #include <chrono>
+          #include <vector>
+          int main(int argc,char**argv){
+          int amp=atoi(argv[1]); std::ofstream o("metrics.csv"),w("waveforms.csv");
+          o<<"amp,voice,os,gain,master,input,signal,pre_rms,out_rms,peak,finite,ns_sample\n";
+          w<<"amp,voice,os,gain,master,input,signal,sample,pre,out\n";
+          int count[]={7,1,14,1,5,12};
+          for(int v=0;v<count[amp];++v)for(int os:{1,4})for(double gain:{.2,.5,.85})for(double master:{.2,.75})for(double level:{.025,.15})for(int sig:{0,1,2}){
+          EngineImpl<false> e; auto &c=e.controls; c.linkPower=true;
+          PreampModel models[]={PreampModel::Jose,PreampModel::Peavey5150,PreampModel::DualRectifier,PreampModel::VHT,PreampModel::EVH5150III,PreampModel::AC50};
+          c.preamp=models[amp]; if(amp==0)c.joseArchitecture=(JoseArchitecture)v;if(amp==2)c.rectoVoice=(RectoVoice)v;if(amp==4)c.evhVoice=(EVHVoice)v;
+          if(amp==5){c.ac50.architecture=v<4?0:v<6?1:2;c.ac50Modern=v%2;c.ac50.saturate=v<6||((v-6)/2)>0;c.ac50.turbo=v>=10;c.ac50.eq={v<4?v/2:0,v<4?v/2:0};}
+          c.gain=gain;c.master=master;c.presence=.5;c.resonance=.5;e.oversampling=os;e.prepare(48000);
+          double ps=0,ys=0,pk=0;bool finite=true;int N=8192;auto start=std::chrono::steady_clock::now();
+          std::vector<double> pre(N),out(N);
+          for(int i=0;i<N;++i){double t=i/48000.,x=level*(sig==0?sin(2*3.141592653589793*375*t):sig==1?.7*sin(2*3.141592653589793*187.5*t)+.3*sin(2*3.141592653589793*2625*t):sin(2*3.141592653589793*110*t)*exp(-8*fmod(t,.085)));double y=e.process(x);pre[i]=e.debugPreamp;out[i]=y;finite&=std::isfinite(y)&&std::isfinite(pre[i]);if(i>=4096){ps+=pre[i]*pre[i];ys+=y*y;pk=std::max(pk,std::abs(y));}}
+          double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/N;
+          o<<amp<<','<<v<<','<<os<<','<<gain<<','<<master<<','<<level<<','<<sig<<','<<sqrt(ps/4096)<<','<<sqrt(ys/4096)<<','<<pk<<','<<finite<<','<<ns<<'\n';
+          for(int i=4096;i<N;++i)w<<amp<<','<<v<<','<<os<<','<<gain<<','<<master<<','<<level<<','<<sig<<','<<i<<','<<pre[i]<<','<<out[i]<<'\n';
+          }}
+          CPP
+          g++ -O3 -std=c++17 historical.cpp -o historical
+      - name: Run linked amp
+        run: ./historical ${{ matrix.amp }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linked-${{ matrix.ref }}-${{ matrix.amp }}
+          path: |
+            metrics.csv
+            waveforms.csv
