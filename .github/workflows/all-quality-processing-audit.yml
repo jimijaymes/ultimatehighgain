@@ -1,0 +1,107 @@
+name: All quality and processing modes audit
+on:
+  push:
+    paths: ['.github/workflows/all-quality-processing-audit.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10,11,12,13]
+        equation: [0,1,2]
+        rate: [44100,48000,88200,96000]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f10e3a41c98dd3d820e607c2cbb369419349539d
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Expose exact preamp voltage interface in audit copy
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('Amp.h');s=p.read_text()
+          assert 'double step(double x)' in s
+          s=s.replace('double step(double x)','double step(double x, bool externalPreamp=false)')
+          s=s.replace('if(!controls.powerOnly&&!controls.inverterOnly){','if(!externalPreamp&&!controls.powerOnly&&!controls.inverterOnly){',1)
+          s=s.replace('}else if(!controls.benchDirect)v*=smoothMaster(controls.master);','}else if(!externalPreamp&&!controls.benchDirect)v*=smoothMaster(controls.master);',1)
+          s=s.replace('double preampOnlyStep(double x){double v=x*(.775*std::sqrt(2.)/std::pow(10.,-14./20.));','double preampOnlyStep(double x){double v=x*5.493063;')
+          s=s.replace('return 0.251188643150958*v/30.;}', 'return v;}')
+          assert 'double v=x*5.493063;' in s
+          s=s.replace('double v=x*5.493063;', 'double v=externalPreamp?x:x*5.493063;',1)
+          p.write_text(s)
+          PY
+      - name: Benchmark filtered oversampling
+        shell: bash
+        run: |
+          cat > os.cpp <<'CPP'
+          #define NOMINMAX
+          #include <windows.h>
+          #include "Amp.h"
+          #include <vector>
+          #include <chrono>
+          #include <iostream>
+          #include <numeric>
+          #include <iomanip>
+          #include <complex>
+          #include <thread>
+          #include <atomic>
+          #include <array>
+          using namespace uhg;
+          constexpr double pi=3.141592653589793;
+          struct FIR {
+            std::vector<double> h,z; size_t pos=0;
+            FIR(int factor){int half=32*factor;h.resize(2*half+1);z.resize(h.size());double sum=0;for(int i=-half;i<=half;++i){double fc=.45/factor;double w=.42+.5*cos(pi*i/half)+.08*cos(2*pi*i/half);double v=(i?sin(2*pi*fc*i)/(pi*i):2*fc)*w;h[i+half]=v;sum+=v;}for(double &v:h)v/=sum;}
+            double tick(double x){z[pos]=x;double y=0;size_t j=pos;for(double v:h){y+=v*z[j];j=j?j-1:z.size()-1;}pos=(pos+1)%z.size();return y;}
+          };
+          struct Half {
+            FIR f{2}; double z[129]{}; int pos=0;
+            Half(){double sum=0;for(int i=-64;i<=64;++i){double w=.42+.5*cos(pi*i/64)+.08*cos(2*pi*i/64);f.h[i+64]=(i?sin(pi*i/2)/(pi*i):.5)*w;sum+=f.h[i+64];}for(auto &v:f.h)v/=sum;}
+            double push(double x,bool output){z[pos]=x;double y=0;if(output){for(int k=1;k<129;k+=2)y+=f.h[k]*z[(pos-k+129)%129];y+=f.h[64]*z[(pos-64+129)%129];}pos=(pos+1)%129;return y;}
+            template<class F> void up(double x,F emit){z[pos]=2*x;double a=f.h[64]*z[(pos-64+129)%129];pos=(pos+1)%129;z[pos]=0;double b=0;for(int k=1;k<129;k+=2)b+=f.h[k]*z[(pos-k+129)%129];pos=(pos+1)%129;emit(a);emit(b);}
+            template<class F> void down(double a,double b,F emit){push(a,false);emit(push(b,true));}
+          };
+          struct AP {double x=0,y=0;double tick(double v,double a){double o=a*(v-y)+x;x=v;y=o;return o;}};
+          struct Resampler {
+            Half fir; AP a[3],b[3]; bool iir=false;
+            double branch(double x,bool odd){static constexpr double c[]={.036681502163648,.274631759379454,.561098969787919,.769741833862266,.892260818003879,.962094548378084};for(int k=0;k<3;++k)x=(odd?b[k]:a[k]).tick(x,c[2*k+odd]);return x;}
+            template<class F> void up(double x,F emit){if(iir){emit(branch(x,false));emit(branch(x,true));}else fir.up(x,emit);}
+            template<class F> void down(double x,double y,F emit){if(iir)emit(.5*(branch(x,true)+branch(y,false)));else fir.down(x,y,emit);}
+          };
+          double cpu(){FILETIME a,b,c,d;GetProcessTimes(GetCurrentProcess(),&a,&b,&c,&d);ULARGE_INTEGER k,u;k.LowPart=c.dwLowDateTime;k.HighPart=c.dwHighDateTime;u.LowPart=d.dwLowDateTime;u.HighPart=d.dwHighDateTime;return 100.*(k.QuadPart+u.QuadPart);}
+          template<class E> struct Split {
+            E pre,power; Resampler up[3],mid[3],out[3]; int pf,wf; double dc=0,alpha;
+            Split(int model,int rate,int p,int w,bool iir,bool eco):pf(p),wf(w),alpha(1-exp(-2*pi*8/rate)){
+              auto &c=pre.controls;c.preamp=static_cast<PreampModel>(std::min(model,11));c.ac50.architecture=std::max(0,model-11);c.eco=eco;c.gain=.9;c.master=.7;c.joseGain2=.7;power.controls=c;
+              pre.prepare(rate*pf);power.prepare(rate*wf);for(int j=0;j<3;++j)up[j].iir=mid[j].iir=out[j].iir=iir;
+            }
+            void first(double x,double* dst){double u[8]{x},tmp[8]{};for(int n=1,j=0;n<pf;n*=2,++j){int k=0;for(int i=0;i<n;++i)up[j].up(u[i],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+2*n,u);}for(int i=0;i<pf;++i)u[i]=pre.preampOnlyStep(u[i]);for(int n=pf,j=0;n>wf;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)mid[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);}std::copy(u,u+wf,dst);}
+            double second(const double* src){double u[8]{},tmp[8]{};for(int i=0;i<wf;++i)u[i]=power.step(src[i],true);for(int n=wf,j=0;n>1;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)out[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);}dc+=alpha*(u[0]-dc);return u[0]-dc;}
+          };
+          template<class E> void run(int model,int eq,int rate){
+            std::cout<<"model,mode,rate,pf,wf,filter,block,buffer_blocks,serial_us_sample,parallel_us_sample,parallel_cpu_us_sample,offline_realtime_ratio,max_pre_us,max_power_us,simulated_missed_blocks,max_error,finite\n";
+            for(int quality:{-1,0,1,2,3})for(int filter:{1,2}){
+              int pf=quality<0?1:quality==0?2:quality==1?4:8,wf=quality<=0?1:quality==3?4:2;
+              if(quality<0&&filter==2)continue;
+              constexpr int N=16384;std::vector<double>x(N),ref(N),y(N);for(int i=0;i<N;++i)x[i]=(.2+.8*(i/512%4==0))*(sin(2*pi*110*i/rate)+.2*sin(2*pi*3100*i/rate))/5.493063;
+              Split<E> serial(model,rate,pf,wf,filter==2,eq==2);double v[8];auto t=std::chrono::steady_clock::now();for(int i=0;i<N;++i){serial.first(x[i],v);ref[i]=serial.second(v);}double serialUs=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-t).count()/N;
+              for(int B:{16,32,64,128,256,512,1024}){
+                Split<E> p(model,rate,pf,wf,filter==2,eq==2);int blocks=N/B;std::vector<double> volts(N*wf),preEnd(blocks),powerEnd(blocks),preDur(blocks),powerDur(blocks);std::atomic<int> ready{0};auto start=std::chrono::steady_clock::now();double cp=cpu();
+                auto elapsed=[&](){return std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-start).count();};
+                std::thread worker([&](){for(int b=0;b<blocks;++b){double a=elapsed();for(int i=b*B;i<(b+1)*B;++i)p.first(x[i],&volts[i*wf]);preEnd[b]=elapsed();preDur[b]=preEnd[b]-a;ready.store(b+1,std::memory_order_release);}});
+                for(int b=0;b<blocks;++b){while(ready.load(std::memory_order_acquire)<=b)std::this_thread::yield();double a=elapsed();for(int i=b*B;i<(b+1)*B;++i)y[i]=p.second(&volts[i*wf]);powerEnd[b]=elapsed();powerDur[b]=powerEnd[b]-a;}worker.join();double wall=elapsed(),cpuUs=(cpu()-cp)/1000/N,err=0;bool finite=true;for(int i=0;i<N;++i){err=std::max(err,std::abs(y[i]-ref[i]));finite&=std::isfinite(y[i]);}
+                double period=1e6*B/rate;
+                for(int delay:{1,2,4,8,16}){double a=0,b=0;int missed=0;for(int j=0;j<blocks;++j){a=std::max(a,(j+1)*period)+preDur[j];b=std::max(a,b)+powerDur[j];missed+=b>(j+1+delay)*period;}std::cout<<model<<','<<eq<<','<<rate<<','<<pf<<','<<wf<<','<<filter<<','<<B<<','<<delay<<','<<serialUs<<','<<wall/N<<','<<cpuUs<<','<<wall/(1e6*N/rate)<<','<<*std::max_element(preDur.begin(),preDur.end())<<','<<*std::max_element(powerDur.begin(),powerDur.end())<<','<<missed<<','<<err<<','<<finite<<'\n';}
+              }
+            }
+          }
+          int main(int argc,char**argv){int m=atoi(argv[1]),e=atoi(argv[2]),r=atoi(argv[3]);if(e==1)run<LightEngine>(m,e,r);else run<Engine>(m,e,r);}
+          CPP
+          MSYS2_ARG_CONV_EXCL="*" cl.exe /nologo /std:c++17 /O2 /EHsc /fp:precise /Fe:os.exe os.cpp
+          ./os.exe ${{ matrix.model }} ${{ matrix.equation }} ${{ matrix.rate }} > pipeline.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: all-quality-${{ matrix.model }}-${{ matrix.equation }}-${{ matrix.rate }}
+          path: pipeline.csv
