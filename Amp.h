@@ -121,7 +121,7 @@ template<bool LightSolver> struct EngineImpl {
  return railValue=(powerCircuit(native).B*(controls.spongy?.85:1.)-(controls.tubeRect?20.:0.))*(isRecto(controls.preamp)?.90:.65);
  }
 
- double step(double x){auto m=selectedPower();const bool hundred=m==PowerModel::AC50&&controls.ac50Hundred;const bool modern=m==PowerModel::AC50&&controls.ac50Modern;if(m!=activePower||hundred!=activeAC50Hundred||modern!=activeAC50Modern){circuit=powerCircuit(m);if(hundred){circuit.pairs=2;circuit.primary=1700.;circuit.reservoir=100e-6;circuit.supplyR=32.5;}activePower=m;activeAC50Hundred=hundred;activeAC50Modern=modern;reset();coeff.valid=false;}auto &q=circuit;
+ double step(double x, bool externalPreamp=false, bool handoffOnly=false){auto m=selectedPower();const bool hundred=m==PowerModel::AC50&&controls.ac50Hundred;const bool modern=m==PowerModel::AC50&&controls.ac50Modern;if(m!=activePower||hundred!=activeAC50Hundred||modern!=activeAC50Modern){circuit=powerCircuit(m);if(hundred){circuit.pairs=2;circuit.primary=1700.;circuit.reservoir=100e-6;circuit.supplyR=32.5;}activePower=m;activeAC50Hundred=hundred;activeAC50Modern=modern;reset();coeff.valid=false;}auto &q=circuit;
  if((m==PowerModel::RectoVintage||m==PowerModel::RectoModern)&&(controls.powerTrial&512)){q.B=475.;q.screen=471.;}
  const bool modelChanged=!coeff.valid||coeff.model!=m;
  const bool rateChanged=!coeff.valid||coeff.dt!=dt;
@@ -150,12 +150,13 @@ template<bool LightSolver> struct EngineImpl {
  if(!coeff.tubeValid||coeff.tube!=chosen){coeff.tubeValid=true;coeff.tube=chosen;coeff.tubeData=data(chosen);const auto& t=coeff.tubeData;coeff.share=t.is/t.ia;coeff.ref=1+2*valveExp.get(t.va/t.knee);coeff.u0=1.5*t.ia/t.gm;coeff.plateRef=1-valveExp.get(t.va/t.knee);coeff.plateSlopeDen=t.rp*t.ia;}
  const auto& t=coeff.tubeData;auto ps=coeff.ps;if(m==PowerModel::VHT&&controls.vhtReferenceNetwork){ps.coupling=47e-9;ps.gridLeak=100000.;}bool cathodeBias=m==PowerModel::AC30;double target=coeff.target;if(!ready||active!=chosen){auto biasData=t;if(m==PowerModel::VHT&&chosen==Tube::EL34)biasData.idle=.035;bias=cathodeBias?biasFor(biasData,std::max(1.,target-el84PlateDrop(m,chosen,q)),std::max(1.,q.screen*target/q.B-el84ScreenDrop(m,chosen,q))):nativeFixedBias(m,chosen,t,q,target);if((m==PowerModel::RectoVintage||m==PowerModel::RectoModern)&&(controls.powerTrial&256)&&(chosen==Tube::L6||chosen==Tube::EL34))bias=(chosen==Tube::L6?-51.:-39.)*((controls.powerTrial&1024)&&controls.spongy?.85:1.);cathodeV=cathodeBias?-bias:0;grid1.charge=cathodeBias?0:-bias;grid2.charge=grid1.charge;active=chosen;ready=true;}
  // 0 dBu = .775 Vrms; -14 dBFS sine = .1995 peak.
- double v=x*5.493063;
- if(!controls.powerOnly&&!controls.inverterOnly){
+ double v=externalPreamp?x:x*5.493063;
+ if(!externalPreamp&&!controls.powerOnly&&!controls.inverterOnly){
  v=controls.preamp==PreampModel::AC50?ac50Preamp.process(v,preampSupply(),dt,controls.gain,controls.joseGain2,controls.bass,controls.treble,controls.ac50,false,((controls.eco||LightSolver)?(controls.ac50.architecture==0?12:controls.ac50.architecture==1?6:20):(controls.ac50.architecture==0?13:controls.ac50.architecture==1?7:22))):preamp.process(v,preampSupply(),dt,controls.preamp,controls.gain,controls.bass,controls.mid,controls.treble,controls.joseEra,controls.joseExtraStage,controls.joseGain2,controls.joseArchitecture,controls.preamp==PreampModel::Jose?controls.joseBias:controls.coldBias,controls.preamp==PreampModel::Jose?controls.joseBypass:controls.coldBypass,controls.rectoVoice,controls.evhVoice,false,controls.joseSAT?1.:controls.volume,controls.joseArchitecture==JoseArchitecture::JosePostEQ,controls.brightMode,controls.presence,controls.pittHi,controls.pittBoost,controls.pittEdge,controls.pittShift,controls.joseAdd,controls.marshallLow,controls.joseStageMode,controls.benchDirect?-1.:smoothMaster(controls.master),controls.kongTight,((controls.eco||LightSolver)?190:223));
  if(controls.preamp!=PreampModel::Jose)v*=controls.volume;
    if(!controls.benchDirect&&!integratedMaster())v*=nativePreampMaster();
- }else if(!controls.benchDirect)v*=smoothMaster(controls.master);
+ }else if(!externalPreamp&&!controls.benchDirect)v*=smoothMaster(controls.master);
+ if(handoffOnly)return v;
  
 
 #ifdef UHG_ISOLATION
