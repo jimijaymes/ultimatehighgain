@@ -1,0 +1,71 @@
+name: Production processing callback audit
+on:
+  push:
+    paths: ['.github/workflows/production-processing-audit.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: [0,1,2,3]
+        quality: [0,1,2,3,4]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bce496f1b755352dd77bafeb53b1ad970c2e4230
+      - name: Build production callback harness
+        shell: bash
+        run: |
+          cat >> CMakeLists.txt <<'EOF'
+          add_executable(production_audit production_audit.cpp)
+          target_compile_features(production_audit PRIVATE cxx_std_17)
+          target_compile_definitions(production_audit PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+          target_link_libraries(production_audit PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
+          EOF
+          cat > production_audit.cpp <<'CPP'
+          #include "Plugin.cpp"
+          #include <iostream>
+          #include <chrono>
+          #include <thread>
+          #include <vector>
+          #include <cmath>
+          int main(int argc,char** argv){
+            juce::ScopedJuceInitialiser_GUI init;
+            int cpu=atoi(argv[1]),q=atoi(argv[2]);
+            std::cout<<"cpu,quality,amp,processing,block,latency,mean_callback_us,max_callback_us,deadline_misses,queue_underruns,rms,peak,finite,aligned_rms_error,reference_rms\n";
+            for(int amp:{0,1,2,5})for(int B:{16,32,64,128,256,512,1024}){
+              std::vector<float> ref;int refLatency=0;
+              for(int mode:{0,1,2}){
+                Processor p;
+                auto set=[&](const char* id,float x){auto* a=p.state.getParameter(id);a->setValueNotifyingHost(a->convertTo0to1(x));};
+                set("CPU mode",cpu);set("Anti-aliasing",q);set("Processing mode",mode);set("Amp",amp);set("Cabinet",0);
+                p.prepareToPlay(48000,B);
+                juce::AudioBuffer<float> b(2,B);juce::MidiBuffer midi;
+                using clock=std::chrono::steady_clock;auto start=clock::now();double total=0,worst=0,sum=0,peak=0;int missed=0;bool finite=true;
+                int blocks=std::max(64,48000/B);std::vector<float> y;
+                for(int k=0;k<blocks;++k){
+                  for(int i=0;i<B;++i){double t=double(k*B+i)/48000;float x=float((k%32<16?.03:.15)*(sin(691.1503838*t)+.2*sin(19477.87445*t)));b.setSample(0,i,x);b.setSample(1,i,x);}
+                  auto a=clock::now();p.processBlock(b,midi);double us=std::chrono::duration<double,std::micro>(clock::now()-a).count();total+=us;worst=std::max(worst,us);missed+=us>1e6*B/48000;
+                  for(int i=0;i<B;++i){float x=b.getSample(0,i);y.push_back(x);finite&=std::isfinite(x);sum+=double(x)*x;peak=std::max(peak,double(std::abs(x)));}
+                  if(mode==1)std::this_thread::sleep_until(start+std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(double((k+1)*B)/48000)));
+                }
+                int latency=p.getLatencySamples();unsigned long long underruns=0;for(auto& m:p.mixed)underruns+=m.underruns.load();for(auto& m:p.mixedLight)underruns+=m.underruns.load();
+                double err=0,rs=0;int n=0;if(mode==0){ref=y;refLatency=latency;}else{int d=latency-refLatency;for(int i=std::max(0,d)+2*B;i<(int)y.size()&&i-d<(int)ref.size();++i){double v=ref[i-d];err+=(y[i]-v)*(y[i]-v);rs+=v*v;++n;}}
+                p.releaseResources();
+                std::cout<<cpu<<','<<q<<','<<amp<<','<<mode<<','<<B<<','<<latency<<','<<total/blocks<<','<<worst<<','<<missed<<','<<underruns<<','<<sqrt(sum/y.size())<<','<<peak<<','<<finite<<','<<sqrt(err/std::max(1,n))<<','<<sqrt(rs/std::max(1,n))<<std::endl;
+              }
+            }
+          }
+          CPP
+          cmake -S . -B build -DUHG_BUILD_PLUGIN=ON
+          cmake --build build --config Release --target production_audit --parallel 4
+      - name: Run actual callback
+        shell: bash
+        run: ./build/Release/production_audit.exe ${{ matrix.cpu }} ${{ matrix.quality }} > production.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: production-${{ matrix.cpu }}-${{ matrix.quality }}
+          path: production.csv
