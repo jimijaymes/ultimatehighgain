@@ -386,7 +386,7 @@ struct Preamp {
  if(model==PreampModel::RectoMulti){const bool road=recto==RectoVoice::RoadKing3Vintage||recto==RectoVoice::RoadKing3Modern||recto==RectoVoice::RoadKing4Vintage||recto==RectoVoice::RoadKing4Modern;p.ct=road?500e-12:(rectoModern(recto)?680e-12:500e-12);
  // Restore historical provisional channel differentiation without reverting shared circuit corrections.
  p.stages[1].cc=road?22e-9:10e-9;
- if(recto==RectoVoice::RoadKing3Vintage||recto==RectoVoice::RoadKing3Modern)p.stages[3].atten=.08;
+ // Retain shared Rev F fourth-stage attenuation for both Road King channels.
  }
  const bool traditional=model==PreampModel::Jose&&(arch==JoseArchitecture::Classic||arch==JoseArchitecture::JosePostEQ);
  const bool stockMarshall=model==PreampModel::Marshall||(model==PreampModel::Jose&&arch==JoseArchitecture::Stock);
