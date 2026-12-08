@@ -345,8 +345,8 @@ struct AC50Preamp {
  const double earlyShunt=earlyShuntValues[early];
  const double finalCap=1.5e-9+(final<3?1.8e-9:0.)+(final<2?3.3e-9:0.)+(final<1?15e-9:0.);
  const double earlyDriverSeries=350000.-70000.*early-(early==3?22000.:0.);
- const double earlySatSeries[]={470000.,450000.,420000.,370000.};
- const double earlyTurboSeries[]={150000.,140000.,130000.,110000.};
+ const double earlySatSeries[]={492000.,472000.,442000.,392000.};
+ const double earlyTurboSeries[]={135000.,125000.,115000.,95000.};
  const double finalSeries=330000.+(final>=1?100000.:0.)+(final>=2?120000.:0.)+(final>=3?270000.:0.);
  const bool skipNormal=c.architecture==2&&(c.trialBypassNormal||!c.saturate);int n=skipNormal?1:(c.order?1:0);double v=inputStage(0,n,input);double shunt=c.architecture==2?earlyShunt:0.;
  if(!skipNormal){v=link(0,v,c.architecture==2?cc[std::max(0,c.coupling-2)]*earlyFactor:(c.coupling==3?3.3e-9:cc[c.coupling]),g1,caps[c.bright[n]],c.architecture==2?330000.:0.,shunt,470000.,1,pk[c.peak]);v=(c.architecture==2&&c.lowMidDrive)?s[1].process(v,rail1,dt,2700.,c.lowMidDrive==2?1.e-6:0.56e-6,false,false,82000.):c.architecture==2?s[1].process(v,rail1,dt,2700.,c.bypass[1-n]?ck[c.bypass[1-n]]:0.,false,false,82000.):inputStage(1,1-n,v);}
