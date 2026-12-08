@@ -339,7 +339,7 @@ struct AC50Preamp {
  if(c.architecture==0){double a=inputStage(0,0,input),b=inputStage(1,1,input);a=driver(2,link(0,a,c.brilliance?500e-12:22e-9,g1,caps[c.bright[0]],0,0,1e6,2));b=driver(3,link(1,b,500e-12,g2,caps[c.bright[1]],0,0,1e6,3));return (tone(0,a,b1,t1)+tone(1,b,c.bass2,c.treble2))/(2.+.47);}
  // Approved moderate Early Tight and separate passive compensation (Trial 7).
  const int early=std::clamp(c.tight,0,3),final=std::clamp(c.finalTightMode,0,3);
- const double earlyCap[]={1.,.80,.65,.50};
+ const double earlyCap[]={1.,.75,.50,.40};
  const double earlyFactor=earlyCap[early];
  const double earlyShuntValues[]={0.,1000000.,680000.,330000.};
  const double earlyShunt=earlyShuntValues[early];
