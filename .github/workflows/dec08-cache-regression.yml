@@ -6,6 +6,7 @@ on:
 jobs:
   compare:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
@@ -21,6 +22,8 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
       - shell: bash
+        env:
+          MSYS2_ARG_CONV_EXCL: '*'
         run: |
           cat > bench.cpp <<'CPP'
           #include "Amp.h"
@@ -31,7 +34,7 @@ jobs:
           using namespace uhg;
           int main(){
             std::cout<<std::setprecision(17)<<"model,modern,rate,drive,repeat,block,ns,dc,rms,peak,nonfinite,samples\n";
-            for(int model=0;model<10;++model)for(int modern=0;modern<=(model==8);++modern)for(int rate:{48000,96000})for(double drive:{0.5,4.,12.})for(int rep=0;rep<3;++rep){
+            for(int model=0;model<10;++model)for(int modern=0;modern<=(model==8?1:0);++modern)for(int rate:{48000,96000})for(double drive:{0.5,4.,12.})for(int rep=0;rep<3;++rep){
               Engine e;auto& c=e.controls;c.linkPower=false;c.power=static_cast<PowerModel>(model);c.ac50Modern=modern;c.powerOnly=true;c.benchDirect=true;c.master=1.;c.presence=.5;e.prepare(rate);
               for(int i=0;i<rate/4;++i)e.step(0.);
               for(int b=0;b<256;++b){double in[64],out[64];for(int j=0;j<64;++j){int i=b*64+j;in[j]=(b>=192?0.:drive)*(sin(6.283185307179586*328.125*i/rate)+.3*sin(6.283185307179586*996.09375*i/rate))/5.493063;}
@@ -44,7 +47,7 @@ jobs:
           CPP
           for v in original cached; do
             cp bench.cpp "$v/"
-            (cd "$v"; if [ "$RUNNER_OS" = Windows ]; then cl.exe /nologo /O2 /EHsc /std:c++17 /fp:precise bench.cpp /Fe:bench.exe; ./bench.exe > ../"$v".csv; else g++ -O3 -std=c++17 bench.cpp -o bench; ./bench > ../"$v".csv; fi)
+            (cd "$v"; if [ "$RUNNER_OS" = Windows ]; then cl.exe -nologo -O2 -EHsc -std:c++17 -fp:precise bench.cpp -Fe:bench.exe; ./bench.exe > ../"$v".csv; else g++ -O3 -std=c++17 bench.cpp -o bench; ./bench > ../"$v".csv; fi)
           done
       - uses: actions/upload-artifact@v4
         with:
