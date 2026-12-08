@@ -11,13 +11,29 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      - name: Resolve revision
+        id: revision
+        shell: pwsh
+        run: |
+          $source = Get-Content CMakeLists.txt -Raw
+          if ($source -notmatch 'project\(UltimateHighGainDSP VERSION (\d+\.\d+\.\d+)') { throw "Missing revision" }
+          $version = $Matches[1]
+          $short = $env:GITHUB_SHA.Substring(0,8)
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "short=$short" >> $env:GITHUB_OUTPUT
       - name: Configure
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DUHG_BUILD_PLUGIN=ON
       - name: Build VST3
         run: cmake --build build --config Release --target UltimateHighGain_VST3 --parallel 4
+      - name: Record build identity
+        shell: pwsh
+        run: |
+          $bundle = Get-ChildItem build/UltimateHighGain_artefacts/Release/VST3 -Filter *.vst3 | Select-Object -First 1
+          if (-not $bundle) { throw "Missing VST3 bundle" }
+          @{version='${{ steps.revision.outputs.version }}';commit=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID;bundle=$bundle.Name} | ConvertTo-Json | Set-Content build/UltimateHighGain_artefacts/Release/VST3/build-manifest.json
       - uses: actions/upload-artifact@v4
         with:
-          name: UltimateHighGain-Windows-VST3
+          name: UltimateHighGain-v${{ steps.revision.outputs.version }}-${{ steps.revision.outputs.short }}-Windows-VST3
           path: build/UltimateHighGain_artefacts/Release/VST3/
           if-no-files-found: error
       - name: Build paired CPU benchmark
