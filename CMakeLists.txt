@@ -44,7 +44,7 @@ if(UHG_BUILD_PLUGIN)
  FetchContent_MakeAvailable(JUCE)
  # Keep each numbered production release independently discoverable in VST3 hosts.
  option(UHG_LEGACY_PLUGIN_ID "Build with the original VST3 identity for old sessions" OFF)
- set(UHG_PLUGIN_CODE_OVERRIDE "E00A" CACHE STRING "Unique four-character JUCE code for a separately numbered experimental build")
+ set(UHG_PLUGIN_CODE_OVERRIDE "E00a" CACHE STRING "Unique four-character JUCE code for a separately numbered experimental build")
  set(UHG_PLUGIN_LABEL "Tight Shunt" CACHE STRING "Optional experimental revision label")
  set(UHG_PLUGIN_NAME "Ultimate High Gain ${PROJECT_VERSION}")
  if(UHG_LEGACY_PLUGIN_ID)
