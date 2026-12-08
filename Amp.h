@@ -269,6 +269,57 @@ template<bool LightSolver> struct EngineImpl {
   // Match existing engine polarity so global feedback remains negative.
   a=split;b=-split;
  }
+ // Diagnostic LTP plate-port solve, native PI triode law and capacitor companions.
+ // Grid branches are identical matched tubes per side; network values already scaled per tube.
+ // Plate output polarity is physical, and side assignment maintains the engine feedback sign.
+ int piPhysicalAudit=0;
+ double testPiKcl=0.,testPiTailKcl=0.,testPiCurrent=0.,testPiPlate1=0.,testPiPlate2=0.,testPiLoad1=0.,testPiLoad2=0.;
+ void physicalLoadedPI(double input,double feedback,double rail,const PhaseInverterSpec& ps,const PhaseInverterSpec& gs,double pairs,const PhaseInverter& old,double& d1,double& d2){
+  constexpr double K=.0012/(1.125*1.0606601717798212);
+  const double gridDC=old.initialized?old.gridReference:pi.gridReference;
+  const double gridFB=feedback-pi.feedbackCap;
+  struct Port{double p,i,load,err;};
+  auto port=[&](double signal,double cath,double R,double ref,const GridCoupling& grid,double seed){
+   // Signed load current is drawn from the physical plate; no extra Thevenin resistor.
+   auto eval=[&](double p){
+    double u=std::max(0.,1.125+signal-cath+2.+(p-cath-250.)/100.);
+    double ip=K*u*std::sqrt(u)*std::clamp((p-cath)/10.,0.,1.);
+    auto preview=grid;preview.process(p-ref,bias,dt,gs,0.,0.,true);
+    double ic=(preview.charge-grid.charge)*gs.coupling/dt*pairs;
+    return Port{p,ip,ic,p-rail+R*(ip+ic)};
+   };
+   double span=4.*rail+std::abs(ref)+std::abs(grid.charge)+std::abs(bias)+100.;
+   double lo=-span,hi=span,p=std::clamp(seed,lo,hi);
+   Port a=eval(p);double pl=p,fl=a.err;
+   for(int j=0;j<32;++j){
+    if(std::abs(a.err)<1e-6)break;
+    if(a.err>0)hi=p;else lo=p;
+    double next=(lo+hi)*.5;
+    if(j>0&&j%4!=3&&a.err!=fl){double sec=p-a.err*(p-pl)/(a.err-fl);if(sec>lo&&sec<hi)next=sec;}
+    else if(j==0){double probe=std::min(hi,p+.01);if(probe==p)probe=std::max(lo,p-.01);if(probe!=p){auto b=eval(probe);double slope=(b.err-a.err)/(probe-p);if(slope>0){double nr=p-a.err/slope;if(nr>lo&&nr<hi)next=nr;}}}
+    pl=p;fl=a.err;p=next;a=eval(p);
+   }
+   return a;
+  };
+  // Physical plate 2 drives grid branch 1, plate 1 drives branch 2.
+  // This preserves differential feedback polarity without reversing the AC voltage at each plate.
+  double lo=std::min(0.,feedback),hi=rail,cath=std::clamp(pi.tailEstimate,lo,hi),prev=cath,pf=0.;
+  Port a{},b{};double f=0.;
+  for(int j=0;j<28;++j){
+   a=port(input+gridDC,cath,ps.plate1,pi.auditRef1,grid2,pi.auditPlate1);
+   b=port(gridFB+gridDC,cath,ps.plate2,pi.auditRef2,grid1,pi.auditPlate2);
+   f=feedback+(a.i+b.i)*ps.tail-cath;
+   if(std::abs(f)<1e-6||j==27)break;
+   if(f>0)lo=cath;else hi=cath;double next=(lo+hi)*.5;
+   if(j>0&&j%4!=3&&f!=pf){double sec=cath-f*(cath-prev)/(f-pf);if(sec>lo&&sec<hi)next=sec;}
+   prev=cath;pf=f;cath=next;
+  }
+  pi.tailEstimate=cath;
+  pi.gridReference=old.initialized?old.gridReference+dt/(.022+dt)*((cath-feedback)*(1.-ps.biasR/ps.tail)-old.gridReference):(cath-feedback)*(1.-ps.biasR/ps.tail);
+  d1=b.p-pi.auditRef2;d2=a.p-pi.auditRef1;
+  testPiKcl=std::max(std::abs(a.err)/ps.plate1,std::abs(b.err)/ps.plate2);
+  testPiTailKcl=std::abs(f)/ps.tail;testPiCurrent=a.i+b.i;testPiPlate1=a.p;testPiPlate2=b.p;testPiLoad1=a.load;testPiLoad2=b.load;
+ }
  double detailedTrial(double v,PowerModel m,const Circuit& q,const TubeData& t,const PhaseInverterSpec& ps,bool cathodeBias,double target,double terminal){
 #ifdef UHG_ISOLATION
  if(freezeCath)cathodeV=testCath;
@@ -277,6 +328,7 @@ template<bool LightSolver> struct EngineImpl {
  testScreenResidual=0.;
 #endif
  double feedback=(controls.disableFeedback||activePower==PowerModel::RectoModern||activePower==PowerModel::AC30||(m==PowerModel::AC50&&!controls.ac50Modern))?0.:presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?((controls.powerTrial&1048576)?470000.:(controls.powerTrial&524288)?330000.:(controls.powerTrial&262144)?220000.:(controls.ac50Damping<=.5?180000.-120000.*clamp(controls.ac50Damping,0.,.5):160000.-80000.*clamp(controls.ac50Damping,.5,1.))):m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:((m==PowerModel::RectoVintage&&(controls.powerTrial&64))?90000.:q.feedbackR)),q.feedbackGround,coeff.presenceR,(m==PowerModel::RectoVintage&&(controls.powerTrial&64))?47e-9:(m==PowerModel::AC50&&controls.ac50Modern?47e-9:q.presenceC),(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))&&!(controls.powerTrial&2097152)?controls.resonance:0.,m==PowerModel::AC50&&controls.ac50Modern?1.:.75,m==PowerModel::Peavey?1000000.:(m==PowerModel::AC50&&controls.ac50Modern?2000000.:0.),m==PowerModel::AC50&&controls.ac50Modern?3.3e-9:4.7e-9,activeRevF?100e-9:0.);
+ const bool piTrial=piPhysicalAudit>0&&(m==PowerModel::Marshall||m==PowerModel::AC50);const auto auditOldPI=pi;
  double d1,d2;if(controls.inverterOnly){splitPhase(v,0.,m,ps,controls.eco,d1,d2);return (d1-d2)/100.*0.251188643150958;}splitPhase(v,feedback,m,ps,controls.eco,d1,d2);
  if(m==PowerModel::AC30){d1=-d1;d2=-d2; // Physical plate AC polarity; native open loop has no feedback sign dependency.
  double diff=d1-d2;double sourceR=100000.;double a=coeff.cutA;double i=(diff-cutState)/coeff.cutDen;cutState+=a*i;d1-=i*sourceR*.5;d2+=i*sourceR*.5;}
@@ -301,6 +353,13 @@ template<bool LightSolver> struct EngineImpl {
  if((rectoNonlinearGrid&&!(controls.powerTrial&32))||(!rectoNonlinearGrid&&q.pairs>1&&m!=PowerModel::VHT)){
   gridSpec.coupling/=q.pairs;gridSpec.gridLeak*=q.pairs;
   source1*=q.pairs;source2*=q.pairs;
+ }
+ testPiKcl=testPiTailKcl=testPiLoad1=testPiLoad2=0.;testPiPlate1=pi.auditPlate1;testPiPlate2=pi.auditPlate2;testPiCurrent=pi.auditI1+pi.auditI2;
+ if(piTrial){
+  if(piPhysicalAudit==1){double a=-d2,b=-d1;d1=a;d2=b;std::swap(source1,source2);}
+  else if(piPhysicalAudit==2){d1=pi.auditPlate2-pi.auditRef2;d2=pi.auditPlate1-pi.auditRef1;std::swap(source1,source2);}
+  else if(piPhysicalAudit==3){physicalLoadedPI(v,feedback,piSupplyNode,ps,gridSpec,q.pairs,auditOldPI,d1,d2);source1=source2=0.;}
+  else if(piPhysicalAudit==4){d1=pi.auditRef1-pi.auditPlate1;d2=pi.auditRef2-pi.auditPlate2;}
  }
  double g1=grid1.process(d1,cathodeBias?0:bias,dt,gridSpec,cathodeV,source1,((rectoNonlinearGrid||trialGrid)&&!(controls.powerTrial&65536)))-cathodeV,g2=grid2.process(d2,cathodeBias?0:bias,dt,gridSpec,cathodeV,source2,(rectoNonlinearGrid||trialGrid))-cathodeV;
 
