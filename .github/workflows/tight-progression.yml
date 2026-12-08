@@ -17,9 +17,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ce9ddee86163a068300df4e8f05f95528edc6433
+          ref: ba5a7a44b228c24236f5e72bb1a58c501c7c4fa6
       - name: Build matched test harness
         run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('Preamp.h');s=p.read_text();anchor=' return tone(0,driver(2,v),b1,t1);';assert s.count(anchor)==1;s=s.replace(anchor,' auditDriverInput=v;'+anchor);s=s.replace('inline int ac50TightAudit=0;','inline int ac50TightAudit=0; inline double auditDriverInput=0.;');p.write_text(s)
+          PY
           cat > tight.cpp <<'CPP'
           #include "Amp.h"
           #include <iostream>
@@ -34,21 +38,21 @@ jobs:
           int main(int argc,char**argv){
             int sat=atoi(argv[1]),rate=atoi(argv[2]),n=4096*rate/48000;
             double drive=atof(argv[3]);
-            std::cout<<std::setprecision(12)<<"sat,rate,drive_vrms,trial,early,final,gain1,gain2,signal,hz,output_rms,fund_rms,thd_pct,nonfund_rms,hf_rms,peak,ns_sample,finite\n";
-            for(int trial=0;trial<5;++trial)for(int early=0;early<4;++early)for(int final=0;final<4;++final)for(int gainMode:{0,1,2})for(int signal:{0,1,2,3,4,5,6}){
+            std::cout<<std::setprecision(12)<<"sat,rate,drive_vrms,trial,early,final,gain1,gain2,signal,hz,output_rms,fund_rms,thd_pct,nonfund_rms,hf_rms,peak,ns_sample,finite,driver_input_ac_rms\n";
+            for(int trial=0;trial<7;++trial)for(int early=0;early<4;++early)for(int final=0;final<4;++final)for(int gainMode:{0,1,2})for(int signal:{0,1,2,3,4,5,6}){
               ac50TightAudit=trial;
               Engine e;auto& c=e.controls;c.preamp=PreampModel::AC50;c.master=1.;c.gain=gainMode==1?.85:.5;c.joseGain2=gainMode==0?.5:.85;c.ac50.architecture=2;c.ac50.saturate=sat!=0;c.ac50.turbo=sat==2;c.ac50.tight=early;c.ac50.finalTightMode=final;c.ac50.depth={3,3};c.ac50.shift={1,1};c.bass=c.treble=.5;e.prepare(rate);
               const int bins[]={7,14,28,85,171,342,9};int k1=bins[signal],k2=signal==6?13:0;
               auto step=[&](int i){double x=drive*(k2?sin(tau*k1*i/n)+sin(tau*k2*i/n):sqrt(2.)*sin(tau*k1*i/n));return e.preampOnlyStep(x/5.493063);};
               for(int i=0;i<rate/10;++i)e.preampOnlyStep(0.);
               for(int i=0;i<2*n;++i)step(i);
-              std::vector<C> out(n);double sq=0.,peak=0.;bool ok=true;
+              std::vector<C> out(n);double sq=0.,peak=0.,driverSum=0.,driverSq=0.;bool ok=true;
               auto t=std::chrono::steady_clock::now();
-              for(int i=0;i<n;++i){double y=step(i);out[i]=y;sq+=y*y;peak=std::max(peak,std::abs(y));ok=ok&&std::isfinite(y);}
+              for(int i=0;i<n;++i){double y=step(i);out[i]=y;driverSum+=auditDriverInput;driverSq+=auditDriverInput*auditDriverInput;sq+=y*y;peak=std::max(peak,std::abs(y));ok=ok&&std::isfinite(y);}
               double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-t).count()/n;
               fft(out);double fund=0,harm=0,non=0,hf=0;
               for(int k=1;k<n/2;++k){double hz=double(k)*rate/n;if(hz>=20000.)break;double p=2.*std::norm(out[k])/(double(n)*n);if(k==k1||k==k2)fund+=p;else{non+=p;if(!k2&&k%k1==0)harm+=p;}if(hz>=6000.)hf+=p;}
-              std::cout<<sat<<','<<rate<<','<<drive<<','<<trial<<','<<early<<','<<final<<','<<c.gain<<','<<c.joseGain2<<','<<signal<<','<<double(k1)*rate/n<<','<<sqrt(sq/n)<<','<<sqrt(fund)<<','<<(!k2&&fund>1e-24?100*sqrt(harm/fund):-1.)<<','<<sqrt(non)<<','<<sqrt(hf)<<','<<peak<<','<<ns<<','<<ok<<'\n';
+              std::cout<<sat<<','<<rate<<','<<drive<<','<<trial<<','<<early<<','<<final<<','<<c.gain<<','<<c.joseGain2<<','<<signal<<','<<double(k1)*rate/n<<','<<sqrt(sq/n)<<','<<sqrt(fund)<<','<<(!k2&&fund>1e-24?100*sqrt(harm/fund):-1.)<<','<<sqrt(non)<<','<<sqrt(hf)<<','<<peak<<','<<ns<<','<<ok<<','<<sqrt(std::max(0.,driverSq/n-(driverSum/n)*(driverSum/n)))<<'\n';
             }
           }
           CPP
@@ -62,12 +66,12 @@ jobs:
           rows=list(csv.DictReader(open('tight.csv')))
           def db(a,b): return round(20*math.log10(max(float(a),1e-30)/max(float(b),1e-30)),2)
           d={(int(r['trial']),int(r['early']),int(r['final']),int(r['signal'])):r for r in rows if float(r['gain1'])==.5 and float(r['gain2'])==.5}
-          print('trial early final low82_rel_996_dB mid996_vs_old_off_dB THD996 HF996_vs_old_off_dB')
-          for tr in range(5):
+          print('trial early final low82_rel_996_dB mid996_vs_old_off_dB THD996 HF996_vs_old_off_dB driver_input_vs_old_off_dB')
+          for tr in range(7):
             for e in range(4):
               for f in range(4):
                 lo,mi,base=d[tr,e,f,0],d[tr,e,f,3],d[0,0,0,3]
-                print(tr,e,f,db(lo['fund_rms'],mi['fund_rms']),db(mi['fund_rms'],base['fund_rms']),round(float(mi['thd_pct']),2),db(mi['hf_rms'],base['hf_rms']))
+                print(tr,e,f,db(lo['fund_rms'],mi['fund_rms']),db(mi['fund_rms'],base['fund_rms']),round(float(mi['thd_pct']),2),db(mi['hf_rms'],base['hf_rms']),db(mi['driver_input_ac_rms'],base['driver_input_ac_rms']))
           PY
       - uses: actions/upload-artifact@v4
         with:
