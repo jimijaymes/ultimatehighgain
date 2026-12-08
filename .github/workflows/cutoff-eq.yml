@@ -1,0 +1,128 @@
+name: Cutoff mechanism and AC50 EQ control audit
+on:
+  push:
+    branches: ['audit/0353-cutoff-ac50-eq']
+    paths: ['.github/workflows/cutoff-eq.yml']
+  workflow_dispatch:
+jobs:
+  cutoff:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        model: [0,8,4]
+        tube: [0,1,2,3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 90c55cf25b9b2a0622dc49d8840a305826cccb1f
+      - name: Isolate grid current and bias hypotheses
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('Circuits.h');s=p.read_text();i=s.index('struct GridCoupling {');t=s[i:];assert t.count('.0001')==2;t=t.replace('.0001','(.0001*auditGridScale)');p.write_text(s[:i]+'inline double auditGridScale=1.;\n'+t)
+          p=Path('Amp.h');s=p.read_text();a='if(directGrid){g1=v-cathodeV;g2=-v-cathodeV;}';assert s.count(a)==1;s=s.replace(a,'if(directGrid){g1=v+(cathodeBias?0.:bias)-cathodeV;g2=-v+(cathodeBias?0.:bias)-cathodeV;}');p.write_text(s)
+          PY
+          cat > cutoff.cpp <<'CPP'
+          #define UHG_ISOLATION
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <vector>
+          #include <complex>
+          using namespace uhg;
+          using C=std::complex<double>;
+          constexpr double tau=6.283185307179586;
+          void fft(std::vector<C>& a){int n=a.size();for(int i=1,j=0;i<n;++i){int b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j)std::swap(a[i],a[j]);}for(int l=2;l<=n;l<<=1){C w0=std::polar(1.,-tau/l);for(int i=0;i<n;i+=l){C w=1.;for(int j=0;j<l/2;++j){C x=a[i+j],y=w*a[i+j+l/2];a[i+j]=x+y;a[i+j+l/2]=x-y;w*=w0;}}}}
+          int main(int argc,char**argv){
+            int model=atoi(argv[1]),tube=atoi(argv[2]),rate=48000,n=4096;
+            std::cout<<std::setprecision(12)<<"model,tube,trial,path,signal,drive_vrms,window,idle_bias,idle_ma,pi_rms,grid_dc,grid_peak,grid_current_mean_ma,off_exact_pct,off_01ma_pct,off_near_grid_cross_pct,off_away_grid_cross_pct,off_emission_pct,off_plate_limit_pct,cross_gain,thd_pct,hf_rms,fund_rms,nonharm_rms,primary_residual,finite\n";
+            for(int trial=0;trial<5;++trial)for(int path:{0,1,2,3})for(int signal:{0,1,2}){
+              if(path==0&&model==4)continue;
+              int k1=signal==0?85:signal==1?8:9,k2=signal==2?13:0;
+              std::vector<double> levels=path==0?std::vector<double>{.005,.01,.025,.05,.1,.2,.4,.775}:path==1?std::vector<double>{.005,.025,.1,.25,.5,1.,2.,4.,8.}:std::vector<double>{.1,1.,4.,8.,16.,24.,32.,40.};
+              for(double level:levels){
+                auditGridScale=trial==1?.5:trial==2?2.:1.;
+                Engine e;auto& c=e.controls;c.linkPower=false;c.power=static_cast<PowerModel>(model);c.preamp=model==8?PreampModel::AC50:PreampModel::Jose;c.joseArchitecture=JoseArchitecture::Stock;c.autoTube=false;c.tube=static_cast<Tube>(tube);c.master=1.;c.gain=model==8?0.:1.;c.joseGain2=1.;c.marshallLow=model==0;c.ac50.architecture=0;c.ac50.depth={3,3};c.ac50.shift={1,1};c.powerOnly=path!=0;c.benchDirect=path!=0;c.disableFeedback=path>=2;c.benchResistive=path==2;e.directGrid=path>=2;
+                e.prepare(rate);e.step(0.);if(trial==3)e.bias+=2.;if(trial==4)e.bias-=2.;
+                for(int i=0;i<rate/4;++i)e.step(0.);
+                double idle=e.measuredPlate1;
+                auto x=[&](int i,double d){return d*(k2?sin(tau*k1*i/n)+sin(tau*k2*i/n):sqrt(2.)*sin(tau*k1*i/n))/5.493063;};
+                for(int i=0;i<3*n;++i)e.step(x(i,level));
+                for(int win=0;win<(level==8.||level==.775?4:1);++win){
+                  double d=win?(path==0?.005:.025):level;
+                  std::vector<C> out(n);std::vector<double> gd(n),id(n),off(n);
+                  double p=0.,g=0.,gp=-1e9,ig=0.,exact=0.,small=0.,em=0.,pl=0.,err=0.,gdiff=0.;bool finite=true;
+                  auto t=data(static_cast<Tube>(tube));double u0=1.5*t.ia/t.gm;
+                  for(int i=0;i<n;++i){
+                    out[i]=e.step(x(i,d));double a=e.measuredPlate1,b=e.measuredPlate2,g1=e.testGrid1,g2=e.testGrid2;
+                    p+=e.auditPiInput*e.auditPiInput;g+=(g1+g2)*.5;gp=std::max({gp,g1,g2});ig+=.00005*auditGridScale*(std::pow(std::max(0.,g1),1.5)+std::pow(std::max(0.,g2),1.5));
+                    gd[i]=g1-g2;id[i]=a-b;gdiff=std::max(gdiff,std::abs(gd[i]));
+                    exact+=a<=1e-12&&b<=1e-12;off[i]=a<.0001&&b<.0001;small+=off[i];
+                    double vs=std::max(0.,e.screen-e.cathodeV);
+                    if(off[i]){bool ec=u0+std::max(g1,g2)-t.vg+(vs-t.vs)/t.mu<=0.;em+=ec;pl+=!ec;}
+                    err=std::max(err,e.testPrimaryResidual);finite=finite&&std::isfinite(out[i].real());
+                  }
+                  double n1=0,n2=0,o1=0,o2=0,xy=0,xx=0;
+                  for(int i=0;i<n;++i){if(std::abs(gd[i])<std::max(1e-6,.1*gdiff)){++n1;o1+=off[i];xy+=gd[i]*id[i];xx+=gd[i]*gd[i];}else{++n2;o2+=off[i];}}
+                  fft(out);double fund=0,harm=0,non=0,hf=0;for(int k=1;k<n/2;++k){double hz=double(k)*rate/n;if(hz>=20000.)break;double z=2.*std::norm(out[k])/(double(n)*n);if(k==k1||k==k2)fund+=z;else{non+=z;if(!k2&&k%k1==0)harm+=z;}if(hz>=6000.)hf+=z;}
+                  std::cout<<model<<','<<tube<<','<<trial<<','<<path<<','<<signal<<','<<level<<','<<win<<','<<e.bias<<','<<1000*idle<<','<<sqrt(p/n)<<','<<g/n<<','<<gp<<','<<1000*ig/n<<','<<100*exact/n<<','<<100*small/n<<','<<(n1?100*o1/n1:-1.)<<','<<(n2?100*o2/n2:-1.)<<','<<100*em/n<<','<<100*pl/n<<','<<(xx>1e-15?xy/xx:0.)<<','<<(!k2&&fund>1e-24?100*sqrt(harm/fund):-1.)<<','<<sqrt(hf)<<','<<sqrt(fund)<<','<<sqrt(non)<<','<<err<<','<<finite<<'\n';
+                }
+              }
+            }
+          }
+          CPP
+          g++ -O3 -std=c++17 cutoff.cpp -o cutoff
+          ./cutoff ${{ matrix.model }} ${{ matrix.tube }} > cutoff.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cutoff-${{ matrix.model }}-${{ matrix.tube }}
+          path: cutoff.csv
+  eq:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [0,1,2]
+        rate: [48000,192000]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 90c55cf25b9b2a0622dc49d8840a305826cccb1f
+      - name: Measure all shift and depth settings separately
+        run: |
+          cat > eq.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <complex>
+          using namespace uhg;
+          constexpr double tau=6.283185307179586;
+          int main(int argc,char**argv){
+            int arch=atoi(argv[1]),rate=atoi(argv[2]);
+            std::cout<<std::setprecision(12)<<"arch,rate,path,channel,mode,shift,depth,drive_vrms,hz,fund_rms,output_rms,finite\n";
+            for(int path:{0,1})for(int channel=0;channel<(arch==0?2:1);++channel)for(int mode=0;mode<4;++mode)for(int shift=0;shift<4;++shift)for(int depth=0;depth<5;++depth){
+              if(shift!=1&&depth!=3)continue;
+              for(double drive:{.005,.2}){
+                if(path==0&&drive!=.005)continue;
+                for(double hz:{80.,125.,200.,315.,500.,630.,800.,1000.,1250.,1600.,2000.,3150.,5000.,8000.}){
+                  AC50EQ eq;Engine e;auto& c=e.controls;c.preamp=PreampModel::AC50;c.power=PowerModel::AC50;c.linkPower=false;c.master=1.;c.gain=arch==0?(channel==0?1.:0.):.5;c.joseGain2=arch==0?(channel==1?1.:0.):.5;c.ac50.architecture=arch;c.ac50.eq[channel]=mode;c.ac50.shift[channel]=shift;c.ac50.depth[channel]=depth;c.ac50.depth[1-channel]=3;c.ac50.shift[1-channel]=1;
+                  e.prepare(rate);int period=std::max(4,int(rate/hz+.5));double actual=double(rate)/period;int n=std::max(period*4,period*(int(rate*.025)/period));
+                  auto sample=[&](int i){return drive*sqrt(2.)*sin(tau*i/period);};
+                  auto step=[&](double x){return path==0?eq.process(x,1./rate,.5,.5,shift,depth,mode):e.preampOnlyStep(x/5.493063);};
+                  for(int i=0;i<rate/10;++i)step(0.);
+                  for(int i=0;i<2*n;++i)step(sample(i));
+                  double sq=0.;std::complex<double> ph=0.;bool ok=true;for(int i=0;i<n;++i){double y=step(sample(i));sq+=y*y;ph+=y*std::polar(1.,-tau*i/period);ok=ok&&std::isfinite(y);}
+                  std::cout<<arch<<','<<rate<<','<<path<<','<<channel<<','<<mode<<','<<shift<<','<<depth<<','<<drive<<','<<actual<<','<<sqrt(2.)*abs(ph)/n<<','<<sqrt(sq/n)<<','<<ok<<'\n';
+                }
+              }
+            }
+          }
+          CPP
+          g++ -O3 -std=c++17 eq.cpp -o eq
+          ./eq ${{ matrix.arch }} ${{ matrix.rate }} > eq.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ac50-eq-${{ matrix.arch }}-${{ matrix.rate }}
+          path: eq.csv
