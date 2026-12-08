@@ -1,0 +1,66 @@
+name: Grid stopper and internal-rate harmonic convergence
+on:
+  push:
+    branches: ['audit/pi-gridstop-threshold']
+    paths: ['.github/workflows/gridstop-threshold.yml']
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        model: [0,8]
+        tube: [0,1,3]
+        trial: [0,11]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f0e5b15ad06bd4fc36a772f977252246b91ebf3c
+      - name: Compile
+        run: |
+          cat > sweep.cpp <<'CPP'
+          #define UHG_ISOLATION
+          #include "Amp.h"
+          #include <complex>
+          #include <vector>
+          #include <array>
+          #include <iostream>
+          #include <iomanip>
+          #include <chrono>
+          using namespace uhg;
+          using C=std::complex<double>;
+          int n=4096,rate=48000;
+          constexpr double tau=6.283185307179586;
+          void fft(std::vector<C>& a){for(int i=1,j=0;i<n;++i){int b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j)std::swap(a[i],a[j]);}for(int l=2;l<=n;l<<=1){C w0=std::polar(1.,-tau/l);for(int i=0;i<n;i+=l){C w=1.;for(int j=0;j<l/2;++j){C x=a[i+j],y=w*a[i+j+l/2];a[i+j]=x+y;a[i+j+l/2]=x-y;w*=w0;}}}}
+          int main(int argc,char**argv){
+            int model=atoi(argv[1]),tube=atoi(argv[2]),trial=atoi(argv[3]);
+            std::cout<<std::setprecision(12)<<"model,tube,trial,load,internal_rate,grid_stop,bias_v,idle_ma,hz,drive,stage,order,real,imag,amp,relative_pct,phase_rel_deg,ns_sample,off_pct,feedback_exhausted,finite\n";
+            for(int factor:{1,2,4})for(int load:{0,1})for(double stop:{0.,1000.,5600.,10000.}){
+              if(factor!=1&&stop!=5600.)continue;rate=48000*factor;n=4096*factor;
+              for(int k:{8,28,85})for(double drive:{.25,.5,1.,2.,3.,4.,4.5,5.,5.5,6.,8.,16.}){
+                Engine e;auto& c=e.controls;c.linkPower=false;c.power=static_cast<PowerModel>(model);c.autoTube=false;c.tube=static_cast<Tube>(tube);c.powerOnly=true;c.benchDirect=true;c.master=1.;c.presence=.5;c.disableFeedback=true;c.resonance=0.;c.ac50Modern=false;c.benchResistive=load;
+                e.prepare(rate);e.piPhysicalAudit=trial;e.harmGridStop=stop;
+                for(int i=0;i<rate/4;++i)e.step(0.);
+                double idle=1000*(e.measuredPlate1+e.measuredPlate2)*.5,bias=e.bias;
+                auto input=[&](int i){return drive*sqrt(2.)*sin(tau*k*i/n)/5.493063;};
+                for(int i=0;i<3*n;++i)e.step(input(i));
+                constexpr int count=9;const char* names[count]={"pi_drive_diff","grid_diff","plate_current_diff","primary","speaker","unloaded_plate1","unloaded_plate2","loaded_plate1","loaded_plate2"};
+                std::array<std::vector<C>,count>w;for(auto& x:w)x.resize(n);
+                Engine perf=e;double off=0.;bool finite=true;auto ex=e.auditFeedbackExhausted;
+                for(int i=0;i<n;++i){double y=e.step(input(i));double v[count]={e.harmDrive1-e.harmDrive2,e.testGrid1-e.testGrid2,e.measuredPlate1-e.measuredPlate2,e.harmPrimary,y,e.harmUnloaded1,e.harmUnloaded2,e.testPiPlate1,e.testPiPlate2};for(int j=0;j<count;++j){w[j][i]=v[j];finite=finite&&std::isfinite(v[j]);}off+=e.measuredPlate1<.0001&&e.measuredPlate2<.0001;}
+                auto exhausted=e.auditFeedbackExhausted-ex;
+                volatile double sink=0.;auto start=std::chrono::steady_clock::now();for(int i=0;i<n;++i)sink+=perf.step(input(i));double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/n;
+                for(int j=0;j<count;++j){fft(w[j]);double fund=2*std::abs(w[j][k])/n;for(int h=1;h<=19&&h*k<n/2&&double(h*k)*rate/n<20000.;++h){C z=2.*w[j][h*k]/double(n);double amp=std::abs(z),phase=std::remainder(std::arg(z)-h*std::arg(w[j][k]),tau)*360/tau;std::cout<<model<<','<<tube<<','<<trial<<','<<load<<','<<rate<<','<<stop<<','<<bias<<','<<idle<<','<<double(k)*rate/n<<','<<drive<<','<<names[j]<<','<<h<<','<<z.real()<<','<<z.imag()<<','<<amp<<','<<(fund>1e-12?100*amp/fund:-1.)<<','<<phase<<','<<ns<<','<<100*off/n<<','<<exhausted<<','<<finite<<'\n';}}
+              }
+            }
+          }
+          CPP
+          g++ -O3 -std=c++17 sweep.cpp -o sweep
+      - name: Run 48 kHz sweep
+        run: ./sweep ${{ matrix.model }} ${{ matrix.tube }} ${{ matrix.trial }} > sweep.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gridstop-threshold-${{ matrix.model }}-${{ matrix.tube }}-${{ matrix.trial }}
+          path: sweep.csv
