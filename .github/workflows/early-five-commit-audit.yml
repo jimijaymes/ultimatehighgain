@@ -1,0 +1,109 @@
+name: Five-commit historical amplifier regression
+on:
+  push:
+    branches: ['audit/nov30-dec02-five-commit-regression']
+    paths: ['.github/workflows/early-five-commit-audit.yml']
+permissions:
+  contents: read
+jobs:
+  matched:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: ["0cb877e07", "11e401279", "3b570630a", "2a401ed04", "49b8c9f49", "05124b8e0", "7014f7100", "0f20cd50a", "081b37eae", "a6345193d", "983a2c7d4", "b2c554fee", "8442e2c5b", "d96d9ebfc", "079e35f68", "b7dd5d18e", "75cdb9a51", "6df2aee84", "83b2504ca", "16c5f43c9", "4a1d442ac", "ea38880eb", "54ad5a9e7", "9f0c2d49e", "627fc8844", "fecd85cb0", "3b4e3331c", "ee5875f1d", "c9898ce11", "a111198d5", "4219749f8", "40bfb299d", "efc7d571e", "dd5eb1f83", "9375e1d78", "e8c4e141c", "17a689d9e", "285d9d500", "72c699bab", "99575515a", "640a42a58", "829f42170", "baaf657b9", "deede6043", "cae4bc840"]
+    steps:
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/${{ github.repository }}/commits/${{ matrix.revision }}" --jq .sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.resolve.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Render and compare matched amplifier probes
+        run: |
+          python - <<'PYTHON'
+          from pathlib import Path
+          harness = '#include "Amp.h"\nusing namespace uhg;\n#include <iostream>\n#include <fstream>\n#include <cmath>\n#include <chrono>\n#include <vector>\nint main(int argc,char**argv){\nint amp=atoi(argv[1]); std::ofstream o("metrics.csv"),w("waveforms.csv");\no<<"amp,voice,os,gain,master,input,signal,pre_rms,out_rms,peak,finite,ns_sample\\n";\nw<<"amp,voice,os,gain,master,input,signal,sample,pre,out\\n";\nint count[]={7,1,14,1,5,12};\nfor(int v=0;v<count[amp];++v)for(int os:{1,4})for(double gain:{.2,.5,.85})for(double master:{.2,.75})for(double level:{.025,.15})for(int sig:{0,1,2}){\nEngineImpl<false> e; auto &c=e.controls; c.linkPower=true;\nPreampModel models[]={PreampModel::Jose,PreampModel::Peavey5150,PreampModel::DualRectifier,PreampModel::VHT,PreampModel::EVH5150III,PreampModel::AC50};\nc.preamp=models[amp]; if(amp==0)c.joseArchitecture=(JoseArchitecture)v;if(amp==2)c.rectoVoice=(RectoVoice)v;if(amp==4)c.evhVoice=(EVHVoice)v;\nif(amp==5){c.ac50.architecture=v<4?0:v<6?1:2;c.ac50Modern=v%2;c.ac50.saturate=v<6||((v-6)/2)>0;c.ac50.turbo=v>=10;c.ac50.eq={v<4?v/2:0,v<4?v/2:0};}\nc.gain=gain;c.master=master;c.presence=.5;c.resonance=.5;e.oversampling=os;e.prepare(48000);\ndouble ps=0,ys=0,pk=0;bool finite=true;int N=8192;auto start=std::chrono::steady_clock::now();\nstd::vector<double> pre(N),out(N);\nfor(int i=0;i<N;++i){double t=i/48000.,x=level*(sig==0?sin(2*3.141592653589793*375*t):sig==1?.7*sin(2*3.141592653589793*187.5*t)+.3*sin(2*3.141592653589793*2625*t):sin(2*3.141592653589793*110*t)*exp(-8*fmod(t,.085)));double y=e.process(x);pre[i]=e.debugPreamp;out[i]=y;finite&=std::isfinite(y)&&std::isfinite(pre[i]);if(i>=4096){ps+=pre[i]*pre[i];ys+=y*y;pk=std::max(pk,std::abs(y));}}\ndouble ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/N;\no<<amp<<\',\'<<v<<\',\'<<os<<\',\'<<gain<<\',\'<<master<<\',\'<<level<<\',\'<<sig<<\',\'<<sqrt(ps/4096)<<\',\'<<sqrt(ys/4096)<<\',\'<<pk<<\',\'<<finite<<\',\'<<ns<<\'\\n\';\nfor(int i=4096;i<N;++i)w<<amp<<\',\'<<v<<\',\'<<os<<\',\'<<gain<<\',\'<<master<<\',\'<<level<<\',\'<<sig<<\',\'<<i<<\',\'<<pre[i]<<\',\'<<out[i]<<\'\\n\';\n}}\n'
+          harness = harness.replace('{.2,.5,.85}', '{.2,.85}').replace('{.025,.15}', '{.025,.15}').replace('{0,1,2}', '{1}').replace('int amp=atoi(argv[1]);', 'int amp=atoi(argv[1]);')
+          harness = harness.replace('EngineImpl<false> e;', 'AUDIT_ENGINE e;').replace('std::vector<double> pre(N),out(N);', 'std::vector<double> pre(N),out(N);').replace('w<<"amp,voice,os,gain,master,input,signal,sample,pre,out\\n";', 'w.write("UHGBIN1",7);')
+          harness = harness.replace("for(int i=4096;i<N;++i)w<<amp<<','<<v<<','<<os<<','<<gain<<','<<master<<','<<level<<','<<sig<<','<<i<<','<<pre[i]<<','<<out[i]<<'\\n';", 'w.write(reinterpret_cast<const char*>(pre.data()+4096),4096*sizeof(double));\n w.write(reinterpret_cast<const char*>(out.data()+4096),4096*sizeof(double));')
+          harness = harness.replace('w("waveforms.csv")','w("waveforms.bin",std::ios::binary)').replace('std::ofstream o("metrics.csv"),w("waveforms.bin",std::ios::binary);','std::ofstream o("metrics.csv"),w("waveforms.bin",std::ios::binary); o.precision(17);')
+          harness = harness.replace('for(int sig:{1}){','for(int sig:{1}){ if ((gain==.2)==(master==.2)) continue;')
+          def main():
+              src=Path('.')
+              ref='matrix revision'
+              amp_header = (src/'Amp.h').read_text()
+              pre_header = (src/'Preamp.h').read_text()
+              out=src
+              old='debugPreamp=std::isfinite(v)?std::clamp(v/30.,-1.,1.):0.;'
+              if old not in amp_header:
+                  print('No tap anchor',ref,flush=True)
+                  return []
+              (out/'Amp.h').write_text(amp_header.replace(old,'debugPreamp=v;'))
+              code=harness.replace('AUDIT_ENGINE','EngineImpl<false>' if 'struct EngineImpl' in amp_header else 'Engine')
+              if 'MultiRedRaw' not in pre_header:
+                  code=code.replace('{7,1,14,1,5,12}','{7,1,12,1,5,12}')
+              families=6
+              if 'struct AC50Controls' not in pre_header:
+                  code='\n'.join(line for line in code.splitlines() if 'if(amp==5)' not in line).replace(',PreampModel::AC50','')
+                  families=5
+              if 'struct AC50Controls' in pre_header:
+                  if 'ac50Modern' not in amp_header:
+                      code=code.replace('c.ac50Modern=v%2;', 'if(v%2)continue;')
+                  if 'saturate' not in pre_header.split('struct AC50Controls',1)[1].split('};',1)[0]:
+                      code=code.replace('c.ac50.saturate=v<6||((v-6)/2)>0;', 'if(v>=6&&v<8)continue;')
+                  if 'turbo' not in pre_header.split('struct AC50Controls',1)[1].split('};',1)[0]:
+                      code=code.replace('c.ac50.turbo=v>=10;', 'if(v>=10)continue;')
+              Path('harness.cpp').write_text(code)
+              Path('families.txt').write_text(str(families))
+          main()
+          PYTHON
+          g++ -O3 -std=c++17 harness.cpp -o harness
+          root="$PWD"
+          for ((amp=0; amp<$(cat families.txt); amp++)); do
+            mkdir "case-$amp"
+            (cd "case-$amp"; "$root/harness" "$amp") &
+          done
+          for job in $(jobs -p); do wait "$job"; done
+          python -m pip -q install numpy
+          python - <<'PYTHON'
+          import csv
+          from pathlib import Path
+          import numpy as np
+          f=np.fft.rfftfreq(4096,1/48000)
+          window=np.hanning(4096)
+          rows=[]
+          for p in sorted(Path('.').glob('case-*')):
+              with (p/'metrics.csv').open() as fd:
+                  metrics=list(csv.DictReader(fd))
+              with (p/'waveforms.bin').open('rb') as fd:
+                  assert fd.read(7)==b'UHGBIN1'
+                  wave=np.fromfile(fd,dtype='<f8').reshape(-1,2,4096)
+              assert len(metrics)==len(wave)
+              for i,s in enumerate(['pre','out']):
+                  x=wave[:,i]
+                  ps=abs(np.fft.rfft((x-x.mean(axis=1,keepdims=True))*window,axis=1))**2
+                  total=np.maximum(ps[:,1:].sum(axis=1),1e-30)
+                  for field,mask in [('hf_db',(f>=6000)&(f<12000)),('uhf_db',f>=12000)]:
+                      v=10*np.log10(np.maximum(ps[:,mask].sum(axis=1),1e-30)/total)
+                      for row,value in zip(metrics,v): row[s+'_'+field]=value
+                  for row,value in zip(metrics,abs(x).max(axis=1)): row[s+'_peak_abs']=value
+              rows.extend(metrics)
+          with Path('early-metrics.csv').open('w') as fd:
+              writer=csv.DictWriter(fd,fieldnames=list(rows[0]))
+              writer.writeheader()
+              writer.writerows(rows)
+          PYTHON
+      - uses: actions/upload-artifact@v4
+        with:
+          name: early-${{ matrix.revision }}
+          path: early-metrics.csv
+          if-no-files-found: error
