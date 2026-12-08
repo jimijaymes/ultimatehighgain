@@ -193,7 +193,7 @@ template<bool LightSolver> struct EngineImpl {
 #endif
  pi=oldPI;rectoFilterA=oldFA;rectoFilterB=oldFB;piSupplyNode=oldPiSupplyNode;presenceNet=oldPresence;grid1=oldGrid1;grid2=oldGrid2;supply=oldSupply;screen=oldScreen;cathodeV=oldCath;magI=oldMag;flux=oldFlux;capV=oldCap;indI=oldInd;coilI=oldCoil;peakPlate=oldPeak;cutState=oldCut;modernState=oldModern;return detailedTrial(v,m,q,t,ps,cathodeBias,target,terminal);};
  double lo=-4096.,hi=4096.,estimate=std::clamp(fb,lo,hi),fl=0.,fh=0.;bool haveL=false,haveH=false;
- for(int k=0;k<32;++k){double y=trial(estimate);double f=fb-estimate;if(std::abs(f)<((controls.powerTrial&2048)?1e-2:1e-5))return y;if(f>0){lo=estimate;fl=f;haveL=true;}else{hi=estimate;fh=f;haveH=true;}double next=haveL&&haveH?lo+(hi-lo)*fl/(fl-fh):std::clamp(estimate+f*.25,lo,hi);if(k%4==3||!(next>lo&&next<hi))next=(lo+hi)*.5;estimate=next;}
+ for(int k=0;k<((piPhysicalAudit==13&&(m==PowerModel::Marshall||m==PowerModel::AC50))?56:32);++k){double y=trial(estimate);double f=fb-estimate;if(std::abs(f)<((controls.powerTrial&2048)?1e-2:1e-5))return y;if(f>0){lo=estimate;fl=f;haveL=true;}else{hi=estimate;fh=f;haveH=true;}double next=haveL&&haveH?lo+(hi-lo)*fl/(fl-fh):std::clamp(estimate+f*.25,lo,hi);if(k%4==3||(piPhysicalAudit==13&&k>=31)||!(next>lo&&next<hi))next=(lo+hi)*.5;estimate=next;}
 #ifdef UHG_ISOLATION
  ++auditFeedbackExhausted;
 #endif
@@ -374,6 +374,97 @@ template<bool LightSolver> struct EngineImpl {
   testPiKcl=std::max(std::abs(z.a.f),std::abs(z.b.f));testPiTailKcl=std::abs(z.f);testPiCurrent=z.a.i+z.b.i;
   testPiPlate1=z.p1;testPiPlate2=z.p2;testPiLoad1=z.a.load;testPiLoad2=z.b.load;
  }
+ int testPiFallback=0,testPiCorrections=0;
+ void stableLoadedPI(double input,double feedback,double rail,const PhaseInverterSpec& ps,const PhaseInverterSpec& gs,double pairs,const PhaseInverter& old,double& d1,double& d2,int variant){
+  const bool exact=variant>=11,warm=variant>=12;
+  const double tolerance=exact?1e-9:1e-7; testPiFallback=0;testPiCorrections=0;
+  constexpr double K=.0012/(1.125*1.0606601717798212);
+  const double gridDC=old.initialized?old.gridReference:pi.gridReference;
+  const double signal1=input+gridDC,signal2=feedback-pi.feedbackCap+gridDC;
+  const double gc=gs.coupling/dt,gl=1./gs.gridLeak;
+  struct Port{double i,load,f,A,B,D;};
+  auto port=[&](double p,double cath,double signal,double R,double ref,const GridCoupling& grid){
+   const double pc=p-cath,u=std::max(0.,1.125+signal-cath+2.+(pc-250.)/100.);
+   const double root=std::sqrt(u),knee=std::clamp(pc/10.,0.,1.);
+   const double i=K*u*root*knee,gm=1.5*K*root*knee,edge=pc>0.&&pc<10.?K*u*root/10.:0.;
+   const double A=gm/100.+edge,B=-1.01*gm-edge;
+   double load,G;
+   if(exact){auto q=grid.exactPort(p-ref,bias,dt,gs);load=q.current*pairs;G=q.slope*pairs;}
+   else {auto preview=grid;double vg=preview.process(p-ref,bias,dt,gs,0.,0.,true);
+    load=(preview.charge-grid.charge)*gc*pairs;
+    const double gig=.00015*std::sqrt(std::max(0.,vg)),gcond=gig/(1.+gs.gridStop*gig);
+    G=pairs*gc*(gl+gcond)/(gc+gl+gcond);}
+   return Port{i,load,(p-rail)/R+i+load,A,B,1./R+A+G};
+  };
+  struct State{double p1,p2,c;Port a,b;double f,norm;};
+  auto evaluate=[&](double p1,double p2,double c){
+   auto a=port(p1,c,signal1,ps.plate1,pi.auditRef1,grid2);
+   auto b=port(p2,c,signal2,ps.plate2,pi.auditRef2,grid1);
+   double f=(c-feedback)/ps.tail-a.i-b.i;
+   return State{p1,p2,c,a,b,f,std::max({std::abs(a.f),std::abs(b.f),std::abs(f)})};
+  };
+  State z=evaluate(pi.auditPlate1,pi.auditPlate2,pi.tailEstimate);
+  if(warm&&old.initialized){auto prior=evaluate(old.auditPlate1,old.auditPlate2,std::clamp(old.tailEstimate,std::min(0.,feedback),rail));if(prior.norm<z.norm)z=prior;}
+  for(int j=0;j<6&&z.norm>tolerance;++j){
+   ++testPiCorrections;
+   const auto a=z.a,b=z.b;
+   const double den=1./ps.tail-a.B-b.B+a.A*a.B/a.D+b.A*b.B/b.D;
+   if(!(den>0.)||!std::isfinite(den))break;
+   const double dc=(-z.f-a.A*a.f/a.D-b.A*b.f/b.D)/den;
+   const double dp1=(-a.f-a.B*dc)/a.D,dp2=(-b.f-b.B*dc)/b.D;
+   // Bound the step, not the physical plate voltage: a capacitor can return energy.
+   double scale=std::min(1.,std::max(rail,1.)/std::max({1.,std::abs(dc),std::abs(dp1),std::abs(dp2)}));
+   State next=z;
+   for(int attempt=0;attempt<8;++attempt){
+    next=evaluate(z.p1+scale*dp1,z.p2+scale*dp2,std::clamp(z.c+scale*dc,std::min(0.,feedback),rail));
+    if(std::isfinite(next.norm)&&next.norm<z.norm)break;
+    scale*=.5;
+   }
+   if(!std::isfinite(next.norm)||next.norm>=z.norm)break;
+   z=next;
+  }
+  // A rejected Newton step or an outlying residual triggers a safeguarded
+  // scalar solve for each plate at a fixed cathode voltage, then the tail.
+  // This preserves the same equations, including returned capacitor energy.
+  if(z.norm>tolerance){
+   ++testPiFallback;
+   auto plate=[&](double cath,double sig,double R,double ref,const GridCoupling& grid,double seed){
+    double span=4.*rail+std::abs(ref)+std::abs(grid.charge)+std::abs(bias)+100.;
+    double lo=-span,hi=span,p=std::clamp(seed,lo,hi);Port a=port(p,cath,sig,R,ref,grid);
+    for(int j=0;j<32;++j){
+     if(std::abs(a.f)<=tolerance*.25)break;
+     if(a.f>0.)hi=p;else lo=p;
+     double next=p-a.f/a.D;
+     if(!(next>lo&&next<hi)||j%8==7)next=(lo+hi)*.5;
+     p=next;a=port(p,cath,sig,R,ref,grid);
+    }
+    return p;
+   };
+   double lo=std::min(0.,feedback),hi=rail;State best=z;
+   double cath=std::clamp(z.c,lo,hi),p1=z.p1,p2=z.p2;
+   for(int j=0;j<32;++j){
+    p1=plate(cath,signal1,ps.plate1,pi.auditRef1,grid2,p1);
+    p2=plate(cath,signal2,ps.plate2,pi.auditRef2,grid1,p2);
+    State next=evaluate(p1,p2,cath);
+    if(next.norm<best.norm)best=next;
+    if(next.norm<=tolerance)break;
+    if(next.f>0.)hi=cath;else lo=cath;
+    const auto a=next.a,b=next.b;
+    const double den=1./ps.tail-a.B-b.B+a.A*a.B/a.D+b.A*b.B/b.D;
+    double nc=cath-next.f/den;
+    if(!(nc>lo&&nc<hi)||j%8==7)nc=(lo+hi)*.5;
+    cath=nc;
+   }
+   z=best;
+  }
+  pi.tailEstimate=z.c;
+  pi.gridReference=old.initialized?old.gridReference+dt/(.022+dt)*((z.c-feedback)*(1.-ps.biasR/ps.tail)-old.gridReference):(z.c-feedback)*(1.-ps.biasR/ps.tail);
+  // State saved by existing PI copy/replay in the outer feedback solver.
+  pi.auditPlate1=z.p1;pi.auditPlate2=z.p2;pi.auditI1=z.a.i;pi.auditI2=z.b.i;
+  d1=z.p2-pi.auditRef2;d2=z.p1-pi.auditRef1;
+  testPiKcl=std::max(std::abs(z.a.f),std::abs(z.b.f));testPiTailKcl=std::abs(z.f);testPiCurrent=z.a.i+z.b.i;
+  testPiPlate1=z.p1;testPiPlate2=z.p2;testPiLoad1=z.a.load;testPiLoad2=z.b.load;
+ }
  double detailedTrial(double v,PowerModel m,const Circuit& q,const TubeData& t,const PhaseInverterSpec& ps,bool cathodeBias,double target,double terminal){
 #ifdef UHG_ISOLATION
  if(freezeCath)cathodeV=testCath;
@@ -414,9 +505,12 @@ template<bool LightSolver> struct EngineImpl {
   else if(piPhysicalAudit==2){d1=pi.auditPlate2-pi.auditRef2;d2=pi.auditPlate1-pi.auditRef1;std::swap(source1,source2);}
   else if(piPhysicalAudit==3){physicalLoadedPI(v,feedback,piSupplyNode,ps,gridSpec,q.pairs,auditOldPI,d1,d2);source1=source2=0.;}
   else if(piPhysicalAudit==4){d1=pi.auditRef1-pi.auditPlate1;d2=pi.auditRef2-pi.auditPlate2;}
+  else if(piPhysicalAudit>=10){stableLoadedPI(v,feedback,piSupplyNode,ps,gridSpec,q.pairs,auditOldPI,d1,d2,piPhysicalAudit);source1=source2=0.;}
   else if(piPhysicalAudit>=5){const int count=piPhysicalAudit==5?1:piPhysicalAudit==6?2:piPhysicalAudit==7?3:piPhysicalAudit==8?5:3;efficientLoadedPI(v,feedback,piSupplyNode,ps,gridSpec,q.pairs,auditOldPI,d1,d2,count,piPhysicalAudit==9);source1=source2=0.;}
  }
- double g1=grid1.process(d1,cathodeBias?0:bias,dt,gridSpec,cathodeV,source1,((rectoNonlinearGrid||trialGrid)&&!(controls.powerTrial&65536)))-cathodeV,g2=grid2.process(d2,cathodeBias?0:bias,dt,gridSpec,cathodeV,source2,(rectoNonlinearGrid||trialGrid))-cathodeV;
+ const bool exactPI=piTrial&&piPhysicalAudit>=11;
+ double g1=(exactPI?grid1.commitExact(d1,bias,dt,gridSpec):grid1.process(d1,cathodeBias?0:bias,dt,gridSpec,cathodeV,source1,((rectoNonlinearGrid||trialGrid)&&!(controls.powerTrial&65536))))-cathodeV,
+ g2=(exactPI?grid2.commitExact(d2,bias,dt,gridSpec):grid2.process(d2,cathodeBias?0:bias,dt,gridSpec,cathodeV,source2,(rectoNonlinearGrid||trialGrid)))-cathodeV;
 
 #ifdef UHG_ISOLATION
  if(directGrid){g1=v-cathodeV;g2=-v-cathodeV;}
