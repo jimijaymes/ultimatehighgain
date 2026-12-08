@@ -1,0 +1,150 @@
+name: Shared power fizz circuit isolation
+on:
+  push:
+    branches: ['audit/shared-power-fizz']
+    paths: ['.github/workflows/shared-power-fizz.yml']
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 9
+      matrix:
+        model: [0,8,4]
+        tube: [0,1,3]
+        rate: [48000,192000]
+        exclude:
+          - model: 4
+            tube: 0
+          - model: 4
+            tube: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5352bf03498db5ec53199fd75f9d65590bfbc324
+      - name: Add isolated trial switches and instrument physical residuals
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('Amp.h')
+          s=p.read_text()
+          def rep(a,b):
+              global s
+              assert s.count(a)==1,(a,s.count(a))
+              s=s.replace(a,b)
+          rep('template<bool LightSolver> struct EngineImpl {','template<bool LightSolver> struct EngineImpl { int fizzTrial=0; double fizzPI=0.,fizzGrid=0.,fizzInput=0.,fizzPrimary=0.,fizzPlateMin=0.,fizzCapI=0.,fizzSeriesV=0.;')
+          rep('void reset(){auditInput','void reset(){fizzCapI=fizzSeriesV=0.;auditInput')
+          rep('const double oldPiSupplyNode=piSupplyNode,oldSupply=', 'const double oldFizzCapI=fizzCapI,oldFizzSeriesV=fizzSeriesV; const double oldPiSupplyNode=piSupplyNode,oldSupply=')
+          rep('capV=oldCap;indI=oldInd;coilI=oldCoil;', 'capV=oldCap;indI=oldInd;coilI=oldCoil;fizzCapI=oldFizzCapI;fizzSeriesV=oldFizzSeriesV;')
+          rep('if(controls.powerTrial&2){source1=', 'if(fizzTrial==2){source1*=.5;source2*=.5;} if(fizzTrial==3){source1=source2=0.;} if(fizzTrial==10&&m!=PowerModel::VHT){auto port=[&](double d,double dc,double R){double p=dc-d,cat=pi.tailEstimate;constexpr double K=.0012/(1.125*1.0606601717798212);double I=std::max(0.,(piSupplyNode-p)/R),knee=std::clamp((p-cat)/10.,0.,1.);double w=knee>1e-9?std::pow(I/(K*knee),2./3.):0.;double gp=1.5*K*std::sqrt(w)*knee/100.+(p>cat&&p<cat+10.?K*w*std::sqrt(w)/10.:0.);return 1./(1./R+gp);};source1=port(d1,pi.dc1,ps.plate1);source2=port(d2,pi.dc2,ps.plate2);} if(controls.powerTrial&2){source1=')
+          rep('if(rectoNonlinearGrid&&!(controls.powerTrial&32)){','if((rectoNonlinearGrid||fizzTrial==4||fizzTrial==9)&&!(controls.powerTrial&32)){')
+          rep('if(directGrid){g1=v-cathodeV;g2=-v-cathodeV;}','if(directGrid){g1=v+(cathodeBias?0.:bias)-cathodeV;g2=-v+(cathodeBias?0.:bias)-cathodeV;}')
+          rep('testGrid1=g1;testGrid2=g2;','testGrid1=g1;testGrid2=g2;fizzPI=d1-d2;fizzGrid=g1-g2;fizzInput=v;')
+          rep('if(!controls.eco&&!(controls.powerTrial&0x2000000u)&&screenAvailable>1e-6)','if(!controls.eco&&fizzTrial!=6&&fizzTrial!=9&&!(controls.powerTrial&0x2000000u)&&screenAvailable>1e-6)')
+          rep('for(int j=0;j<(controls.eco?3:6);++j){vs=(fh>fl)?low+(high-low)*(-fl)/(fh-fl):low;', 'for(int j=0;j<((fizzTrial==6||fizzTrial==9)?48:(controls.eco?3:6));++j){vs=(fizzTrial==6||fizzTrial==9)?(low+high)*.5:((fh>fl)?low+(high-low)*(-fl)/(fh-fl):low);')
+          rep('if(std::abs(f)<.05)break;if(f>0){high=vs;', 'if(std::abs(f)<((fizzTrial==6||fizzTrial==9)?1e-7:.05))break;if(f>0){high=vs;')
+          start=s.index(' const double loadHistory=coeff.capG*capV-indI;')
+          end=s.index(' const double magDen=coeff.magDen;',start)
+          s=s[:start]+''' // Passive companion networks; trial 7 keeps the same winding and magnetising path
+          // with an 8-ohm resistor in place of the speaker. Trial 8 changes only
+          // the speaker/leakage integration rule from backward Euler to trapezoidal.
+          const bool trap=fizzTrial==8||fizzTrial==9, resistor=fizzTrial==7;
+          const double capG=coeff.capG*(trap?2.:1.),indG=coeff.indStep*(trap?.5:1.);
+          const double loadCapZ=resistor?0.:1./(1./(q.load*5.45)+indG+capG);
+          const double loadHistory=resistor?0.:capG*capV+(trap?fizzCapI-indG*capV:0.)-indI;
+          const double seriesL=(resistor?0.:.0005)+q.leakage*q.load/q.primary;
+          const double seriesG=seriesL/dt*(trap?2.:1.);
+          const double seriesHist=seriesG*coilI+(trap?fizzSeriesV:0.);
+          const double loadR=resistor?q.load:q.load*.8;
+          const double loadInvDen=1./(loadR+coeff.rs+seriesG+loadCapZ);
+          const double reflectedHistory=controls.benchResistive?0.:(loadHistory*loadCapZ-seriesHist)/coeff.invRatio;
+          const double loadZ=controls.benchResistive?q.primary:1./(loadInvDen*coeff.invRatio*coeff.invRatio);
+          '''+s[end:]
+          rep(' double primaryV=0;',''' double primaryV=0;
+          const bool wide=fizzTrial==5||fizzTrial==9;
+          if(wide){for(int j=0;j<8&&(residual(lo)<0.||residual(hi)>0.);++j){lo*=2.;hi*=2.;}}
+          ''')
+          rep('primaryV=(lo+hi)*.5;const bool reuse=', '''primaryV=(lo+hi)*.5;
+          if(wide&&std::abs(residual(primaryV))>1e-5){
+            for(int j=0;j<48;++j){double mid=(lo+hi)*.5,f=residual(mid);primaryV=mid;if(std::abs(f)<1e-5)break;if(f>0.)lo=mid;else hi=mid;}
+          }
+          fizzPrimary=primaryV;fizzPlateMin=localPlate-std::abs(primaryV)*.5;
+          const bool reuse=''')
+          start=s.index(' double history=loadHistory;')
+          end=s.index('return 0.251188643150958*fb/coeff.outputDen;',start)
+          s=s[:start]+''' const double prevCap=capV;
+          double nextI=(source+seriesHist-loadHistory*loadCapZ)*loadInvDen;
+          capV=(nextI+loadHistory)*loadCapZ;
+          if(!resistor){indI+=indG*(capV+(trap?prevCap:0.));fizzCapI=nextI-capV/(q.load*5.45)-indI;}
+          const double seriesV=seriesG*nextI-seriesHist;fizzSeriesV=seriesV;coilI=nextI;
+          fb=loadR*coilI+capV+(seriesL>0.&&!resistor?.0005/seriesL*seriesV:0.);
+          '''+s[end:]
+          p.write_text(s)
+          PY
+          cat > fizz.cpp <<'CPP'
+          #define UHG_ISOLATION
+          #include "Amp.h"
+          #include <complex>
+          #include <vector>
+          #include <iostream>
+          #include <iomanip>
+          #include <chrono>
+          using namespace uhg;
+          using C=std::complex<double>;
+          constexpr double tau=6.283185307179586;
+          void fft(std::vector<C>& a){
+            int n=a.size();
+            for(int i=1,j=0;i<n;++i){int b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j)std::swap(a[i],a[j]);}
+            for(int l=2;l<=n;l<<=1){C w0=std::polar(1.,-tau/l);for(int i=0;i<n;i+=l){C w=1.;for(int j=0;j<l/2;++j){C x=a[i+j],y=w*a[i+j+l/2];a[i+j]=x+y;a[i+j+l/2]=x-y;w*=w0;}}}
+          }
+          struct Meter{
+            std::vector<C> a;double peak=0.,sum=0.,sq=0.;bool finite=true;
+            explicit Meter(int n):a(n){}
+            void add(int i,double x){finite=finite&&std::isfinite(x);a[i]=x;peak=std::max(peak,std::abs(x));sum+=x;sq+=x*x;}
+            void print(int rate,int k1,int k2){
+              int n=a.size();fft(a);double low=0.,high=0.,top=0.,harm=0.,non=0.,fund=0.;
+              for(int k=1;k<n/2;++k){double hz=double(k)*rate/n;if(hz>20000.)break;double p=2.*std::norm(a[k])/(double(n)*n);
+                if(k==k1||k==k2)fund+=p;else if(k2==0&&k1>0&&k%k1==0)harm+=p;else non+=p;
+                if(hz<2000.)low+=p;else if(hz<6000.)high+=p;else top+=p;
+              }
+              std::cout<<','<<sqrt(sq/n)<<','<<peak<<','<<sum/n<<','<<sqrt(fund)<<','<<sqrt(harm)<<','<<sqrt(non)<<','<<sqrt(low)<<','<<sqrt(high)<<','<<sqrt(top);
+              for(int h=2;h<=20;++h)std::cout<<','<<(k2==0&&h*k1<n/2&&double(h*k1)*rate/n<20000.?sqrt(2.*std::norm(a[h*k1]))/n:0.);
+            }
+          };
+          int main(int argc,char**argv){
+            int model=atoi(argv[1]),tube=atoi(argv[2]),rate=atoi(argv[3]),n=4096*rate/48000;
+            std::cout<<std::setprecision(12)<<"model,tube,rate,trial,path,signal,drive_rms,window,bias,pi_rail,primary_error_max,primary_error_gt_1v_pct,min_plate_v,screen_error_max,ns_sample,finite";
+            for(const char* name:{"pi","grid","out"}){for(const char* k:{"rms","peak","dc","fund","harm","nonharm","0_2k","2_6k","6_20k"})std::cout<<','<<name<<'_'<<k;for(int h=2;h<=20;++h)std::cout<<','<<name<<"_h"<<h;}
+            std::cout<<'\n';
+            for(int trial=0;trial<=10;++trial)for(int path:{0,1,2})for(int signal:{0,1,2}){
+              if(path==1&&model==8)continue;
+              if(path==2&&(trial==1||trial==2||trial==3||trial==4||trial==10))continue;
+              int k1=signal==0?8:signal==1?85:9,k2=signal==2?13:0;
+              auto input=[&](int i,double level){return level*(k2?sin(tau*k1*i/n)+sin(tau*k2*i/n):sqrt(2.)*sin(tau*k1*i/n))/5.493063;};
+              std::vector<double> drives=path==2?std::vector<double>{0.,.025,.1,1.,4.,8.,16.,24.,32.}:std::vector<double>{0.,.005,.025,.1,.5,1.,2.,4.,8.,16.};
+              for(double drive:drives){
+                Engine e;auto& c=e.controls;c.power=static_cast<PowerModel>(model);c.linkPower=false;c.autoTube=false;c.tube=static_cast<Tube>(tube);c.powerOnly=true;c.benchDirect=true;c.disableFeedback=path!=0;c.nonlinearPowerGrid=trial!=1;c.master=1.;c.presence=.5;e.directGrid=path==2;e.fizzTrial=trial;e.prepare(rate);
+                for(int i=0;i<n;++i)e.step(0.);
+                for(int i=0;i<2*n;++i)e.step(input(i,drive));
+                for(int window=0;window<(drive==8.?5:1);++window){
+                  double level=window==0?drive:.025;
+                  Meter pi(n),grid(n),out(n);double err=0.,bad=0.,minPlate=1e99; e.testScreenResidual=0.;
+                  auto t=std::chrono::steady_clock::now();
+                  for(int i=0;i<n;++i){e.step(input(i,level));pi.add(i,e.fizzPI);grid.add(i,e.fizzGrid);out.add(i,e.fb);err=std::max(err,e.testPrimaryResidual);bad+=e.testPrimaryResidual>1.;minPlate=std::min(minPlate,e.fizzPlateMin);}
+                  double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-t).count()/n;
+                  std::cout<<model<<','<<tube<<','<<rate<<','<<trial<<','<<path<<','<<signal<<','<<level<<','<<window<<','<<e.bias<<','<<e.piSupplyNode<<','<<err<<','<<100*bad/n<<','<<minPlate<<','<<e.testScreenResidual<<','<<ns<<','<<(pi.finite&&grid.finite&&out.finite);
+                  pi.print(rate,k1,k2);grid.print(rate,k1,k2);out.print(rate,k1,k2);std::cout<<'\n';
+                }
+              }
+            }
+          }
+          CPP
+          g++ -O3 -std=c++17 fizz.cpp -o fizz
+      - name: Run calibrated drive, silence and recovery sweeps
+        run: ./fizz ${{ matrix.model }} ${{ matrix.tube }} ${{ matrix.rate }} > fizz.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fizz-${{ matrix.model }}-${{ matrix.tube }}-${{ matrix.rate }}
+          path: fizz.csv
