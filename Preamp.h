@@ -44,8 +44,9 @@ inline PreampSpec joseSpec(JoseArchitecture arch, ColdBias bias, CathodeBypass b
  if(arch==JoseArchitecture::HBE){ // King Kong/Yeti-derived prototype; inserted cold stage is optional.
   StageSpec a{330e3,3000,1e-6,22e-9,1e6,1.,0}, b{100e3,3000,1e-6,2.2e-9,1e6,1.,0}, c{100e3,820,1e-6,22e-9,1e6,1.,500e-12}, d{100e3,10000,0.,22e-9,470e3,.5,0};
   a.stopR=56000.; b.stopR=150000.; b.gridC=1e-9; c.seriesR=470000.; d.seriesR=470000.;
-  StageSpec w{100e3,1500,4.7e-6,22e-9,470e3,.5,0}; w.seriesR=470000.;
-  p.stages={a,b,c,c,c};int n=stageMode==-1?1:2;if(stageMode==1||(stageMode==2&&warmExtra))p.stages[n++]=w;if(add){cold=n;p.stages[n++]=d;}p.stages[n++]=c;p.count=n;p.slope=39000.;p.ct=560e-12; if(!add)return p;
+  // Cameron-inspired optional stage, not a factory CCV transcription.
+  StageSpec w{100e3,3000,100e-9,4.7e-9,470e3,.5,0}; w.seriesR=470000.;
+  p.stages={a,b,c,c,c};int n=stageMode==-1?1:2;if(stageMode==1||(stageMode==2&&warmExtra))p.stages[n++]=w;if(add){cold=n;p.stages[n++]=d;}p.stages[n++]=c;p.count=n;if(stageMode==1||(stageMode==2&&warmExtra)){p.stages[p.count-1].cc=4.7e-9;if(add){p.stages[cold].cc=4.7e-9;p.stages[cold].seriesR=680000.;}}p.slope=39000.;p.ct=560e-12; if(!add)return p;
  }
  if(arch==JoseArchitecture::Classic||arch==JoseArchitecture::JosePostEQ||arch==JoseArchitecture::Stock||arch==JoseArchitecture::Molecular){p=preampSpec(PreampModel::Marshall);cold=1;}
  if(arch==JoseArchitecture::Snorkler){p.stages[2].rk=1500;p.stages[2].ck=1e-6;p.stages[3].rk=1500;p.stages[3].ck=1e-6;p.slope=100000;for(int i=1;i<4;++i)p.stages[i].cc=47e-9;}
@@ -118,7 +119,7 @@ inline double aaStageFc(){return aaTrial==1?18000.:aaTrial==2?14000.:12000.;}
 struct PreampStage { AuditAA aa;
  double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0; bool init=false;
  std::array<double,8> coeffKey{};bool coeffReady=false;double gc=0,gp=0,gr=0,gl=0,link=0,den=0,effective=0;
- double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false,bool peaveyPot=false,bool koren=false,double sourceR=0.,double extraGridLoad=0.,bool unifiedCathode=true){
+ double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false,bool peaveyPot=false,bool koren=false,double sourceR=0.,double extraGridLoad=0.,bool unifiedCathode=true,bool peakerAfterPot=false,double wiperShunt=0.){
  in=aa.run(in,dt,aaStageFc());if(koren)eco=false;
  // Implicit coupling capacitor/grid leak and piecewise grid conduction.
  // Backward-Euler nodal solve: coupling cap, series peaker, pot and grid load.
@@ -128,7 +129,8 @@ struct PreampStage { AuditAA aa;
  const double stopper=s.stopR>=0.?std::max(1.,s.stopR):marshallStage==0?68000.:marshallStage==1||marshallStage==2?1.:rectoStage==3?220000.:rectoStage==2||rectoGain?470000.:38000.;
  const double cp=s.peakC/dt, cb=usePot?bright/dt:0.;
  const double zp=1./(1./fixed+cp), zb=1./(1./top+cb+(peaveyPot?1e-6:0.)), zc=dt/s.cc;
- const double gstop=1./stopper;
+ const double gstop=1./(stopper+(peakerAfterPot?zp:0.));
+ const double postHistory=peakerAfterPot?cp*peak*zp:0.;
  // Nominal small-signal Miller approximation, 12AX7 mu=100, rp=62k.
  // Unbypassed cathode degeneration reduces effective voltage gain.
  const double av=nominalTriodeGain(s.rp,s.rk,s.ck);
@@ -160,22 +162,22 @@ struct PreampStage { AuditAA aa;
  // Separate pot wiper and grid; eliminate upstream series companions.
  const double shunt=peaveyPot?1e-6:rectoStage==3?1./330000.:rectoGain?1./2200000.:0.;
  // Rectifier shunt belongs before the pot; eliminate that node first.
- const double upstream=1./(zc+zp+sourceR), upper=1./zb;
- const double e0=in-coupling-cp*peak*zp;
+ const double upstream=1./(zc+(peakerAfterPot?0.:zp)+sourceR), upper=1./zb;
+ const double e0=in-coupling-(peakerAfterPot?0.:cp*peak*zp);
  const double d0=upstream+upper+shunt;
  const double wfeed=upper*(upstream+shunt)/d0;
  // Equivalent Norton source: upper capacitor history enters opposite nodes.
- const double rhsW=upper*(upstream*e0+cb*brightHistory)/d0-cb*brightHistory;
- const double dw=wfeed+1./bottom+gstop;
+ const double rhsW=upper*(upstream*e0+cb*brightHistory)/d0-cb*brightHistory+gstop*postHistory;
+ const double dw=wfeed+1./bottom+gstop+wiperShunt;
  const double gg=extraGridLoad+(rectoStage==3||marshallStage==1?0.:1./s.rg)+cm+gstop-gstop*gstop/dw;
- const double rhsG=cm*gridHistory+gstop*rhsW/dw;
+ const double rhsG=cm*gridHistory+gstop*rhsW/dw-gstop*postHistory;
  double vg=rhsG/gg;
  if(vg>threshold)vg=(rhsG+gd*threshold)/(gg+gd);
  const double w=(rhsW+gstop*vg)/dw;
  const double n=(upstream*e0+upper*w+cb*brightHistory)/d0;
  const double current=upstream*(e0-n);
  coupling+=current*zc;
- peak=(current+cp*peak)*zp;
+ peak=((peakerAfterPot?gstop*(w-vg-postHistory):current)+cp*peak)*zp;
  brightHistory=n-w;
  gridHistory=vg;
  double i=solve(vg,cath,s.ck>0);
@@ -417,7 +419,7 @@ struct Preamp {
  for(int i=low?1:0;i<p.count;++i){
  if(low&&i==1){p.stages[i].atten=1.;p.stages[i].peakC=0.;p.stages[i].rg=1e6;}
  bool first=i==p.gainAfter+1;
- bool second=model==PreampModel::Jose && arch!=JoseArchitecture::Stock && (arch!=JoseArchitecture::Molecular||joseAdd) && (modernJose&&stageMode==-1?joseAdd&&i==2:i==2);
+ bool second=model==PreampModel::Jose && arch!=JoseArchitecture::Stock && (arch!=JoseArchitecture::Molecular||joseAdd) && (modernJose?(stageMode!=-1&&i==2):i==2);
  // Approximate audio taper: 10% resistance at half rotation.
  double pos=first?audioPot(gain):second?audioPot(gain2):1.;
  // Ascending capacitance order; additional values are generic modification options.
@@ -429,11 +431,14 @@ struct Preamp {
  if((revF||rectoRaw(recto)||model==PreampModel::Peavey5150)&&first)bright=1e-9;
  if(modernJose&&(first||second)){const int selection=second?kongBright2:brightMode;bright=selection==8?1000e-12:selection==5?2700e-12:caps[std::clamp(selection,0,7)];}
  double sourceR=0.; if((model==PreampModel::Peavey5150||modernJose)&&i>0){const auto& prev=p.stages[i-1];sourceR=nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
-  // King Kong 2M audio rear trim: provisional grid-node shunt, preserving stage topology.
-  // Loaded divider is solved with the existing coupling capacitor and grid current.
-  double kongLoad=modernJose&&kongTight&&i==1?1./470000.:0.;
-  if(modernJose&&i==(stageMode==-1?1:2))kongLoad+=1./std::max(1.,2e6*audioPot(kongTrim));
- v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||rectoRaw(recto))&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,kongLoad,model!=PreampModel::EVHRed);
+  // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
+  // Gain 2 precedes the series peaker, rather than following it.
+  const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
+  const bool kongFinal=modernJose&&i==p.count-1;
+  if(kongFinal)p.stages[i].rg=std::max(1.,2e6*audioPot(kongTrim));
+  const bool afterPot=modernJose&&(first||second);
+  if(modernJose&&stageMode==-1&&first)p.stages[i].cc=2.2e-9;
+ v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||rectoRaw(recto))&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad);
  }
 
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
