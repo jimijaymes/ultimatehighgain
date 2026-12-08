@@ -67,8 +67,9 @@ jobs:
           path: tested
       - name: Compile and measure actual nonlinear engine
         run: |
-          g++ -std=c++17 -O3 -DUHG_ISOLATION -Itested diagnostics/ac50_0381_measured.cpp -o audit
-          ./audit ${{ matrix.model }} ${{ matrix.damping }} | tee results.csv
+          set -o pipefail
+          g++ -std=c++17 -O3 -DUHG_ISOLATION -Itested diagnostics/ac50_0381_measured.cpp -o ac50_0381_measure_bin
+          ./ac50_0381_measure_bin ${{ matrix.model }} ${{ matrix.damping }} | tee results.csv
           git -C tested rev-parse HEAD > revision.txt
       - uses: actions/upload-artifact@v4
         with:
