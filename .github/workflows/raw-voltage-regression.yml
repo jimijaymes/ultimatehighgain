@@ -1,0 +1,65 @@
+name: Unclamped historical preamp voltage audit
+on:
+  push:
+    paths: ['.github/workflows/raw-voltage-regression.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [51f1db909bd004641e8905c594af2d6faf49727a, 0e063a6ace966223e7df86d9e291d983c9c521ec, 5354bfa969b8eef44a7f23b8f3d2c9034c7038d4]
+        amp: [0,1,2,3,4,5]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - name: Build matched harness
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('Amp.h')
+          s=p.read_text()
+          s,n=re.subn(r'debugPreamp\s*=\s*std::isfinite\(v\)\s*\?\s*std::clamp\(v/30\.,-1\.,1\.\)\s*:\s*0\.;','debugPreamp=v;',s)
+          assert n==1, 'raw voltage instrumentation anchor missing'
+          p.write_text(s)
+          PY
+          cat > historical.cpp <<'CPP'
+          #include "Amp.h"
+          using namespace uhg;
+          #include <iostream>
+          #include <fstream>
+          #include <cmath>
+          #include <chrono>
+          #include <vector>
+          int main(int argc,char**argv){
+          int amp=atoi(argv[1]); std::ofstream o("metrics.csv"),w("waveforms.csv"); o.precision(17); w.precision(17);
+          o<<"amp,voice,os,gain,master,input,signal,pre_rms,out_rms,peak,finite,ns_sample\n";
+          w<<"amp,voice,os,gain,master,input,signal,sample,pre,out\n";
+          int count[]={7,1,14,1,5,12};
+          for(int v=0;v<count[amp];++v)for(int os:{1,4})for(double gain:{.2,.5,.85})for(double master:{.2,.75})for(double level:{.025,.15})for(int sig:{0,1,2}){
+          EngineImpl<false> e; auto &c=e.controls; c.linkPower=true;
+          PreampModel models[]={PreampModel::Jose,PreampModel::Peavey5150,PreampModel::DualRectifier,PreampModel::VHT,PreampModel::EVH5150III,PreampModel::AC50};
+          c.preamp=models[amp]; if(amp==0)c.joseArchitecture=(JoseArchitecture)v;if(amp==2)c.rectoVoice=(RectoVoice)v;if(amp==4)c.evhVoice=(EVHVoice)v;
+          if(amp==5){c.ac50.architecture=v<4?0:v<6?1:2;c.ac50Modern=v%2;c.ac50.saturate=v<6||((v-6)/2)>0;c.ac50.turbo=v>=10;c.ac50.eq={v<4?v/2:0,v<4?v/2:0};}
+          c.gain=gain;c.master=master;c.presence=.5;c.resonance=.5;e.oversampling=os;e.prepare(48000);
+          double ps=0,ys=0,pk=0;bool finite=true;int N=8192;auto start=std::chrono::steady_clock::now();
+          std::vector<double> pre(N),out(N);
+          for(int i=0;i<N;++i){double t=i/48000.,x=level*(sig==0?sin(2*3.141592653589793*375*t):sig==1?.7*sin(2*3.141592653589793*187.5*t)+.3*sin(2*3.141592653589793*2625*t):sin(2*3.141592653589793*110*t)*exp(-8*fmod(t,.085)));double y=e.process(x);pre[i]=e.debugPreamp;out[i]=y;finite&=std::isfinite(y)&&std::isfinite(pre[i]);if(i>=4096){ps+=pre[i]*pre[i];ys+=y*y;pk=std::max(pk,std::abs(y));}}
+          double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/N;
+          o<<amp<<','<<v<<','<<os<<','<<gain<<','<<master<<','<<level<<','<<sig<<','<<sqrt(ps/4096)<<','<<sqrt(ys/4096)<<','<<pk<<','<<finite<<','<<ns<<'\n';
+          for(int i=4096;i<N;++i)w<<amp<<','<<v<<','<<os<<','<<gain<<','<<master<<','<<level<<','<<sig<<','<<i<<','<<pre[i]<<','<<out[i]<<'\n';
+          }}
+          CPP
+          g++ -O3 -std=c++17 historical.cpp -o historical
+      - name: Run linked amp
+        run: ./historical ${{ matrix.amp }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: raw-voltage-${{ matrix.ref }}-${{ matrix.amp }}
+          path: |
+            metrics.csv
+            waveforms.csv
