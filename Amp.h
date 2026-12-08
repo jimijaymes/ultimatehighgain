@@ -79,6 +79,8 @@ template<bool LightSolver> struct EngineImpl {
 #ifdef UHG_ISOLATION
  bool freezeCath=false,freezeScreen=false,freezeSupply=false,directGrid=false;
  unsigned long long auditFeedbackCalls=0,auditFeedbackExhausted=0; double auditPiInput=0.,auditPreampVolts=0.,auditPiA=0.,auditPiB=0.;
+ double harmUnloaded1=0.,harmUnloaded2=0.,harmDrive1=0.,harmDrive2=0.,harmPrimary=0.,harmScreen1=0.,harmScreen2=0.,harmFeedback=0.,harmSupply=0.,harmScreenRail=0.,harmPlateV1=0.,harmPlateV2=0.;
+ bool harmReplay=false; double harmReplay1=0.,harmReplay2=0.;
  double testCath=10.,testScreen=310.,testSupply=320.,testGrid1=0.,testGrid2=0.,testPrimaryResidual=0.,testScreenResidual=0.;
 #endif
  struct Prepared {double dt=0;PowerModel model=PowerModel::Marshall;bool tubeRect=false,spongy=false,valid=false;double target=0;double invRatio,magStep,invFlux,capG,invG,coilG,invDen,indStep,rs,supplyStep,invSupplyR,screenAlpha,feedbackScale,reflectedZ,screenDrop,cathDen;PhaseInverterSpec ps;double cutA=0,cutDen=0,modernAlpha=0,outputAlpha=0;double presence=-1,modernGain=0,presenceR=0;Tube tube=Tube::EL34;bool tubeValid=false;TubeData tubeData{};double share=0,ref=0,u0=0,plateRef=0,plateSlopeDen=0,outputDen=0,magDen=0;}; Prepared coeff{};
@@ -499,6 +501,9 @@ template<bool LightSolver> struct EngineImpl {
   gridSpec.coupling/=q.pairs;gridSpec.gridLeak*=q.pairs;
   source1*=q.pairs;source2*=q.pairs;
  }
+#ifdef UHG_ISOLATION
+ harmUnloaded1=pi.auditPlate1;harmUnloaded2=pi.auditPlate2;harmFeedback=feedback;
+#endif
  testPiKcl=testPiTailKcl=testPiLoad1=testPiLoad2=0.;testPiPlate1=pi.auditPlate1;testPiPlate2=pi.auditPlate2;testPiCurrent=pi.auditI1+pi.auditI2;
  if(piTrial){
   if(piPhysicalAudit==1){double a=-d2,b=-d1;d1=a;d2=b;std::swap(source1,source2);}
@@ -508,12 +513,16 @@ template<bool LightSolver> struct EngineImpl {
   else if(piPhysicalAudit>=10){stableLoadedPI(v,feedback,piSupplyNode,ps,gridSpec,q.pairs,auditOldPI,d1,d2,piPhysicalAudit);source1=source2=0.;}
   else if(piPhysicalAudit>=5){const int count=piPhysicalAudit==5?1:piPhysicalAudit==6?2:piPhysicalAudit==7?3:piPhysicalAudit==8?5:3;efficientLoadedPI(v,feedback,piSupplyNode,ps,gridSpec,q.pairs,auditOldPI,d1,d2,count,piPhysicalAudit==9);source1=source2=0.;}
  }
+#ifdef UHG_ISOLATION
+ harmDrive1=d1;harmDrive2=d2;
+#endif
  const bool exactPI=piTrial&&piPhysicalAudit>=11;
  double g1=(exactPI?grid1.commitExact(d1,bias,dt,gridSpec):grid1.process(d1,cathodeBias?0:bias,dt,gridSpec,cathodeV,source1,((rectoNonlinearGrid||trialGrid)&&!(controls.powerTrial&65536))))-cathodeV,
  g2=(exactPI?grid2.commitExact(d2,bias,dt,gridSpec):grid2.process(d2,cathodeBias?0:bias,dt,gridSpec,cathodeV,source2,(rectoNonlinearGrid||trialGrid)))-cathodeV;
 
 #ifdef UHG_ISOLATION
  if(directGrid){g1=v-cathodeV;g2=-v-cathodeV;}
+ if(harmReplay){g1=harmReplay1;g2=harmReplay2;}
  testGrid1=g1;testGrid2=g2;
 #endif
  // Solve plate/screen current against the same instantaneous reflected voltage.
@@ -553,6 +562,7 @@ template<bool LightSolver> struct EngineImpl {
  primaryV=(lo+hi)*.5;const bool reuse=cached&&cachedV==primaryV;auto a1=reuse?cachedA:branch(localPlate-primaryV*.5,g1),a2=reuse?cachedB:branch(localPlate+primaryV*.5,g2);double i1=a1.ip,i2=a2.ip;
  
 #ifdef UHG_ISOLATION
+ harmPrimary=primaryV;harmScreen1=a1.is;harmScreen2=a2.is;harmSupply=localPlate;harmScreenRail=localScreen;harmPlateV1=localPlate-primaryV*.5-cathodeV;harmPlateV2=localPlate+primaryV*.5-cathodeV;
  testPrimaryResidual=std::abs(((i1-i2)*q.pairs*.5-magI/magDen+reflectedHistory/loadZ)*reflectedZ-primaryV);
 #endif
  peakPlate=std::max(peakPlate,std::max(i1,i2)*localPlate);
