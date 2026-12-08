@@ -134,10 +134,40 @@ struct AuditAA {
 };
 inline double aaInputFc(){return aaTrial==1?12000.:aaTrial==2?10000.:8000.;}
 inline double aaStageFc(){return aaTrial==1?18000.:aaTrial==2?14000.:12000.;}
+// The Stock 800's final triode plate is the DC-coupled follower grid.
+inline double marshallPairResidualSlope(double vp,double vg,double r,bool koren){
+ if(koren)return korenResidualDerivative(vp,vg,r,r);
+ const double u=std::max(0.,1.125+vg+2.+(vp-250.)/100.);
+ constexpr double k=.0012/(1.125*1.0606601717798212);
+ const double knee=std::clamp(vp/10.,0.,1.);
+ const double kneeSlope=vp>0.&&vp<10.?r/10.:0.;
+ return -1.-k*std::sqrt(u)*(1.515*r*knee+u*kneeSlope);
+}
+struct MarshallFollowerPoint {
+ double cathode;
+ double gridCurrent;
+};
+inline MarshallFollowerPoint marshallFollowerPoint(double grid,double supply,bool koren){
+ constexpr double cathodeR=100000.,gridR=68000.,gridOnset=.5;
+ double lo=0.,hi=supply,k=std::clamp(grid+.5,lo,hi);
+ for(int n=0;n<22;++n){
+  const double vp=supply-k,vg=grid-k;
+  const double ig=std::max(0.,vg-gridOnset)/gridR;
+  const double ip=koren?marshallKoren(vp,vg):triodeCurrent(vp,vg);
+  const double f=ip+ig-k/cathodeR;
+  if(std::abs(f)<1e-10)break;
+  if(f>0.)lo=k;else hi=k;
+  const double slope=marshallPairResidualSlope(vp,vg,cathodeR,koren)/cathodeR-(ig>0.?1./gridR:0.);
+  const double next=k-f/slope;
+  k=next>lo&&next<hi?next:(lo+hi)*.5;
+ }
+ return {k,std::max(0.,grid-k-gridOnset)/gridR};
+}
+
 struct PreampStage { AuditAA aa;
  double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0; bool init=false;
  std::array<double,8> coeffKey{};bool coeffReady=false;double gc=0,gp=0,gr=0,gl=0,link=0,den=0,effective=0;
- double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false,bool peaveyPot=false,bool koren=false,double sourceR=0.,double extraGridLoad=0.,bool unifiedCathode=true){
+ double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false,bool peaveyPot=false,bool koren=false,double sourceR=0.,double extraGridLoad=0.,bool unifiedCathode=true,double* coupledFollower=nullptr,bool followerKoren=false){
  in=aa.run(in,dt,aaStageFc());if(koren)eco=false;
  // Implicit coupling capacitor/grid leak and piecewise grid conduction.
  // Backward-Euler nodal solve: coupling cap, series peaker, pot and grid load.
@@ -255,7 +285,39 @@ struct PreampStage { AuditAA aa;
  }
  cath=next;i=solve(vg,cath,true);
  }else cath=i*s.rk;
- double plate=supply-i*s.rp;const double plateTau=s.plateC>0.? (s.rp*62000./(s.rp+62000.))*s.plateC : (s.rk==39000&&s.rp==100000?100000*1e-9:0.);if(plateTau>0.){if(plateFiltered==0)plateFiltered=plate;plateFiltered+=(dt/(dt+plateTau))*(plate-plateFiltered);return plateFiltered;}return plate;
+ double plate=supply-i*s.rp;
+ if(coupledFollower){
+  auto follower=marshallFollowerPoint(plate,supply,followerKoren);
+  if(follower.gridCurrent>0.){
+   // KCL at the plate/grid node. The unbypassed driver cathode is I_plate * R_k.
+   double lo=0.,hi=plate,cur=i;
+   double fLo=supply/s.rp,fHi=-follower.gridCurrent;
+   for(int n=0;n<20;++n){
+    const double span=hi-lo;
+    const double weight=fLo/(fLo-fHi);
+    plate=lo+span*(n%4==3?.5:std::clamp(weight,.05,.95));
+    follower=marshallFollowerPoint(plate,supply,followerKoren);
+    double driverLo=0.,driverHi=supply/s.rp;
+    cur=std::clamp(cur,driverLo,driverHi);
+    for(int m=0;m<20;++m){
+     const double k=cur*s.rk,vpk=plate-k,vgk=vg-k;
+     const double ip=koren?marshallKoren(vpk,vgk):triodeCurrent(vpk,vgk);
+     const double f=ip-cur;
+     if(std::abs(f)<1e-10)break;
+     if(f>0.)driverLo=cur;else driverHi=cur;
+     const double next=cur-f/marshallPairResidualSlope(vpk,vgk,s.rk,koren);
+     cur=next>driverLo&&next<driverHi?next:(driverLo+driverHi)*.5;
+    }
+    const double f=(supply-plate)/s.rp-cur-follower.gridCurrent;
+    if(std::abs(f)<1e-10)break;
+    if(f>0.){lo=plate;fLo=f;}else{hi=plate;fHi=f;}
+   }
+   lastCurrent=cur;
+   cath=lastCurrent*s.rk;
+  }
+  *coupledFollower=follower.cathode;
+ }
+ const double plateTau=s.plateC>0.? (s.rp*62000./(s.rp+62000.))*s.plateC : (s.rk==39000&&s.rp==100000?100000*1e-9:0.);if(plateTau>0.){if(plateFiltered==0)plateFiltered=plate;plateFiltered+=(dt/(dt+plateTau))*(plate-plateFiltered);return plateFiltered;}return plate;
  }
 };
 // AC50 OS/072-inspired circuit, independent implementation. Custom/Hot are provisional modifications.
@@ -418,6 +480,7 @@ struct Preamp {
   const double g=1./10000., cap=50e-6/dt, a=cap+2*g,b=cap+g, rhs1=cap*hbeDriverRail+g*supply-late,rhs2=cap*hbeRail-early;
   hbeDriverRail=std::max(50.,(b*rhs1+g*rhs2)/(a*b-g*g));hbeRail=std::max(50.,(rhs2+g*hbeDriverRail)/b);
  }
+ double stockFollower=0.;
  for(int i=low?1:0;i<p.count;++i){
  if(low&&i==1){p.stages[i].atten=1.;p.stages[i].peakC=0.;p.stages[i].rg=1e6;}
  bool first=i==p.gainAfter+1;
@@ -433,12 +496,12 @@ struct Preamp {
  if((revF||rectoRaw(recto)||model==PreampModel::Peavey5150)&&first)bright=1e-9;
  if(modernJose&&(first||second))bright=brightMode==8?1000e-12:brightMode==5?2700e-12:caps[std::clamp(brightMode,0,7)];
  double sourceR=0.; if(model==PreampModel::Peavey5150&&i>0){const auto& prev=p.stages[i-1];sourceR=nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
- v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||rectoRaw(recto))&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model==PreampModel::Peavey5150?((peaveyKorenMask&(1<<i))!=0):(!conservativeHybrid||sharedHybridKoren(model,arch,i,p.count,stageMode,pittHi)),sourceR,modernJose&&kongTight&&i==1?1./470000.:0.,model!=PreampModel::EVHRed);
+ v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||rectoRaw(recto))&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model==PreampModel::Peavey5150?((peaveyKorenMask&(1<<i))!=0):(!conservativeHybrid||sharedHybridKoren(model,arch,i,p.count,stageMode,pittHi)),sourceR,modernJose&&kongTight&&i==1?1./470000.:0.,model!=PreampModel::EVHRed,stockMarshall&&i==p.count-1?&stockFollower:nullptr,eco);
  }
 
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
  if(model==PreampModel::Peavey5150)v=peaveyCondition(v,supply,dt,peaveyKorenMask);
- const double followerSupply=(modernJose||stockMarshall)?hbeDriverRail:supply; double follower=v; if(model!=PreampModel::Peavey5150&&!(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)){{double lo=0,hi=followerSupply;for(int j=0;j<22;++j){double k=(lo+hi)*.5; if((eco?marshallKoren(followerSupply-k,v-k):triodeCurrent(followerSupply-k,v-k))>k/100000.)lo=k;else hi=k;} follower=(lo+hi)*.5;}}if(modernJose||stockMarshall)hbeFollowerCurrent=follower/100000.;if(followerDC==0)followerDC=follower;followerDC+=dt/(.02+dt)*(follower-followerDC);v=(follower-followerDC); if(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)v=(follower-followerDC);
+ const double followerSupply=(modernJose||stockMarshall)?hbeDriverRail:supply; double follower=stockMarshall?stockFollower:v; if(!stockMarshall&&model!=PreampModel::Peavey5150&&!(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)){{double lo=0,hi=followerSupply;for(int j=0;j<22;++j){double k=(lo+hi)*.5; if((eco?marshallKoren(followerSupply-k,v-k):triodeCurrent(followerSupply-k,v-k))>k/100000.)lo=k;else hi=k;} follower=(lo+hi)*.5;}}if(modernJose||stockMarshall)hbeFollowerCurrent=follower/100000.;if(followerDC==0)followerDC=follower;followerDC+=dt/(.02+dt)*(follower-followerDC);v=(follower-followerDC); if(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)v=(follower-followerDC);
  const bool clipping=model==PreampModel::Jose && arch!=JoseArchitecture::Stock;
  if(clipping&&!postEQ)v=jose.process(v,dt,era,volume);
  const bool rectoFamily=isRecto(model);const bool modern=rectoFamily&&(rectoModern(recto)||rectoRaw(recto));
@@ -468,3 +531,4 @@ struct Preamp {
  }
 };
 }
+
