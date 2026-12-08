@@ -295,8 +295,10 @@ template<bool LightSolver> struct EngineImpl {
  // Per-tube equivalent of a shared coupling capacitor, grid return and PI source.
  // N identical parallel grids: divide shared C by N, multiply shared R by N,
  // retain each physical stopper and single-tube nonlinear current law.
- // Trial bit 32 restores legacy single-current / aggregate-stopper approximation.
- if(rectoNonlinearGrid&&!(controls.powerTrial&32)){
+ // Trial bit 32 restores the legacy Rectifier approximation only.
+ // Use the tested shared-grid equivalent for parallel LTP-driven models.
+ // Preserve the VHT driver network until its topology is verified separately.
+ if((rectoNonlinearGrid&&!(controls.powerTrial&32))||(!rectoNonlinearGrid&&q.pairs>1&&m!=PowerModel::VHT)){
   gridSpec.coupling/=q.pairs;gridSpec.gridLeak*=q.pairs;
   source1*=q.pairs;source2*=q.pairs;
  }
