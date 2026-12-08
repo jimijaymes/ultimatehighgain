@@ -331,11 +331,15 @@ template<bool LightSolver> struct EngineImpl {
  const double loadZ=controls.benchResistive?q.primary:coeff.reflectedZ;
  const double magDen=coeff.magDen;
  const double reflectedZ=loadZ/(1+loadZ*coeff.magStep/magDen);
- double lo=-2*localPlate,hi=2*localPlate;
+ // Trial 3: include the zero-current companion voltage in the bracket.
+ // Returned reactive energy can exceed +/-2B. Keep the original solver,
+ // zero-voltage starting point, convergence tolerance and iteration budget.
+ const double freeV=(-magI/magDen+reflectedHistory/loadZ)*reflectedZ;
+ double lo=std::min(-2*localPlate,freeV),hi=std::max(2*localPlate,freeV);
  Branch cachedA{},cachedB{};double cachedV=0;bool cached=false;
  auto residual=[&](double v){auto a=branch(localPlate-v*.5,g1),b=branch(localPlate+v*.5,g2);cachedA=a;cachedB=b;cachedV=v;cached=true;return ((a.ip-b.ip)*q.pairs*.5-magI/magDen+reflectedHistory/loadZ)*reflectedZ-v;};
  double primaryV=0;
- double trialV=(lo+hi)*.5,oldV=0.,oldF=0.;for(int k=0;k<24;++k){double v=trialV;double f=residual(v);if(std::abs(f)<((controls.powerTrial&0x4000000u)?.01:.00001)){lo=hi=v;break;}if(f>0)lo=v;else hi=v;trialV=(lo+hi)*.5;if(!controls.eco&&k>0&&((controls.powerTrial&0x8000000u)?k%8!=7:k%4!=3)&&f!=oldF){double next=v-f*(v-oldV)/(f-oldF);if(next>lo&&next<hi)trialV=next;}oldV=v;oldF=f;}
+ double trialV=0.,oldV=0.,oldF=0.;for(int k=0;k<24;++k){double v=trialV;double f=residual(v);if(std::abs(f)<((controls.powerTrial&0x4000000u)?.01:.00001)){lo=hi=v;break;}if(f>0)lo=v;else hi=v;trialV=(lo+hi)*.5;if(!controls.eco&&k>0&&((controls.powerTrial&0x8000000u)?k%8!=7:k%4!=3)&&f!=oldF){double next=v-f*(v-oldV)/(f-oldF);if(next>lo&&next<hi)trialV=next;}oldV=v;oldF=f;}
  primaryV=(lo+hi)*.5;const bool reuse=cached&&cachedV==primaryV;auto a1=reuse?cachedA:branch(localPlate-primaryV*.5,g1),a2=reuse?cachedB:branch(localPlate+primaryV*.5,g2);double i1=a1.ip,i2=a2.ip;
  
 #ifdef UHG_ISOLATION
