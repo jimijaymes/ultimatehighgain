@@ -1,0 +1,84 @@
+name: All native power amp clipping onset and isolation
+on:
+  push:
+    branches: ['audit/all-power-clipping-onset']
+    paths: ['.github/workflows/all-power-clipping-onset.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        ref: [5317fc8ecf02177feab8e54737c498b886ab4d39, 0e063a6ace966223e7df86d9e291d983c9c521ec, e2e773e2986d3dade5f6fc9b65f7413b10158493]
+        model: [0,1,2,3,4,5,6,7,8,9,10]
+        hz: [80,1000,4000]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - name: Instrument PI and correctly biased grid injection
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('Amp.h')
+          s=p.read_text()
+          old='bool freezeCath=false'
+          assert s.count(old)==1
+          s=s.replace(old,'double onsetPI1=0.,onsetPI2=0.,onsetInput=0.; bool freezeCath=false')
+          old='double g1=grid1.process'
+          assert s.count(old)==1
+          s=s.replace(old,'onsetPI1=d1;onsetPI2=d2;onsetInput=v;double g1=grid1.process')
+          old='if(directGrid){g1=v-cathodeV;g2=-v-cathodeV;}'
+          assert s.count(old)==1
+          s=s.replace(old,'if(directGrid){g1=v+(cathodeBias?0.:bias)-cathodeV;g2=-v+(cathodeBias?0.:bias)-cathodeV;}')
+          p.write_text(s)
+          PY
+          cat > onset.cpp <<'CPP'
+          #define UHG_ISOLATION
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <cmath>
+          #include <array>
+          using namespace uhg;
+          struct Meter {
+            double lo=1e99,hi=-1e99,sum=0,sq=0;std::array<double,10> re{},im{};
+            void add(double x,double p,int hmax){lo=std::min(lo,x);hi=std::max(hi,x);sum+=x;sq+=x*x;for(int h=1;h<=hmax;++h){re[h-1]+=x*cos(h*p);im[h-1]+=x*sin(h*p);}}
+            void print(int n,int hmax){double f=2*(re[0]*re[0]+im[0]*im[0])/(double(n)*n),h=0;for(int j=1;j<hmax;++j)h+=2*(re[j]*re[j]+im[j]*im[j])/(double(n)*n);std::cout<<','<<sum/n<<','<<hi-lo<<','<<sqrt(f)<<','<<(f>1e-18?100*sqrt(h/f):-1);}
+          };
+          int main(int argc,char**argv){
+            int hz=atoi(argv[1]),model=atoi(argv[2]);
+            std::cout<<std::setprecision(12)<<"model,rate,hz,path,drive_rms,presence,bias,idle_plate_mA,idle_bplus,idle_screen,pi_rail,cutoff_pct,grid_conduct_pct,nominal_watts";
+            for(const char* n:{"pi_input","pi_a","pi_b","pi_diff","grid_a","grid_b","output"})std::cout<<','<<n<<"_dc,"<<n<<"_vpp,"<<n<<"_fund,"<<n<<"_thd";
+            std::cout<<'\n';
+            for(int rate:{48000,192000})for(int path:{0,1,2,3,4})for(double presence:{.5})for(double drive:{.025,.05,.1,.2,.3,.5,.775,1.,1.5,2.,3.,4.,6.,8.,12.,16.,24.,32.}){
+              // path 0 linked PI and reactive load; 1 no NFB; 2 resistive;
+              // 3 direct biased EL34 grids reactive; 4 direct grids resistive.
+              Engine e;auto& c=e.controls;c.linkPower=false;c.power=static_cast<PowerModel>(model==10?8:model);c.ac50Modern=model==10;c.autoTube=true;c.powerOnly=true;c.benchDirect=true;c.master=1.;c.presence=presence;c.disableFeedback=path==1||path>=3;c.benchResistive=path==2||path==4;e.directGrid=path>=3;e.prepare(rate);
+              int warm=rate/5,n=rate/10,hmax=std::min(10,23999/hz);double tau=6.283185307179586;
+              for(int i=0;i<warm;++i)e.step(0.);
+              double bias=e.bias,idle=e.measuredPlate1,rail=e.supply,screen=e.screen;
+              std::array<Meter,7> m{};double cut=0,conduct=0;
+              for(int i=0;i<warm+n;++i){double ph=tau*hz*i/rate;e.step(drive*sqrt(2.)*sin(ph)/5.493063);
+                if(i<warm)continue;
+                double v[]={e.onsetInput,e.onsetPI1,e.onsetPI2,e.onsetPI1-e.onsetPI2,e.testGrid1,e.testGrid2,e.fb};
+                for(int j=0;j<7;++j)m[j].add(v[j],ph,hmax);
+                cut+=(e.measuredPlate1<1e-4)+(e.measuredPlate2<1e-4);
+                conduct+=(e.testGrid1>=-1e-6)+(e.testGrid2>=-1e-6);
+              }
+              double watts=std::max(0.,m[6].sq/n-pow(m[6].sum/n,2))/e.circuit.load;
+              std::cout<<model<<','<<rate<<','<<hz<<','<<path<<','<<drive<<','<<presence<<','<<bias<<','<<idle*1000<<','<<rail<<','<<screen<<','<<e.piSupplyNode<<','<<50*cut/n<<','<<50*conduct/n<<','<<watts;
+              for(auto& meter:m)meter.print(n,hmax);std::cout<<'\n';
+            }
+          }
+          CPP
+          g++ -O3 -std=c++17 onset.cpp -o onset
+      - name: Sweep calibrated voltage and compare internal nodes
+        run: ./onset ${{ matrix.hz }} ${{ matrix.model }} > onset.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: all-power-onset-${{ matrix.ref }}-${{ matrix.model }}-${{ matrix.hz }}
+          path: onset.csv
