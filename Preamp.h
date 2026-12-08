@@ -41,12 +41,24 @@ inline PreampSpec preampSpec(PreampModel m){
 }
 inline PreampSpec joseSpec(JoseArchitecture arch, ColdBias bias, CathodeBypass bypass,bool add=false,bool warmExtra=false,int stageMode=2){
  auto p=preampSpec(PreampModel::Jose); int cold=2;
- if(arch==JoseArchitecture::HBE){ // King Kong/Yeti-derived prototype; inserted cold stage is optional.
-  StageSpec a{330e3,3000,1e-6,22e-9,1e6,1.,0}, b{100e3,3000,1e-6,2.2e-9,1e6,1.,0}, c{100e3,820,1e-6,22e-9,1e6,1.,500e-12}, d{100e3,10000,0.,22e-9,470e3,.5,0};
-  a.stopR=56000.; b.stopR=150000.; b.gridC=1e-9; c.seriesR=470000.; d.seriesR=470000.;
+ if(arch==JoseArchitecture::HBE){ // King Kong/Yeti-derived prototype; BE mode replaces a stage, never inserts one.
+  StageSpec a{330e3,3000,1e-6,22e-9,1e6,1.,0}, b{100e3,3000,1e-6,2.2e-9,1e6,1.,0}, c{100e3,820,1e-6,22e-9,1e6,1.,500e-12}, d{100e3,10000,0.,2.2e-9,470e3,.5,500e-12};
+  a.stopR=56000.; b.stopR=150000.; b.gridC=1e-9; c.seriesR=470000.; d.seriesR=470000.;d.stopR=33000.;
   // Cameron-inspired optional stage, not a factory CCV transcription.
   StageSpec w{100e3,3000,100e-9,4.7e-9,470e3,.5,0}; w.seriesR=470000.;
-  p.stages={a,b,c,c,c};int n=stageMode==-1?1:2;if(stageMode==1||(stageMode==2&&warmExtra))p.stages[n++]=w;if(add){cold=n;p.stages[n++]=d;}p.stages[n++]=c;p.count=n;if(stageMode==1||(stageMode==2&&warmExtra)){p.stages[p.count-1].cc=4.7e-9;if(add){p.stages[cold].cc=4.7e-9;p.stages[cold].seriesR=680000.;}}p.slope=39000.;p.ct=560e-12; if(!add)return p;
+  const bool extra=stageMode==1||(stageMode==2&&warmExtra);
+  p.stages={a,b,c,c,c};int n=stageMode==-1?1:2;if(extra)p.stages[n++]=w;p.stages[n++]=c;p.count=n;
+  if(extra)p.stages[n-1].cc=4.7e-9;
+  if(add){
+   // AH/BE low-structure inspired trial: keep the warm CF driver, move the
+   // independent extra triode upstream of the cold stage. Not a factory transcription.
+   cold=n-2;
+   if(extra)p.stages[1]=w;
+   if(cold==0){p.stages[0]=a;p.stages[0].rp=d.rp;p.stages[0].rk=d.rk;p.stages[0].ck=d.ck;}
+   else p.stages[cold]=d;
+   p.stages[n-1].cc=2.2e-9;
+  }
+  p.slope=39000.;p.ct=560e-12; if(!add)return p;
  }
  if(arch==JoseArchitecture::Classic||arch==JoseArchitecture::JosePostEQ||arch==JoseArchitecture::Stock||arch==JoseArchitecture::Molecular){p=preampSpec(PreampModel::Marshall);cold=1;}
  if(arch==JoseArchitecture::Snorkler){p.stages[2].rk=1500;p.stages[2].ck=1e-6;p.stages[3].rk=1500;p.stages[3].ck=1e-6;p.slope=100000;for(int i=1;i<4;++i)p.stages[i].cc=47e-9;}
@@ -435,7 +447,7 @@ struct Preamp {
   // Gain 2 precedes the series peaker, rather than following it.
   const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
   const bool kongFinal=modernJose&&i==p.count-1;
-  if(kongFinal)p.stages[i].rg=std::max(1.,2e6*audioPot(kongTrim));
+  if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=joseAdd?1./(1./trim+1./470000.):trim;}
   const bool afterPot=modernJose&&(first||second);
   if(modernJose&&stageMode==-1&&first)p.stages[i].cc=2.2e-9;
  v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||rectoRaw(recto))&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad);
