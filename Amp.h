@@ -7,7 +7,7 @@
 namespace uhg {
 inline double clamp(double x,double a,double b){return std::clamp(x,a,b);}
 // Interpolate feedback-divider magnitude uniformly in dB between the two damping endpoints.
-inline double ac50ModernFeedbackR(double damping){return 274700.*std::pow(60700./274700.,clamp(damping,0.,1.))-4700.;}
+inline double ac50ModernFeedbackR(double damping){return 274700.*std::pow(51700./274700.,clamp(damping,0.,1.))-4700.;}
 inline double lp(double x,double &z,double f,double dt){z+=(1-std::exp(-6.283185307*f*dt))*(x-z);return z;}
 // Reduced-order RC feedback divider, with series presence rheostat and capacitor.
 struct PresenceNetwork {
@@ -151,7 +151,7 @@ template<bool LightSolver> struct EngineImpl {
  if(rateChanged){coeff.screenAlpha=-std::expm1(-6.283185307*35*dt);coeff.cutA=dt/4.7e-9;coeff.modernAlpha=1-std::exp(-6.283185307*2200*dt);coeff.outputAlpha=1-std::exp(-6.283185307*8.*(1./fs));}
  if(modelChanged||rectChanged)coeff.invSupplyR=1/(q.supplyR+(controls.tubeRect?65:0));
  if(supplyChanged)coeff.target=q.B*(controls.spongy?.85:1.)-(controls.tubeRect?20:0);
- if(modelChanged||rateChanged||coeff.presence!=controls.presence){coeff.presence=controls.presence;const double pr=1-clamp(controls.presence,0.,1.);coeff.presenceR=q.presenceR*pr*(modern?pr:1.);coeff.cutDen=1000.+250000.*(1-controls.presence)+100000.+coeff.cutA;coeff.modernGain=.65*(1-controls.presence);}
+ if(modelChanged||rateChanged||coeff.presence!=controls.presence){coeff.presence=controls.presence;const double pr=1-clamp(controls.presence,0.,1.);coeff.presenceR=q.presenceR*pr;coeff.cutDen=1000.+250000.*(1-controls.presence)+100000.+coeff.cutA;coeff.modernGain=.65*(1-controls.presence);}
  coeff.valid=true;coeff.dt=dt;coeff.model=m;coeff.tubeRect=controls.tubeRect;coeff.spongy=controls.spongy;
  auto chosen=controls.autoTube?(m==PowerModel::EVH&&controls.evhVoice==EVHVoice::BlueEL34?Tube::EL34:nativeTube(m)):controls.tube;
  if(!coeff.tubeValid||coeff.tube!=chosen){coeff.tubeValid=true;coeff.tube=chosen;coeff.tubeData=data(chosen);const auto& t=coeff.tubeData;coeff.share=t.is/t.ia;coeff.ref=1+2*valveExp.get(t.va/t.knee);coeff.u0=1.5*t.ia/t.gm;coeff.plateRef=1-valveExp.get(t.va/t.knee);coeff.plateSlopeDen=t.rp*t.ia;}
