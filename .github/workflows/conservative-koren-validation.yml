@@ -1,0 +1,103 @@
+name: Conservative shared Koren validation
+on:
+  push:
+    branches: ['audit/conservative-koren-stage-masks']
+    paths: ['.github/workflows/conservative-koren-validation.yml']
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [0,1,2,3,4,5,6]
+        path: [preamp,linked]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 814af8155411467d04b21014ad4b25329cd1aba2
+      - name: Build isolated comparisons
+        run: |
+          cp Preamp.h Preamp.original.h
+          cp Amp.h Amp.original.h
+          cat > audit.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <vector>
+          #include <chrono>
+          #include <cmath>
+          #include <string>
+          using namespace uhg;
+          constexpr double piValue=3.141592653589793;
+          template<class E> void sweep(int family,bool linked,int mode){
+            const int counts[]={2,1,14,4,5,12,15};
+            for(int voice=0;voice<counts[family];++voice)
+            for(int os:{1,4})for(double gain:{.2,.5,.85})
+            for(double master:{.2,.75,1.})for(double level:{.025,.15})
+            for(int signal:{0,1,2}){
+              E e;auto& c=e.controls;c.eco=mode==2;c.linkPower=true;
+              const PreampModel models[]={PreampModel::Marshall,PreampModel::Peavey5150,PreampModel::DualRectifier,PreampModel::VHT,PreampModel::EVH5150III,PreampModel::AC50,PreampModel::Jose};
+              c.preamp=models[family];c.gain=gain;c.master=master;c.presence=.5;c.resonance=.5;
+              if(family==0)c.marshallLow=voice==1;
+              if(family==2)c.rectoVoice=static_cast<RectoVoice>(voice);
+              if(family==3){c.pittHi=(voice&1)==0;c.pittBoost=(voice&2)!=0;}
+              if(family==4)c.evhVoice=static_cast<EVHVoice>(voice);
+              if(family==5){c.ac50.architecture=voice<4?0:voice<6?1:2;c.ac50Modern=voice%2;c.ac50.saturate=voice<6||((voice-6)/2)>0;c.ac50.turbo=voice>=10;c.ac50.eq={voice<4?voice/2:0,voice<4?voice/2:0};}
+              if(family==6){c.joseArchitecture=static_cast<JoseArchitecture>(voice%7);c.joseAdd=voice>=7;c.joseStageMode=voice==14?-1:2;c.joseExtraStage=voice!=14;}
+              e.oversampling=os;e.prepare(48000);
+              constexpr int N=8192,W=4096;double hz=signal==1?1500.:375.;std::vector<double> y(W);bool finite=true;
+              auto start=std::chrono::steady_clock::now();
+              for(int i=0;i<N;++i){
+                double t=i/48000.;double x=level*(signal==2?sin(2*piValue*110*t)*(i<4096?1.:exp(-15*(t-4096./48000.))):sin(2*piValue*hz*t));
+                double out=linked?e.process(x):e.processPreampOnly(x);
+                finite=finite&&std::isfinite(out);if(i>=N-W)y[i-(N-W)]=out;
+              }
+              double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/N;
+              double sum=0,sq=0,peak=0;for(double v:y){sum+=v;sq+=v*v;peak=std::max(peak,std::abs(v));}
+              double dc=sum/W,ac=std::max(0.,sq/W-dc*dc),h[21]{},harm=0.;
+              if(signal!=2)for(int k=1;k<=20&&hz*k<24000.;++k){
+                double re=0,im=0;for(int i=0;i<W;++i){double a=2*piValue*hz*k*i/48000.;re+=y[i]*cos(a);im+=y[i]*sin(a);}h[k]=2*(re*re+im*im)/(W*double(W));if(k>1)harm+=h[k];
+              }
+              double tail=0;for(int i=W-512;i<W;++i)tail+=y[i]*y[i];
+              std::cout<<family<<','<<voice<<','<<mode<<','<<os<<','<<gain<<','<<master<<','<<level<<','<<signal<<','<<sqrt(ac)<<','<<dc<<','<<peak<<','<<finite<<','<<ns<<','<<sqrt(h[1])<<','<<(signal==2?0:sqrt(harm/std::max(1e-30,h[1])))<<','<<(signal==2?0:sqrt(std::max(0.,ac-h[1]-harm)/std::max(1e-30,h[1])))<<','<<sqrt(tail/512.);
+              for(int k=2;k<=20;++k)std::cout<<','<<sqrt(h[k]);std::cout<<'\n';
+            }
+          }
+          int main(int argc,char**argv){
+            int family=atoi(argv[1]);bool linked=std::string(argv[2])=="linked";
+            std::cout<<std::setprecision(14)<<"family,voice,mode,os,gain,master,input,signal,rms,dc,peak,finite,ns_sample,fundamental,thd,nonharmonic,tail_rms";
+            for(int k=2;k<=20;++k)std::cout<<",h"<<k;std::cout<<'\n';
+            sweep<Engine>(family,linked,0);sweep<LightEngine>(family,linked,1);sweep<Engine>(family,linked,2);
+          }
+          CPP
+          g++ -O3 -std=c++17 audit.cpp -o hybrid
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('Amp.h')
+          s=p.read_text()
+          old='((controls.eco||LightSolver)?190:223),!controls.eco);'
+          assert s.count(old)==2
+          p.write_text(s.replace(old,'((controls.eco||LightSolver)?190:223),false);'))
+          PY
+          g++ -O3 -std=c++17 audit.cpp -o current
+          cp Amp.original.h Amp.h
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('Preamp.h')
+          s=p.read_text()
+          old='(!conservativeHybrid||sharedHybridKoren(model,arch,i,p.count,stageMode,pittHi))'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,'(!conservativeHybrid)'))
+          PY
+          g++ -O3 -std=c++17 audit.cpp -o simplified
+      - name: Compare same runner, same circuit
+        run: |
+          for variant in current hybrid simplified; do
+            ./$variant ${{ matrix.family }} ${{ matrix.path }} > $variant.csv
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shared-koren-${{ matrix.family }}-${{ matrix.path }}
+          path: '*.csv'
