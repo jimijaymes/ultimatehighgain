@@ -1,0 +1,28 @@
+name: Kong normal stage comparison 082 085 086
+on:
+  push:
+    branches: ['audit/0386-kong-normal-comparison']
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rev: [82, 85, 86]
+        era: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.rev == 82 && '58583b9b4f412fc77c1ba08acfa2bed565a6dc57' || matrix.rev == 85 && '1456b4831ee7ccbf8697b1be73685469f4525b61' || '9a63e2608806ae9949bd5a4ba0d94df617281294' }}
+      - uses: actions/checkout@v4
+        with:
+          ref: audit/0386-kong-normal-comparison
+          path: audit-src
+      - run: g++ -std=c++17 -O3 -I. -DREV=${{ matrix.rev }} audit-src/diagnostics/kong_normal_0386.cpp -o /tmp/kong
+      - run: /tmp/kong ${{ matrix.era }} > kong.csv
+      - run: cat kong.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kong-${{ matrix.rev }}-era-${{ matrix.era }}
+          path: kong.csv
