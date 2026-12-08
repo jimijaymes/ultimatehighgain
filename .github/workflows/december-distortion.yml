@@ -1,0 +1,148 @@
+name: Ten-commit harmonic and dynamic amplifier audit
+on:
+  push:
+    branches: ['audit/december-distortion-ten-commits']
+    paths: ['.github/workflows/december-distortion.yml']
+permissions:
+  contents: read
+jobs:
+  matched:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: ["4c0c4a7b6", "7f1947665", "6d5d2b3da", "ead4a9b82", "d73a306be", "69a7b014c", "7f00a95c7", "388840f7b", "ae22a4825", "360d53cfc", "906ddab8c", "9e82bb5bf", "379e4124d", "5426dbf95", "8e2d1b9b6", "30d0a98ad", "61551b92c", "d83c9affe", "9ef7abfd5", "267888cfc", "69c8a77a4", "678c7da58", "6be6ad0f8", "2b16d7c9f", "eabd26f3c", "638d202e4", "402f5e922", "004eae6c9", "8ada428d3", "f24df832e", "f4f7a7cab", "e94e37cf8", "4da1bc328", "1a670f38f", "9aff230d7"]
+    steps:
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/${{ github.repository }}/commits/${{ matrix.revision }}" --jq .sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.resolve.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Render and compare matched amplifier probes
+        run: |
+          python - <<'PYTHON'
+          from pathlib import Path
+          harness = '#include "Amp.h"\nusing namespace uhg;\n#include <iostream>\n#include <fstream>\n#include <cmath>\n#include <chrono>\n#include <vector>\nint main(int argc,char**argv){\nint amp=atoi(argv[1]); std::ofstream o("metrics.csv"),w("waveforms.bin",std::ios::binary);\no.precision(17);o<<"amp,voice,os,gain,master,input,signal,pre_rms,out_rms,peak,finite,ns_sample\\n";\nw.write("UHGBIN1",7);\nint count[]={7,1,14,1,5,12};\nfor(int v=0;v<count[amp];++v) if (amp==5 || (amp==0 && (v==2 || v==4)) || (amp==2 && (v==1 || v==2 || v==5)) || (amp==4 && (v==0 || v==1)) || amp==1 || amp==3)for(int os:{1,4})for(double gain:{.2,.85})for(double master:{.2,.75})for(double level:{.15})for(int sig:{0,1,2,3}){\nAUDIT_ENGINE e; auto &c=e.controls; c.linkPower=true;\nPreampModel models[]={PreampModel::Jose,PreampModel::Peavey5150,PreampModel::DualRectifier,PreampModel::VHT,PreampModel::EVH5150III,PreampModel::AC50};\nc.preamp=models[amp]; if(amp==0)c.joseArchitecture=(JoseArchitecture)v;if(amp==2)c.rectoVoice=(RectoVoice)v;if(amp==4)c.evhVoice=(EVHVoice)v;\nif(amp==5){c.ac50.architecture=v<4?0:v<6?1:2;c.ac50Modern=v%2;c.ac50.saturate=v<6||((v-6)/2)>0;c.ac50.turbo=v>=10;c.ac50.eq={v<4?v/2:0,v<4?v/2:0};}\nif ((gain==.2)==(master==.2)) continue; c.gain=gain;c.master=master;c.presence=.5;c.resonance=.5;e.oversampling=os;e.prepare(48000);\ndouble ps=0,ys=0,pk=0;bool finite=true;int N=16384;auto start=std::chrono::steady_clock::now();\nstd::vector<double> pre(N),out(N);\nfor(int i=0;i<N;++i){const double p=6.2831853071795864769*i/4096.;\ndouble x= sig==0 ? level*sin(79*p) : sig==1 ? level*.5*(sin(17*p)+sin(46*p)) :\n sig==2 ? level*.5*(sin(513*p)+sin(529*p)) :\n (i>=6144&&i<8192?.60:.025)*sin(32*p);\ndouble y=e.process(x);pre[i]=e.debugPreamp;out[i]=y;finite&=std::isfinite(y)&&std::isfinite(pre[i]);if(i>=4096){ps+=pre[i]*pre[i];ys+=y*y;pk=std::max(pk,std::abs(y));}}\ndouble ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/N;\no<<amp<<\',\'<<v<<\',\'<<os<<\',\'<<gain<<\',\'<<master<<\',\'<<level<<\',\'<<sig<<\',\'<<sqrt(ps/4096)<<\',\'<<sqrt(ys/4096)<<\',\'<<pk<<\',\'<<finite<<\',\'<<ns<<\'\\n\';\nw.write(reinterpret_cast<const char*>(pre.data()),N*sizeof(double)); w.write(reinterpret_cast<const char*>(out.data()),N*sizeof(double));\n}}\n'
+          def main():
+              src=Path('.')
+              ref='matrix revision'
+              amp_header = (src/'Amp.h').read_text()
+              pre_header = (src/'Preamp.h').read_text()
+              out=src
+              old='debugPreamp=std::isfinite(v)?std::clamp(v/30.,-1.,1.):0.;'
+              if old not in amp_header:
+                  print('No tap anchor',ref,flush=True)
+                  return []
+              (out/'Amp.h').write_text(amp_header.replace(old,'debugPreamp=v;'))
+              code=harness.replace('AUDIT_ENGINE','EngineImpl<false>' if 'struct EngineImpl' in amp_header else 'Engine')
+              if 'MultiRedRaw' not in pre_header:
+                  code=code.replace('{7,1,14,1,5,12}','{7,1,12,1,5,12}')
+              families=6
+              if 'struct AC50Controls' not in pre_header:
+                  code='\n'.join(line for line in code.splitlines() if 'if(amp==5)' not in line).replace(',PreampModel::AC50','')
+                  families=5
+              if 'struct AC50Controls' in pre_header:
+                  if 'ac50Modern' not in amp_header:
+                      code=code.replace('c.ac50Modern=v%2;', 'if(v%2)continue;')
+                  if 'saturate' not in pre_header.split('struct AC50Controls',1)[1].split('};',1)[0]:
+                      code=code.replace('c.ac50.saturate=v<6||((v-6)/2)>0;', 'if(v>=6&&v<8)continue;')
+                  if 'turbo' not in pre_header.split('struct AC50Controls',1)[1].split('};',1)[0]:
+                      code=code.replace('c.ac50.turbo=v>=10;', 'if(v>=10)continue;')
+              Path('harness.cpp').write_text(code)
+              Path('families.txt').write_text(str(families))
+          main()
+          PYTHON
+          g++ -O3 -std=c++17 harness.cpp -o harness
+          root="$PWD"
+          for ((amp=0; amp<$(cat families.txt); amp++)); do
+            mkdir "case-$amp"
+            (cd "case-$amp"; "$root/harness" "$amp") &
+          done
+          for job in $(jobs -p); do wait "$job"; done
+          python -m pip -q install numpy
+          python - <<'PYTHON'
+          import csv
+          from pathlib import Path
+          import numpy as np
+
+          N=4096
+          F=np.arange(N//2+1)*48000/N
+          rows=[]
+          def db(n,d):
+              return float(10*np.log10(max(float(n),1e-30)/max(float(d),1e-30)))
+
+          def group(power, bins):
+              return power[list(set(bins))].sum()
+
+          for p in sorted(Path('.').glob('case-*')):
+              with (p/'metrics.csv').open() as fd:
+                  metadata=list(csv.DictReader(fd))
+              with (p/'waveforms.bin').open('rb') as fd:
+                  assert fd.read(7)==b'UHGBIN1'
+                  waves=np.fromfile(fd,dtype='<f8').reshape(-1,2,16384)
+              assert len(metadata)==len(waves) and len(waves)
+              for meta,pair in zip(metadata,waves):
+                  sig=int(meta['signal'])
+                  for stage,x in zip(['preamp','linked'],pair):
+                      out={**meta,'stage':stage}
+                      out['tap_finite']=int(np.isfinite(x).all())
+                      if not out['tap_finite']:
+                          rows.append(out)
+                          continue
+                      out['dc']=x[-N:].mean()
+                      out['peak_abs']=abs(x).max()
+                      out['max_sample_step']=abs(np.diff(x)).max()
+                      if sig<3:
+                          y=x[-N:]
+                          z=abs(np.fft.rfft(y-y.mean()))**2
+                          if sig==0:
+                              f=79
+                              harmonics=list(range(2*f,2048,f))
+                              out['thd_dbc']=db(group(z,harmonics),z[f])
+                              out['upper_harmonics_dbc']=db(group(z,[k for k in harmonics if F[k]>=6000]),z[f])
+                              out['off_harmonic_dbc']=db(group(z,[k for k in range(1,2048) if k%f]),z[f])
+                              for order,k in enumerate(harmonics,2):
+                                  out[f'h{order}_dbc']=db(z[k],z[f])
+                              out['carrier_rms']=np.sqrt(2*z[f])/N
+                          else:
+                              a,b=(17,46) if sig==1 else (513,529)
+                              carrier=z[a]+z[b]
+                              names={'im_difference':b-a,'im_sum':b+a,'im3_lower':abs(2*a-b),'im3_upper':2*b-a}
+                              for label,k in names.items():
+                                  out[label+'_dbc']=db(z[k],carrier)
+                              out['im2_dbc']=db(group(z,[b-a,b+a]),carrier)
+                              out['im3_dbc']=db(group(z,[abs(2*a-b),2*b-a]),carrier)
+                              out['carrier_rms']=np.sqrt(2*carrier)/N
+                      else:
+                          # A phase-coherent 375 Hz quiet probe follows the hot burst.
+                          def mag(start):
+                              window=x[start:start+1024]
+                              return abs(np.fft.rfft(window)[8])**2
+                          base=mag(5120)
+                          trail=[db(mag(k),base) for k in range(8192,15361,1024)]
+                          for j,v in enumerate(trail):
+                              out[f'recovery_block_{j}_db']=v
+                          good=[j for j in range(len(trail)) if max(abs(v) for v in trail[j:])<=1]
+                          out['settling_ms']=1000*1024*good[0]/48000 if good else np.nan
+                          out['baseline_carrier_rms']=np.sqrt(2*base)/1024
+                          out['first_window_ms']=1000*1024/48000
+                      rows.append(out)
+          with Path('distortion.csv').open('w') as fd:
+              writer=csv.DictWriter(fd,fieldnames=list(dict.fromkeys(k for row in rows for k in row)))
+              writer.writeheader()
+              writer.writerows(rows)
+          PYTHON
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distortion-${{ matrix.revision }}
+          path: distortion.csv
+          if-no-files-found: error
