@@ -143,6 +143,36 @@ struct PhaseInverter {
 };
 struct GridCoupling {
  double charge=0,keyDt=0,keyC=0,keyR=0,keyRs=0,keySource=-1,gc=0,g=0,conductingG=0,capG=0;
+ // Audit-only accurate no-Thevenin-source grid port. Same physical current
+ // law as process(), but solve its monotone scalar equation to current tolerance.
+ // Evaluate with the old capacitor state; caller commits exactly once.
+ struct Port {double vg,node,current,slope;};
+ Port exactPort(double drive,double bias,double dt,const PhaseInverterSpec& spec,double threshold=0.) const {
+  const double gc=spec.coupling/dt,gl=1./spec.gridLeak,g=gc+gl,rs=spec.gridStop;
+  const double rhs=gl*(bias-threshold)+gc*(drive-charge-threshold);
+  double u=rhs/g,ig=0.,gig=0.;
+  if(rhs>0.){
+   const double k=.0001*(1.+g*rs);
+   double lo=0.,hi=u;
+   for(int j=0;j<32;++j){
+    const double root=std::sqrt(u),f=g*u+k*u*root-rhs;
+    if(std::abs(f)<1e-12)break;
+    if(f>0.)hi=u;else lo=u;
+    double next=u-f/(g+1.5*k*root);
+    u=(next>lo&&next<hi)?next:(lo+hi)*.5;
+   }
+   const double root=std::sqrt(u);ig=.0001*u*root;gig=.00015*root;
+  }
+  const double vg=threshold+u,node=vg+rs*ig;
+  const double conduct=gig/(1.+rs*gig);
+  // KCL current avoids cancellation between two large capacitor-history terms.
+  return {vg,node,gl*(node-bias)+ig,gc*(gl+conduct)/(gc+gl+conduct)};
+ }
+ double commitExact(double drive,double bias,double dt,const PhaseInverterSpec& spec,double threshold=0.){
+  const auto p=exactPort(drive,bias,dt,spec,threshold);
+  charge+=p.current*dt/spec.coupling;
+  return p.vg;
+ }
  double process(double drive,double bias,double dt,PhaseInverterSpec spec={},double threshold=0,double sourceR=0,bool nonlinearGrid=false){
   const double c=spec.coupling,r=spec.gridLeak,rs=spec.gridStop;
   if(dt!=keyDt||c!=keyC||r!=keyR||rs!=keyRs||sourceR!=keySource){
