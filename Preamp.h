@@ -339,14 +339,14 @@ struct AC50Preamp {
  if(c.architecture==0){double a=inputStage(0,0,input),b=inputStage(1,1,input);a=driver(2,link(0,a,c.brilliance?500e-12:22e-9,g1,caps[c.bright[0]],0,0,1e6,2));b=driver(3,link(1,b,500e-12,g2,caps[c.bright[1]],0,0,1e6,3));return (tone(0,a,b1,t1)+tone(1,b,c.bass2,c.treble2))/(2.+.47);}
  // Approved moderate Early Tight and separate passive compensation (Trial 7).
  const int early=std::clamp(c.tight,0,3),final=std::clamp(c.finalTightMode,0,3);
- const double earlyCap[]={1.,.80,.57,.40};
+ const double earlyCap[]={1.,.80,.65,.50};
  const double earlyFactor=earlyCap[early];
- const double earlyShuntValues[]={0.,1000000.,680000.,470000.};
+ const double earlyShuntValues[]={0.,1000000.,680000.,330000.};
  const double earlyShunt=earlyShuntValues[early];
  const double finalCap=1.5e-9+(final<3?1.8e-9:0.)+(final<2?3.3e-9:0.)+(final<1?15e-9:0.);
- const double earlyDriverSeries=350000.-70000.*early;
- const double earlySatSeries[]={470000.,450000.,420000.,390000.};
- const double earlyTurboSeries[]={150000.,140000.,130000.,120000.};
+ const double earlyDriverSeries=350000.-70000.*early-(early==3?22000.:0.);
+ const double earlySatSeries[]={470000.,450000.,420000.,370000.};
+ const double earlyTurboSeries[]={150000.,140000.,130000.,110000.};
  const double finalSeries=330000.+(final>=1?100000.:0.)+(final>=2?120000.:0.)+(final>=3?270000.:0.);
  const bool skipNormal=c.architecture==2&&(c.trialBypassNormal||!c.saturate);int n=skipNormal?1:(c.order?1:0);double v=inputStage(0,n,input);double shunt=c.architecture==2?earlyShunt:0.;
  if(!skipNormal){v=link(0,v,c.architecture==2?cc[std::max(0,c.coupling-2)]*earlyFactor:(c.coupling==3?3.3e-9:cc[c.coupling]),g1,caps[c.bright[n]],c.architecture==2?330000.:0.,shunt,470000.,1,pk[c.peak]);v=(c.architecture==2&&c.lowMidDrive)?s[1].process(v,rail1,dt,2700.,0.68e-6,false,false,82000.):c.architecture==2?s[1].process(v,rail1,dt,2700.,c.bypass[1-n]?ck[c.bypass[1-n]]:0.,false,false,82000.):inputStage(1,1-n,v);}
