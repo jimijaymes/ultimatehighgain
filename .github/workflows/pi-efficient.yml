@@ -1,0 +1,82 @@
+name: Efficient coupled PI load correction comparison
+on:
+  push:
+    branches: ['audit/0353-pi-efficient']
+    paths: ['.github/workflows/pi-efficient.yml']
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        model: [0,8]
+        tube: [0,1,3]
+        rate: [48000,192000]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e2590f4ec721d41a5b4cd03d470624ef2cedc0ce
+      - name: Compile reference loading diagnostic
+        run: |
+          cat > pi.cpp <<'CPP'
+          #define UHG_ISOLATION
+          #include "Amp.h"
+          #include <complex>
+          #include <vector>
+          #include <iostream>
+          #include <iomanip>
+          #include <chrono>
+          using namespace uhg;
+          using C=std::complex<double>;
+          constexpr double tau=6.283185307179586;
+          void fft(std::vector<C>& a){int n=a.size();for(int i=1,j=0;i<n;++i){int b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j)std::swap(a[i],a[j]);}for(int l=2;l<=n;l<<=1){C w0=std::polar(1.,-tau/l);for(int i=0;i<n;i+=l){C w=1.;for(int j=0;j<l/2;++j){C x=a[i+j],y=w*a[i+j+l/2];a[i+j]=x+y;a[i+j+l/2]=x-y;w*=w0;}}}}
+          int main(int argc,char**argv){
+            int model=atoi(argv[1]),tube=atoi(argv[2]),rate=atoi(argv[3]),n=4096*rate/48000;
+            std::cout<<std::setprecision(12)<<"model,tube,rate,trial,mode,signal,drive,window,pi_rms,pi_rail,plate1_min,plate1_max,plate2_min,plate2_max,pi_grid_k_max,grid_dc1,grid_dc2,grid_peak,grid_current_peak_ma,pi_load_peak_ma,pi_current_peak_ma,pi_kcl_peak_ua,tail_kcl_peak_ua,off_pct,primary_residual,feedback_calls,feedback_exhausted,ns_sample,fund_rms,output_rms,thd_pct,nonfund_rms,hf_rms,finite\n";
+            for(int variant:{0,5,6,7,8,9})for(int mode:{0,1})for(int signal:{0,1,2}){
+              if(rate==192000&&(mode==1||signal!=0))continue;
+              int k1=signal==0?85:signal==1?8:9,k2=signal==2?13:0;
+              std::vector<double> levels=mode==0?std::vector<double>{.025,.25,.5,1.,2.,4.,8.}:std::vector<double>{.005,.025,.05,.1,.2,.4,.775};
+              for(double drive:levels){
+                Engine e;auto& c=e.controls;c.linkPower=false;c.power=static_cast<PowerModel>(model);c.autoTube=false;c.tube=static_cast<Tube>(tube);c.preamp=model==0?PreampModel::Jose:PreampModel::AC50;c.joseArchitecture=JoseArchitecture::Stock;c.marshallLow=model==0;c.gain=model==0?1.:0.;c.joseGain2=1.;c.ac50.architecture=0;c.ac50.depth={3,3};c.ac50.shift={1,1};c.master=1.;c.powerOnly=mode==0;c.benchDirect=mode==0;c.presence=.5;e.prepare(rate);e.piPhysicalAudit=variant;
+                auto x=[&](int i,double d){return d*(k2?sin(tau*k1*i/n)+sin(tau*k2*i/n):sqrt(2.)*sin(tau*k1*i/n))/5.493063;};
+                // All variants establish a settled idle before signal.
+                for(int i=0;i<rate/10;++i)e.step(0.);
+                for(int i=0;i<2*n;++i)e.step(x(i,drive));
+                for(int win=0;win<(drive==8.||drive==.775?3:1);++win){
+                  double d=win?(mode==0?.025:.005):drive;
+                  std::vector<C> out(n);double pi=0.,rail=0.,p1min=1e9,p2min=1e9,p1max=-1e9,p2max=-1e9,pg=-1e9,g1=0.,g2=0.,gp=-1e9,ig=0.,load=0.,ip=0.,kcl=0.,tail=0.,off=0.,res=0.,sq=0.;bool finite=true;
+                  auto f0=e.auditFeedbackCalls,fx=e.auditFeedbackExhausted;auto t=std::chrono::steady_clock::now();
+                  for(int i=0;i<n;++i){
+                    double y=e.step(x(i,d));out[i]=y;sq+=y*y;pi+=e.auditPiInput*e.auditPiInput;rail+=e.piSupplyNode;
+                    p1min=std::min(p1min,e.testPiPlate1);p1max=std::max(p1max,e.testPiPlate1);p2min=std::min(p2min,e.testPiPlate2);p2max=std::max(p2max,e.testPiPlate2);pg=std::max(pg,e.auditPiInput+e.pi.gridReference-e.pi.tailEstimate);
+                    g1+=e.testGrid1;g2+=e.testGrid2;gp=std::max({gp,e.testGrid1,e.testGrid2});ig=std::max(ig,.0001*std::pow(std::max(0.,std::max(e.testGrid1,e.testGrid2)),1.5));load=std::max({load,std::abs(e.testPiLoad1),std::abs(e.testPiLoad2)});ip=std::max(ip,e.testPiCurrent);kcl=std::max(kcl,e.testPiKcl);tail=std::max(tail,e.testPiTailKcl);off+=e.measuredPlate1<.0001&&e.measuredPlate2<.0001;res=std::max(res,e.testPrimaryResidual);finite=finite&&std::isfinite(y)&&std::isfinite(e.testPiPlate1)&&std::isfinite(e.testPiPlate2);
+                  }
+                  double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-t).count()/n;
+                  fft(out);double fund=0.,harm=0.,non=0.,hf=0.;for(int k=1;k<n/2;++k){double hz=double(k)*rate/n;if(hz>=20000.)break;double p=2.*std::norm(out[k])/(double(n)*n);if(k==k1||k==k2)fund+=p;else{non+=p;if(!k2&&k%k1==0)harm+=p;}if(hz>=6000.)hf+=p;}
+                  std::cout<<model<<','<<tube<<','<<rate<<','<<variant<<','<<mode<<','<<signal<<','<<drive<<','<<win<<','<<sqrt(pi/n)<<','<<rail/n<<','<<p1min<<','<<p1max<<','<<p2min<<','<<p2max<<','<<pg<<','<<g1/n<<','<<g2/n<<','<<gp<<','<<1000*ig<<','<<1000*load<<','<<1000*ip<<','<<1e6*kcl<<','<<1e6*tail<<','<<100*off/n<<','<<res<<','<<double(e.auditFeedbackCalls-f0)/n<<','<<e.auditFeedbackExhausted-fx<<','<<ns<<','<<sqrt(fund)<<','<<sqrt(sq/n)<<','<<(!k2&&fund>1e-24?100*sqrt(harm/fund):-1.)<<','<<sqrt(non)<<','<<sqrt(hf)<<','<<finite<<'\n';
+                }
+              }
+            }
+          }
+          CPP
+          g++ -O3 -std=c++17 pi.cpp -o pi-audit
+      - name: Test all PI variants
+        run: ./pi-audit ${{ matrix.model }} ${{ matrix.tube }} ${{ matrix.rate }} > pi.csv
+      - name: Print concise metrics
+        run: |
+          python - <<'PY'
+          import csv
+          r=list(csv.DictReader(open('pi.csv')))
+          print('trial mode drive pi_vrms plate1_min plate1_max grid_dc1 grid_peak off_pct thd_pct hf_rms plate_kcl_uA tail_kcl_uA feedback_exhausted')
+          keys=['trial','mode','drive','pi_rms','plate1_min','plate1_max','grid_dc1','grid_peak','off_pct','thd_pct','hf_rms','pi_kcl_peak_ua','tail_kcl_peak_ua','feedback_exhausted']
+          for x in r:
+            if x['signal']=='0' and x['window']=='0':
+              print(' '.join(str(round(float(x[k]),6)) for k in keys))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pi-efficient-${{ matrix.model }}-${{ matrix.tube }}-${{ matrix.rate }}
+          path: pi.csv
