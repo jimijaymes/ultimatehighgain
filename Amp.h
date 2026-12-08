@@ -52,7 +52,7 @@ case PowerModel::VHT:return {82000,100000,10470,470,100e-9,220000,2200};
 case PowerModel::AC50:return {82000,100000,10470,470,22e-9,220000,5600};
 }return {};}
 // Standard and Light share the optimized numerical baseline. light identifies the experimental Light mode only.
-struct Controls {bool nonlinearPowerGrid=true;bool kongTight=false;bool uniformMaster=false;unsigned powerTrial=0;int joseStageMode=2;bool joseAdd=false,marshallLow=false,ac50Modern=false,ac50Hundred=false;AC50Controls ac50;bool vhtBuffered=true;bool vhtCathodyne=true;bool vhtReferenceNetwork=false;double vhtGain=32.;double ac30CathodeR=47.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool maxAccuracy=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::Marshall;double ac50Damping=.5,resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::Marshall; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; JoseArchitecture joseArchitecture=JoseArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; RectoVoice rectoVoice=RectoVoice::EarlyRed; EVHVoice evhVoice=EVHVoice::Blue;};
+struct Controls {unsigned piLoadAudit=0;bool nonlinearPowerGrid=true;bool kongTight=false;bool uniformMaster=false;unsigned powerTrial=0;int joseStageMode=2;bool joseAdd=false,marshallLow=false,ac50Modern=false,ac50Hundred=false;AC50Controls ac50;bool vhtBuffered=true;bool vhtCathodyne=true;bool vhtReferenceNetwork=false;double vhtGain=32.;double ac30CathodeR=47.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool maxAccuracy=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::Marshall;double ac50Damping=.5,resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::Marshall; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; JoseArchitecture joseArchitecture=JoseArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; RectoVoice rectoVoice=RectoVoice::EarlyRed; EVHVoice evhVoice=EVHVoice::Blue;};
 struct Triode {
  double cap=0, blocking=0;
  double process(double input,double dt,double supply,double cathodeR){
@@ -79,6 +79,7 @@ template<bool LightSolver> struct EngineImpl {
 #ifdef UHG_ISOLATION
  bool freezeCath=false,freezeScreen=false,freezeSupply=false,directGrid=false;
  unsigned long long auditFeedbackCalls=0,auditFeedbackExhausted=0; double auditPiInput=0.,auditPreampVolts=0.,auditPiA=0.,auditPiB=0.;
+ double testDrive1=0.,testDrive2=0.,testIg1=0.,testIg2=0.,testIC1=0.,testIC2=0.,testKcl1=0.,testKcl2=0.,testSrc1=0.,testSrc2=0.,testRC=0.,testPIPlate1=0.,testPIPlate2=0.;
  double testCath=10.,testScreen=310.,testSupply=320.,testGrid1=0.,testGrid2=0.,testPrimaryResidual=0.,testScreenResidual=0.;
 #endif
  struct Prepared {double dt=0;PowerModel model=PowerModel::Marshall;bool tubeRect=false,spongy=false,valid=false;double target=0;double invRatio,magStep,invFlux,capG,invG,coilG,invDen,indStep,rs,supplyStep,invSupplyR,screenAlpha,feedbackScale,reflectedZ,screenDrop,cathDen;PhaseInverterSpec ps;double cutA=0,cutDen=0,modernAlpha=0,outputAlpha=0;double presence=-1,modernGain=0,presenceR=0;Tube tube=Tube::EL34;bool tubeValid=false;TubeData tubeData{};double share=0,ref=0,u0=0,plateRef=0,plateSlopeDen=0,outputDen=0,magDen=0;}; Prepared coeff{};
@@ -292,19 +293,36 @@ template<bool LightSolver> struct EngineImpl {
  double source2=(m==PowerModel::VHT&&controls.vhtBuffered)?600.:m==PowerModel::VHT&&controls.vhtCathodyne?1000.:1./(1./ps.plate2+1./62000.);
  if(controls.powerTrial&2){source1=1./(1./source1+1./100000.);source2=1./(1./source2+1./100000.);}
  if(controls.powerTrial&8)gridSpec.coupling*=.5;
+ // Audit variants are diagnostic only; production values are untouched.
  // Per-tube equivalent of a shared coupling capacitor, grid return and PI source.
  // N identical parallel grids: divide shared C by N, multiply shared R by N,
  // retain each physical stopper and single-tube nonlinear current law.
  // Trial bit 32 restores legacy single-current / aggregate-stopper approximation.
- if(rectoNonlinearGrid&&!(controls.powerTrial&32)){
+ const unsigned pa=controls.piLoadAudit;
+ if(pa==2){source1*=.5;source2*=.5;}if(pa==3||pa==6){source1*=2.;source2*=2.;}
+ if(pa==4)gridSpec.coupling*=.5;
+ if(pa==5)gridSpec.gridLeak*=.5;
+ const bool shared=(rectoNonlinearGrid&&!(controls.powerTrial&32))||((pa==1||pa==6)&&q.pairs>1&&m!=PowerModel::VHT);
+ if(shared){
   gridSpec.coupling/=q.pairs;gridSpec.gridLeak*=q.pairs;
   source1*=q.pairs;source2*=q.pairs;
  }
+#ifdef UHG_ISOLATION
+ const double chargeOld1=grid1.charge,chargeOld2=grid2.charge;
+#endif
  double g1=grid1.process(d1,cathodeBias?0:bias,dt,gridSpec,cathodeV,source1,((rectoNonlinearGrid||trialGrid)&&!(controls.powerTrial&65536)))-cathodeV,g2=grid2.process(d2,cathodeBias?0:bias,dt,gridSpec,cathodeV,source2,(rectoNonlinearGrid||trialGrid))-cathodeV;
 
 #ifdef UHG_ISOLATION
  if(directGrid){g1=v-cathodeV;g2=-v-cathodeV;}
  testGrid1=g1;testGrid2=g2;
+ testDrive1=d1;testDrive2=d2;testSrc1=source1;testSrc2=source2;
+ testRC=(source1+gridSpec.gridLeak)*gridSpec.coupling;
+ const double u1=std::max(0.,g1),u2=std::max(0.,g2);
+ testIg1=.0001*u1*std::sqrt(u1);testIg2=.0001*u2*std::sqrt(u2);
+ testIC1=(grid1.charge-chargeOld1)*gridSpec.coupling/dt;testIC2=(grid2.charge-chargeOld2)*gridSpec.coupling/dt;
+ testKcl1=testIC1-((g1+cathodeV+gridSpec.gridStop*testIg1-(cathodeBias?0.:bias))/gridSpec.gridLeak+testIg1);
+ testKcl2=testIC2-((g2+cathodeV+gridSpec.gridStop*testIg2-(cathodeBias?0.:bias))/gridSpec.gridLeak+testIg2);
+ testPIPlate1=pi.dc1-d1;testPIPlate2=pi.dc2-d2;
 #endif
  // Solve plate/screen current against the same instantaneous reflected voltage.
  struct Branch {double ip,is;};
