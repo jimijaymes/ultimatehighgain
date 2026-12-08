@@ -52,7 +52,7 @@ case PowerModel::VHT:return {82000,100000,10470,470,100e-9,220000,2200};
 case PowerModel::AC50:return {82000,100000,10470,470,22e-9,220000,5600};
 }return {};}
 // Standard and Light share the optimized numerical baseline. light identifies the experimental Light mode only.
-struct Controls {bool nonlinearPowerGrid=true;bool kongTight=false;bool uniformMaster=false;unsigned powerTrial=0;int joseStageMode=2;bool joseAdd=false,marshallLow=false,ac50Modern=false,ac50Hundred=false;AC50Controls ac50;bool vhtBuffered=true;bool vhtCathodyne=true;bool vhtReferenceNetwork=false;double vhtGain=32.;double ac30CathodeR=47.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool maxAccuracy=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::Marshall;double ac50Damping=.5,resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::Marshall; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; JoseArchitecture joseArchitecture=JoseArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; RectoVoice rectoVoice=RectoVoice::EarlyRed; EVHVoice evhVoice=EVHVoice::Blue;};
+struct Controls {unsigned reactiveTrial=3;bool nonlinearPowerGrid=true;bool kongTight=false;bool uniformMaster=false;unsigned powerTrial=0;int joseStageMode=2;bool joseAdd=false,marshallLow=false,ac50Modern=false,ac50Hundred=false;AC50Controls ac50;bool vhtBuffered=true;bool vhtCathodyne=true;bool vhtReferenceNetwork=false;double vhtGain=32.;double ac30CathodeR=47.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool maxAccuracy=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::Marshall;double ac50Damping=.5,resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::Marshall; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; JoseArchitecture joseArchitecture=JoseArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; RectoVoice rectoVoice=RectoVoice::EarlyRed; EVHVoice evhVoice=EVHVoice::Blue;};
 struct Triode {
  double cap=0, blocking=0;
  double process(double input,double dt,double supply,double cathodeR){
@@ -75,10 +75,13 @@ struct LightEmissionTable {
 };
 inline const LightEmissionTable lightEmission{};
 template<bool LightSolver> struct EngineImpl {
+ // Experimental load state; reset and replay together with the existing speaker states.
+ double lossyCoilI=0.,primaryCapV=0.;
  static constexpr bool lightSolver=LightSolver;
 #ifdef UHG_ISOLATION
  bool freezeCath=false,freezeScreen=false,freezeSupply=false,directGrid=false;
  unsigned long long auditFeedbackCalls=0,auditFeedbackExhausted=0; double auditPiInput=0.,auditPreampVolts=0.,auditPiA=0.,auditPiB=0.;
+ double testPrimaryV=0.,testPlateMin=0.,testPlateMax=0.,testSpeakerI=0.,testWindingLoss=0.,testCoreLoss=0.,testPrimaryKcl=0.; unsigned testBracketFailures=0;
  double testCath=10.,testScreen=310.,testSupply=320.,testGrid1=0.,testGrid2=0.,testPrimaryResidual=0.,testScreenResidual=0.;
 #endif
  struct Prepared {double dt=0;PowerModel model=PowerModel::Marshall;bool tubeRect=false,spongy=false,valid=false;double target=0;double invRatio,magStep,invFlux,capG,invG,coilG,invDen,indStep,rs,supplyStep,invSupplyR,screenAlpha,feedbackScale,reflectedZ,screenDrop,cathDen;PhaseInverterSpec ps;double cutA=0,cutDen=0,modernAlpha=0,outputAlpha=0;double presence=-1,modernGain=0,presenceR=0;Tube tube=Tube::EL34;bool tubeValid=false;TubeData tubeData{};double share=0,ref=0,u0=0,plateRef=0,plateSlopeDen=0,outputDen=0,magDen=0;}; Prepared coeff{};
@@ -86,7 +89,7 @@ template<bool LightSolver> struct EngineImpl {
  PowerModel selectedPower() const {if(!controls.linkPower)return controls.power; switch(controls.preamp){case PreampModel::AC50:return PowerModel::AC50;case PreampModel::Peavey5150:return PowerModel::Peavey;case PreampModel::DualRectifier:return rectoModern(controls.rectoVoice)?PowerModel::RectoModern:PowerModel::RectoVintage;case PreampModel::VHT:return PowerModel::VHT;case PreampModel::EVH5150III:return PowerModel::EVH;default:return PowerModel::Marshall;}}
 
  void prepare(double rate){fs=rate;dt=1/(oversampling*fs);reset();}
- void reset(){auditInput={};auditOutput={};sagCurrentSum=sagScreenSum=0;sagCount=0;preamp={};ac50Preamp={};pi={};piSupplyNode=0.;rectoPiInputCap=rectoFilterA=rectoFilterB=0.;grid1={};grid2={};magI=0;presenceNet={};supply=circuit.B;screen=circuit.screen;fb=fbLow=flux=leak=capV=indI=coilI=bassZ=trebleZ=prev=gridBlock=peakPlate=0;active=controls.tube;outputDC=cathodeV=cutState=modernState=0;ready=false;economyLow=economyHigh=economyCap=economyInd=economyCoil=0;}
+ void reset(){lossyCoilI=primaryCapV=0.;auditInput={};auditOutput={};sagCurrentSum=sagScreenSum=0;sagCount=0;preamp={};ac50Preamp={};pi={};piSupplyNode=0.;rectoPiInputCap=rectoFilterA=rectoFilterB=0.;grid1={};grid2={};magI=0;presenceNet={};supply=circuit.B;screen=circuit.screen;fb=fbLow=flux=leak=capV=indI=coilI=bassZ=trebleZ=prev=gridBlock=peakPlate=0;active=controls.tube;outputDC=cathodeV=cutState=modernState=0;ready=false;economyLow=economyHigh=economyCap=economyInd=economyCoil=0;}
  // Provisional EL84 local rail conditioning; native EL84 hosts remain unchanged.
  double el84PlateDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::AC30&&m!=PowerModel::MiniRecto?std::max(0.,q.B-350.):0.;}
  double el84ScreenDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::AC30&&m!=PowerModel::MiniRecto?std::max(0.,q.screen-330.):0.;}
@@ -186,12 +189,13 @@ template<bool LightSolver> struct EngineImpl {
  // Preserve the stable same-sample feedback solver for all detailed modes.
  // Same implicit bracketed feedback algorithm as Economy; replay physical state.
  const auto oldPI=pi;const double oldFA=rectoFilterA,oldFB=rectoFilterB;const auto oldPresence=presenceNet;const auto oldGrid1=grid1,oldGrid2=grid2;
+ const double oldLossyCoilI=lossyCoilI,oldPrimaryCapV=primaryCapV;
  const double oldPiSupplyNode=piSupplyNode,oldSupply=supply,oldScreen=screen,oldCath=cathodeV,oldMag=magI,oldFlux=flux,oldCap=capV,oldInd=indI,oldCoil=coilI,oldPeak=peakPlate,oldCut=cutState,oldModern=modernState;
  auto trial=[&](double terminal){
 #ifdef UHG_ISOLATION
  ++auditFeedbackCalls;
 #endif
- pi=oldPI;rectoFilterA=oldFA;rectoFilterB=oldFB;piSupplyNode=oldPiSupplyNode;presenceNet=oldPresence;grid1=oldGrid1;grid2=oldGrid2;supply=oldSupply;screen=oldScreen;cathodeV=oldCath;magI=oldMag;flux=oldFlux;capV=oldCap;indI=oldInd;coilI=oldCoil;peakPlate=oldPeak;cutState=oldCut;modernState=oldModern;return detailedTrial(v,m,q,t,ps,cathodeBias,target,terminal);};
+ pi=oldPI;rectoFilterA=oldFA;rectoFilterB=oldFB;piSupplyNode=oldPiSupplyNode;presenceNet=oldPresence;grid1=oldGrid1;grid2=oldGrid2;supply=oldSupply;screen=oldScreen;cathodeV=oldCath;magI=oldMag;flux=oldFlux;capV=oldCap;indI=oldInd;coilI=oldCoil;lossyCoilI=oldLossyCoilI;primaryCapV=oldPrimaryCapV;peakPlate=oldPeak;cutState=oldCut;modernState=oldModern;return detailedTrial(v,m,q,t,ps,cathodeBias,target,terminal);};
  double lo=-4096.,hi=4096.,estimate=std::clamp(fb,lo,hi),fl=0.,fh=0.;bool haveL=false,haveH=false;
  for(int k=0;k<32;++k){double y=trial(estimate);double f=fb-estimate;if(std::abs(f)<((controls.powerTrial&2048)?1e-2:1e-5))return y;if(f>0){lo=estimate;fl=f;haveL=true;}else{hi=estimate;fh=f;haveH=true;}double next=haveL&&haveH?lo+(hi-lo)*fl/(fl-fh):std::clamp(estimate+f*.25,lo,hi);if(k%4==3||!(next>lo&&next<hi))next=(lo+hi)*.5;estimate=next;}
 #ifdef UHG_ISOLATION
@@ -313,7 +317,7 @@ template<bool LightSolver> struct EngineImpl {
  const double screenAvailable=std::max(0.,localScreen-cathodeV);
  const double gridBase1=coeff.u0+g1-t.vg,gridBase2=coeff.u0+g2-t.vg;
  const double screenScale=screenAvailable/t.mu;const double screenPow=std::pow(screenScale/coeff.u0,1.5);const double screenK=q.screenR*coeff.share/coeff.ref/t.vs*t.ia*screenPow;
- auto branch=[&](double vp,double vg){const double plateV=vp-cathodeV;const double p=std::max(0.,plateV);const double expPlate=valveExp.get(p/t.knee);const double collect=1+2*expPlate;const double gridBase=vg==g1?gridBase1:gridBase2;auto emit=[&](double vs){double u=std::max(0.,gridBase+(vs-t.vs)/t.mu);return t.ia*(u/coeff.u0)*std::sqrt(u/coeff.u0);};double lastEmission=0.;if(controls.powerTrial&131072){double emission=emit(screenAvailable);return Branch{emission*(1-expPlate)/coeff.plateRef*std::max(0.,1+(p-t.va)/coeff.plateSlopeDen),emission*coeff.share*collect/coeff.ref*screenAvailable/t.vs};}auto screenAt=[&](double vs){lastEmission=emit(vs);return lastEmission*coeff.share*collect/coeff.ref*std::max(0.,vs)/t.vs;};if(!controls.eco&&!(controls.powerTrial&0x2000000u)&&screenAvailable>1e-6){const double w=(gridBase+(screenAvailable-t.vs)/t.mu)/screenScale;const double k=(controls.powerTrial&0x1000000u)?screenK*collect:q.screenR*coeff.share*collect/coeff.ref/t.vs*t.ia*screenPow;if(w<=0)return Branch{0.,0.};if(w<=16&&k>=0&&k<=64){double z=screenAvailable*lightEmission.get(w,k);double cur=screenAt(z);double err=z+q.screenR*cur-screenAvailable;
+ auto branchRaw=[&](double vp,double vg){const double plateV=vp-cathodeV;const double p=std::max(0.,plateV);const double expPlate=valveExp.get(p/t.knee);const double collect=1+2*expPlate;const double gridBase=vg==g1?gridBase1:gridBase2;auto emit=[&](double vs){double u=std::max(0.,gridBase+(vs-t.vs)/t.mu);return t.ia*(u/coeff.u0)*std::sqrt(u/coeff.u0);};double lastEmission=0.;if(controls.powerTrial&131072){double emission=emit(screenAvailable);return Branch{emission*(1-expPlate)/coeff.plateRef*std::max(0.,1+(p-t.va)/coeff.plateSlopeDen),emission*coeff.share*collect/coeff.ref*screenAvailable/t.vs};}auto screenAt=[&](double vs){lastEmission=emit(vs);return lastEmission*coeff.share*collect/coeff.ref*std::max(0.,vs)/t.vs;};if(!controls.eco&&!(controls.powerTrial&0x2000000u)&&screenAvailable>1e-6){const double w=(gridBase+(screenAvailable-t.vs)/t.mu)/screenScale;const double k=(controls.powerTrial&0x1000000u)?screenK*collect:q.screenR*coeff.share*collect/coeff.ref/t.vs*t.ia*screenPow;if(w<=0)return Branch{0.,0.};if(w<=16&&k>=0&&k<=64){double z=screenAvailable*lightEmission.get(w,k);double cur=screenAt(z);double err=z+q.screenR*cur-screenAvailable;
             if(!controls.maxAccuracy&&std::abs(err)>=.05){
               double u=std::max(0.,gridBase+(z-t.vs)/t.mu);
               double derivative=1+q.screenR*coeff.share*collect/coeff.ref/t.vs*(lastEmission+(u>1e-12?1.5*lastEmission*z/(u*t.mu):0.));
@@ -325,35 +329,95 @@ template<bool LightSolver> struct EngineImpl {
  testScreenResidual=std::max(testScreenResidual,std::abs(vs+lastScreenCurrent*q.screenR-localScreen));
 #endif
  const double knee=(1-expPlate)/coeff.plateRef;const double slope=std::max(0.,1+(p-t.va)/coeff.plateSlopeDen);return Branch{lastEmission*knee*slope,lastScreenCurrent};};
- // Implicit quasi-static primary load line; speaker dynamic state remains explicit.
- const double loadHistory=coeff.capG*capV-indI;
- const double reflectedHistory=controls.benchResistive?0.:(loadHistory*coeff.invG-coeff.coilG*coilI)/coeff.invRatio;
- const double loadZ=controls.benchResistive?q.primary:coeff.reflectedZ;
- const double magDen=coeff.magDen;
- const double reflectedZ=loadZ/(1+loadZ*coeff.magStep/magDen);
+ // Experimental physical load network. Bits: 1 lossy voice coil; 2 adaptive bracket;
+ // 4 primary shunt capacitance and parallel core loss; 8 provisional open-back profile;
+ // 16 resistive speaker with identical transformer; 32 explicit half-primary copper loss.
+ const unsigned rt=controls.reactiveTrial;
+ const bool lossy=(rt&1)!=0, adaptive=(rt&2)!=0, parasitic=(rt&4)!=0;
+ const bool openBack=(rt&8)&&(m==PowerModel::AC30||m==PowerModel::AC50);
+ const bool resistor=(rt&16)!=0, splitCopper=(rt&32)!=0;
+ // Retain the original total differential winding resistance when moving primary
+ // copper loss out of the secondary equivalent and into both plate branches.
+ const double halfDcr=splitCopper?.04*q.primary:0.;
+ auto branch=[&](double vp,double vg){
+  auto b=branchRaw(vp,vg);
+  if(!splitCopper||b.ip<=0.)return b;
+  double lo=0.,hi=b.ip;
+  for(int k=0;k<18;++k){double i=(lo+hi)*.5;auto a=branchRaw(vp-halfDcr*q.pairs*i,vg);
+   if(a.ip>i)lo=i;else hi=i;
+  }
+  return branchRaw(vp-halfDcr*q.pairs*(lo+hi)*.5,vg);
+ };
+ // A passive BE companion model. Existing motional resonance is retained in
+ // the generic lossy trial. Open-back values are deliberately provisional.
+ const double scale=q.load/8.;
+ const double motL=.018*scale;
+ const double motHz=openBack?75.:95.;
+ const double motC=1./(39.47841760435743*motHz*motHz*motL);
+ const double motR=q.load*(openBack?3.5:5.45);
+ const double motG=motC/dt,motStep=dt/motL;
+ const double motZ=resistor?0.:1./(1./motR+motStep+motG);
+ const double motHist=resistor?0.:motG*capV-indI;
+ // Series L0 plus a lossy L1 || R1 voice-coil branch. Not an output EQ.
+ const double voiceL=resistor?0.:(lossy?.00008:.0005)*scale;
+ const double lossL=.00042*scale,lossR=(openBack?18.:24.)*scale;
+ const double lossStep=dt/lossL;
+ const double lossZ=lossy&&!resistor?1./(1./lossR+lossStep):0.;
+ const double lossHist=-lossZ*lossyCoilI;
+ const double speakerR=resistor?q.load:q.load*.8;
+ const double windingR=coeff.rs-(splitCopper?.08*q.load:0.);
+ const double seriesG=(voiceL+q.leakage*coeff.invRatio*coeff.invRatio)/dt;
+ const double seriesZ=speakerR+windingR+seriesG+motZ+lossZ;
+ const double seriesHist=motHist*motZ+lossHist-seriesG*coilI;
+ const double reflectedHistory=controls.benchResistive?0.:seriesHist/coeff.invRatio;
+ const double loadZ=controls.benchResistive?q.primary:seriesZ/(coeff.invRatio*coeff.invRatio);
+ // Optional differential primary capacitance and core-loss shunt. Values are
+ // engineering trial anchors, not measurements of a particular transformer.
+ const double magDen=parasitic?1.:coeff.magDen;
+ const double primaryCapG=parasitic?300e-12/dt:0.;
+ const double coreG=parasitic?1./100000.:0.;
+ const double reflectedZ=1./(1./loadZ+coeff.magStep/magDen+primaryCapG+coreG);
+ const double primaryHistory=-magI/magDen+reflectedHistory/loadZ+primaryCapG*primaryCapV;
  double lo=-2*localPlate,hi=2*localPlate;
  Branch cachedA{},cachedB{};double cachedV=0;bool cached=false;
- auto residual=[&](double v){auto a=branch(localPlate-v*.5,g1),b=branch(localPlate+v*.5,g2);cachedA=a;cachedB=b;cachedV=v;cached=true;return ((a.ip-b.ip)*q.pairs*.5-magI/magDen+reflectedHistory/loadZ)*reflectedZ-v;};
+ auto residual=[&](double v){auto a=branch(localPlate-v*.5,g1),b=branch(localPlate+v*.5,g2);cachedA=a;cachedB=b;cachedV=v;cached=true;return ((a.ip-b.ip)*q.pairs*.5+primaryHistory)*reflectedZ-v;};
  double primaryV=0;
+ // Reactive energy can drive the unloaded plate below cathode briefly. Do not
+ // silently force a non-root at +/-2B+. Record excursions; no fictitious diode.
+ if(adaptive){for(int k=0;k<12;++k){double fl=residual(lo),fh=residual(hi);if(fl>=0.&&fh<=0.)break;double span=hi-lo;if(fl<0.)lo-=span;if(fh>0.)hi+=span;}}
+#ifdef UHG_ISOLATION
+ if(adaptive&&(residual(lo)<0.||residual(hi)>0.))++testBracketFailures;
+#endif
  double trialV=(lo+hi)*.5,oldV=0.,oldF=0.;for(int k=0;k<24;++k){double v=trialV;double f=residual(v);if(std::abs(f)<((controls.powerTrial&0x4000000u)?.01:.00001)){lo=hi=v;break;}if(f>0)lo=v;else hi=v;trialV=(lo+hi)*.5;if(!controls.eco&&k>0&&((controls.powerTrial&0x8000000u)?k%8!=7:k%4!=3)&&f!=oldF){double next=v-f*(v-oldV)/(f-oldF);if(next>lo&&next<hi)trialV=next;}oldV=v;oldF=f;}
- primaryV=(lo+hi)*.5;const bool reuse=cached&&cachedV==primaryV;auto a1=reuse?cachedA:branch(localPlate-primaryV*.5,g1),a2=reuse?cachedB:branch(localPlate+primaryV*.5,g2);double i1=a1.ip,i2=a2.ip;
+ primaryV=(lo+hi)*.5;
+ if(adaptive&&std::abs(residual(primaryV))>1e-5){for(int k=0;k<48;++k){primaryV=(lo+hi)*.5;double f=residual(primaryV);if(std::abs(f)<1e-5)break;if(f>0.)lo=primaryV;else hi=primaryV;}}
+ const bool reuse=cached&&cachedV==primaryV;auto a1=reuse?cachedA:branch(localPlate-primaryV*.5,g1),a2=reuse?cachedB:branch(localPlate+primaryV*.5,g2);double i1=a1.ip,i2=a2.ip;
  
 #ifdef UHG_ISOLATION
- testPrimaryResidual=std::abs(((i1-i2)*q.pairs*.5-magI/magDen+reflectedHistory/loadZ)*reflectedZ-primaryV);
+ testPrimaryResidual=std::abs(((i1-i2)*q.pairs*.5+primaryHistory)*reflectedZ-primaryV);
+ testPrimaryKcl=testPrimaryResidual/reflectedZ;testPrimaryV=primaryV;
+ testPlateMin=std::min(localPlate-primaryV*.5-halfDcr*q.pairs*i1,localPlate+primaryV*.5-halfDcr*q.pairs*i2)-cathodeV;
+ testPlateMax=std::max(localPlate-primaryV*.5-halfDcr*q.pairs*i1,localPlate+primaryV*.5-halfDcr*q.pairs*i2)-cathodeV;
 #endif
  peakPlate=std::max(peakPlate,std::max(i1,i2)*localPlate);
  double screens=(a1.is+a2.is)*q.pairs;measuredPlate1=i1;measuredPlate2=i2;measuredScreen=screens;if(cathodeBias){double ck=250e-6;cathodeV=clamp((cathodeV+dt*((i1+i2)*q.pairs+screens)/ck)/(1+dt/(controls.ac30CathodeR*ck)),0.,80.);}double current=(i1+i2)*q.pairs+screens+.008;
  // Backward Euler reservoir update avoids stiff explicit supply oscillation.
  supply=clamp((supply+coeff.supplyStep*(target*coeff.invSupplyR-current))/(1+coeff.supplyStep*coeff.invSupplyR),target*.45,target);
  if(controls.powerTrial&1){const double sr=m==PowerModel::MiniRecto?2200.:1000.;const double sc=m==PowerModel::MiniRecto?47e-6:22e-6;const double upstream=std::max(30.,supply-coeff.screenDrop);screen=clamp((screen+dt/sc*(upstream/sr-screens))/(1.+dt/(sr*sc)),30.,supply);}else screen+=coeff.screenAlpha*(clamp(supply-coeff.screenDrop-screens*100,30.,supply)-screen);
- double emf=primaryV;magI=(magI+coeff.magStep*emf)/magDen;flux+=dt*(emf-flux*35);
+ double emf=primaryV;magI=(magI+coeff.magStep*emf)/magDen;primaryCapV=emf;flux+=dt*(emf-flux*35);
  // Use the same transformer voltage in the load solve and state update.
  double source=emf*coeff.invRatio;
  if(controls.benchResistive){fb=source;return 0.251188643150958*fb/coeff.outputDen;}
- double history=loadHistory;
+ // Same companion network and history as the primary root equation.
  const double oldCoilI=coilI;
- double nextI=(source+coeff.coilG*coilI-history*coeff.invG)*coeff.invDen;
- capV=(nextI+history)*coeff.invG;indI+=coeff.indStep*capV;coilI=nextI;fb=q.load*.8*coilI+capV+(.0005/dt)*(coilI-oldCoilI);return 0.251188643150958*fb/coeff.outputDen;
+ const double nextI=(source-seriesHist)/seriesZ;
+ capV=(nextI+motHist)*motZ;if(!resistor)indI+=motStep*capV;
+ const double lossV=lossZ*nextI+lossHist;if(lossy&&!resistor)lossyCoilI+=lossStep*lossV;
+ coilI=nextI;fb=speakerR*coilI+capV+lossV+voiceL/dt*(coilI-oldCoilI);
+#ifdef UHG_ISOLATION
+ testSpeakerI=coilI;testWindingLoss=windingR*coilI*coilI+halfDcr*q.pairs*q.pairs*(i1*i1+i2*i2);testCoreLoss=coreG*emf*emf;
+#endif
+ return 0.251188643150958*fb/coeff.outputDen;
  
  }
 
