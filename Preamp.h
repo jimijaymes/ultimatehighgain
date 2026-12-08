@@ -354,7 +354,9 @@ struct AC50Preamp {
  // Early Tight alone releases the input series ladder of the final driver.
  // Trial 5: moderate compensation. Trial 6: stronger compensation for aggressive voicing.
  const double earlyDriverSeries=separatePads?((early<1?100000.:0.)+(early<2?100000.:0.)+(early<3?(aggressive?270000.:150000.):0.)):0.;
- const double finalSeriesTrial=330000.+(final>=2?(separatePads?220000.:180000.):0.)+(final>=3?(separatePads?470000.:330000.):0.);
+ // Trial 7/8: refine only the Final Tight series ladder; keep trial 5's
+ // Early Tight, coupling capacitors, EQ compensation and separate output pad.
+ const double finalSeriesTrial=ac50TightAudit==7?330000.+(final>=1?100000.:0.)+(final>=2?120000.:0.)+(final>=3?270000.:0.):ac50TightAudit==8?330000.+(final>=1?150000.:0.)+(final>=2?68000.:0.)+(final>=3?150000.:0.):330000.+(final>=2?(separatePads?220000.:180000.):0.)+(final>=3?(separatePads?470000.:330000.):0.);
  const double earlyFactor=tightTrial?earlyCapTrial[std::clamp(c.tight,0,3)]:(c.tight==3?.55:c.tight==2?.75:c.tight==1?.85:1.);
  const bool skipNormal=c.architecture==2&&(c.trialBypassNormal||!c.saturate);int n=skipNormal?1:(c.order?1:0);double v=inputStage(0,n,input);double shunt=tightTrial?earlyShuntTrial:c.architecture==2?(c.tight==3?150000.:c.tight==2?220000.:c.tight==1?470000.:0.):0.;
  if(!skipNormal){v=link(0,v,c.architecture==2?cc[std::max(0,c.coupling-2)]*earlyFactor:(c.coupling==3?3.3e-9:cc[c.coupling]),g1,caps[c.bright[n]],c.architecture==2?330000.:0.,shunt,470000.,1,pk[c.peak]);v=(c.architecture==2&&c.lowMidDrive)?s[1].process(v,rail1,dt,2700.,0.68e-6,false,false,82000.):c.architecture==2?s[1].process(v,rail1,dt,2700.,c.bypass[1-n]?ck[c.bypass[1-n]]:0.,false,false,82000.):inputStage(1,1-n,v);}
