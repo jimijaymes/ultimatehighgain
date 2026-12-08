@@ -24,6 +24,7 @@ jobs:
       - shell: bash
         env:
           MSYS2_ARG_CONV_EXCL: '*'
+          MSYS_NO_PATHCONV: '1'
         run: |
           cat > bench.cpp <<'CPP'
           #include "Amp.h"
@@ -47,7 +48,7 @@ jobs:
           CPP
           for v in original cached; do
             cp bench.cpp "$v/"
-            (cd "$v"; if [ "$RUNNER_OS" = Windows ]; then cl.exe -nologo -O2 -EHsc -std:c++17 -fp:precise bench.cpp -Fe:bench.exe; ./bench.exe > ../"$v".csv; else g++ -O3 -std=c++17 bench.cpp -o bench; ./bench > ../"$v".csv; fi)
+            (cd "$v"; if [ "$RUNNER_OS" = Windows ]; then cl.exe /nologo /O2 /EHsc /std:c++17 /fp:precise bench.cpp /Fe:bench.exe; ./bench.exe > ../"$v".csv; else g++ -O3 -std=c++17 bench.cpp -o bench; ./bench > ../"$v".csv; fi)
           done
       - uses: actions/upload-artifact@v4
         with:
