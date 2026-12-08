@@ -1,0 +1,93 @@
+name: Valve bias and crossover characterization
+on:
+  push:
+    branches: ['audit/grid051-valve-bias']
+    paths: ['.github/workflows/valve-bias-audit.yml']
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10]
+        tube: [0,1,2,3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9e7f7a8ade5849283c53bb7a15ed1655c3ef8e57
+      - name: Instrument biased direct-grid test path
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('Amp.h');s=p.read_text()
+          a='if(directGrid){g1=v-cathodeV;g2=-v-cathodeV;}'
+          assert s.count(a)==1
+          s=s.replace(a,'if(directGrid){g1=v+(cathodeBias?0.:bias)-cathodeV;g2=-v+(cathodeBias?0.:bias)-cathodeV;}')
+          p.write_text(s)
+          PY
+          cat > bias_audit.cpp <<'CPP'
+          #define UHG_ISOLATION
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <vector>
+          #include <complex>
+          #include <chrono>
+          using namespace uhg;
+          using C=std::complex<double>;
+          constexpr double tau=6.283185307179586;
+          void fft(std::vector<C>& a){
+            int n=a.size();for(int i=1,j=0;i<n;++i){int b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j)std::swap(a[i],a[j]);}
+            for(int l=2;l<=n;l<<=1){C w0=std::polar(1.,-tau/l);for(int i=0;i<n;i+=l){C w=1.;for(int j=0;j<l/2;++j){C x=a[i+j],y=w*a[i+j+l/2];a[i+j]=x+y;a[i+j+l/2]=x-y;w*=w0;}}}
+          }
+          int main(int argc,char**argv){
+            int model=atoi(argv[1]),tube=atoi(argv[2]),rate=48000,n=4096;
+            std::cout<<std::setprecision(12)<<"model,tube,variant,path,signal,drive_vrms,window,bias_v,idle_grid_v,idle_plate_v,idle_screen_available_v,idle_plate_ma,idle_screen_ma,idle_plate_w,idle_cathode_v,mean_plate_w,mean_screen_ma,plate1_conduction_pct,plate2_conduction_pct,both_off_pct,both_on_pct,cross_both_off_pct,cross_gain_a_per_v,mean_grid_dc,grid_diff_rms,peak_primary_error_v,feedback_calls_per_sample,feedback_exhausted,ns_sample,finite,out_rms,fund_rms,thd_pct,nonharm_rms,hf_rms";
+            for(int h=2;h<=15;++h)std::cout<<",h"<<h<<"_pct";std::cout<<'\n';
+            for(unsigned trial=0;trial<6;++trial)for(int path:{0,1,2})for(int signal:{0,1,2}){
+              // Native PI/NFB, open-loop PI, and direct grids with resistive reference.
+              if(path==1&&(model==3||model==7||model==8))continue;
+              if(path==2&&signal==2)continue;
+              int k1=signal==0?85:signal==1?8:9,k2=signal==2?13:0;
+              std::vector<double> levels=path==2?std::vector<double>{0.,.25,1.,2.,4.,8.,12.,16.,24.,32.,40.}:std::vector<double>{0.,.005,.025,.1,.5,1.,2.,4.,8.,16.};
+              for(double drive:levels){
+                Engine e;auto& c=e.controls;c.linkPower=false;c.power=static_cast<PowerModel>(model==10?8:model);c.ac50Modern=model==10;c.autoTube=false;c.tube=static_cast<Tube>(tube);c.powerOnly=true;c.benchDirect=true;c.master=1.;c.presence=.5;c.valveAudit=trial;c.disableFeedback=path!=0;c.benchResistive=path==2;e.directGrid=path==2;
+                if(model==7)c.ac30CathodeR=trial==1?56.:trial==2?39.:47.;
+                e.prepare(rate);
+                for(int i=0;i<24000;++i)e.step(0.);
+                double idleI=e.measuredPlate1,idleS=e.measuredScreen/(2.*e.circuit.pairs),idleV=e.testPlate1V,idleG=e.testGrid1,idleCath=e.cathodeV,idleScreen=e.testScreenAvailable;
+                auto sample=[&](int i,double d){return d*(k2?sin(tau*k1*i/n)+sin(tau*k2*i/n):sqrt(2.)*sin(tau*k1*i/n))/5.493063;};
+                for(int i=0;i<2*n;++i)e.step(sample(i,drive));
+                for(int win=0;win<(drive==8.?4:1);++win){
+                  double d=win?.025:drive;
+                  std::vector<C> out(n);std::vector<double> gd(n),di(n),both(n);
+                  double total=0.,p=0.,sc=0.,on1=0.,on2=0.,off=0.,on=0.,gs=0.,g2=0.,gpeak=0.,err=0.;bool finite=true;
+                  auto f0=e.auditFeedbackCalls,fx=e.auditFeedbackExhausted;
+                  auto t=std::chrono::steady_clock::now();
+                  for(int i=0;i<n;++i){
+                    e.step(sample(i,d));double y=e.fb,a=e.measuredPlate1,b=e.measuredPlate2,g=e.testGrid1-e.testGrid2;
+                    out[i]=y;total+=y*y;p+=(std::max(0.,e.testPlate1V)*a+std::max(0.,e.testPlate2V)*b)/2.;sc+=e.measuredScreen/(2.*e.circuit.pairs);
+                    bool ca=a>.0001,cb=b>.0001;on1+=ca;on2+=cb;on+=ca&&cb;off+=!ca&&!cb;gd[i]=g;di[i]=a-b;both[i]=!ca&&!cb;
+                    gs+=(e.testGrid1+e.testGrid2)/2.;g2+=g*g;gpeak=std::max(gpeak,std::abs(g));err=std::max(err,e.testPrimaryResidual);finite=finite&&std::isfinite(y)&&std::isfinite(a)&&std::isfinite(b);
+                  }
+                  double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-t).count()/n;
+                  double cross=0.,coff=0.,xy=0.,xx=0.;
+                  for(int i=0;i<n;++i)if(std::abs(gd[i])<=std::max(1e-6,.05*gpeak)){++cross;coff+=both[i];xy+=gd[i]*di[i];xx+=gd[i]*gd[i];}
+                  fft(out);double fund=0.,harm=0.,non=0.,hf=0.;
+                  for(int k=1;k<n/2;++k){double hz=double(k)*rate/n;if(hz>=20000.)break;double v=2.*std::norm(out[k])/(double(n)*n);if(k==k1||k==k2)fund+=v;else if(!k2&&k%k1==0)harm+=v;else non+=v;if(hz>=6000.)hf+=v;}
+                  std::cout<<model<<','<<tube<<','<<trial<<','<<path<<','<<signal<<','<<drive<<','<<win<<','<<e.bias<<','<<idleG<<','<<idleV<<','<<idleScreen<<','<<1000*idleI<<','<<1000*idleS<<','<<idleV*idleI<<','<<idleCath<<','<<p/n<<','<<1000*sc/n<<','<<100*on1/n<<','<<100*on2/n<<','<<100*off/n<<','<<100*on/n<<','<<(cross?100*coff/cross:-1.)<<','<<(xx>1e-15?xy/xx:0.)<<','<<gs/n<<','<<sqrt(g2/n)<<','<<err<<','<<double(e.auditFeedbackCalls-f0)/n<<','<<e.auditFeedbackExhausted-fx<<','<<ns<<','<<finite<<','<<sqrt(total/n)<<','<<sqrt(fund)<<','<<(fund>1e-24?100*sqrt(harm/fund):-1.)<<','<<sqrt(non)<<','<<sqrt(hf);
+                  for(int h=2;h<=15;++h)std::cout<<','<<(!k2&&h*k1<n/2&&double(h*k1)*rate/n<20000.&&fund>1e-24?100*sqrt(2.*std::norm(out[h*k1])/(double(n)*n*fund)):0.);
+                  std::cout<<'\n';
+                }
+              }
+            }
+          }
+          CPP
+          g++ -O3 -std=c++17 bias_audit.cpp -o bias_audit
+          ./bias_audit ${{ matrix.model }} ${{ matrix.tube }} > bias.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bias-${{ matrix.model }}-${{ matrix.tube }}
+          path: bias.csv
