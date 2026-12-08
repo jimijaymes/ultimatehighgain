@@ -6,8 +6,8 @@
 #include "Preamp.h"
 namespace uhg {
 inline double clamp(double x,double a,double b){return std::clamp(x,a,b);}
-// Interpolate feedback-divider magnitude in dB, preserving the three listening anchors.
-inline double ac50ModernFeedbackR(double damping){const double d=clamp(damping,0.,1.);const double a=d<=.5?274700.:124700.;const double b=d<=.5?124700.:60700.;const double t=d<=.5?2.*d:2.*d-1.;return a*std::pow(b/a,t)-4700.;}
+// Interpolate feedback-divider magnitude uniformly in dB between the two damping endpoints.
+inline double ac50ModernFeedbackR(double damping){return 274700.*std::pow(60700./274700.,clamp(damping,0.,1.))-4700.;}
 inline double lp(double x,double &z,double f,double dt){z+=(1-std::exp(-6.283185307*f*dt))*(x-z);return z;}
 // Reduced-order RC feedback divider, with series presence rheostat and capacitor.
 struct PresenceNetwork {
