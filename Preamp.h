@@ -330,7 +330,7 @@ struct AC50Preamp {
  // Separate nominal rail nodes; scale together with existing preamp supply.
  double rail1=supply*(300./390.),rail2=supply;
  auto inputStage=[&](int slot,int n,double v){return s[slot].process(v,rail1,dt,2700.,c.bypass[n]?ck[c.bypass[n]]:0.);};
- auto driver=[&](int slot,double v){return s[slot].process(v,rail2,dt,1500.,c.architecture!=2?25e-6:0.,true,c.solver==1);};
+ auto driver=[&](int slot,double v){return s[slot].process(v,rail2,dt,1500.,c.architecture==0?25e-6:0.,true,c.solver==1);};
  // Final Tight alone releases the post-EQ ladder (Trial 7).
  const int finalPosition=std::clamp(c.finalTightMode,0,3);
  const double outputSeries=c.architecture==2?(250000.-50000.*finalPosition):0.;
