@@ -1,0 +1,127 @@
+name: Expanded cumulative raw-voltage regression
+on:
+  push:
+    branches: ['audit/cumulative-nov28-dec08-raw']
+    paths: ['.github/workflows/expanded-cumulative-regression.yml']
+  workflow_dispatch:
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    outputs:
+      refs: ${{ steps.pick.outputs.refs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: pick
+        run: |
+          python - <<'PY'
+          import subprocess,datetime as dt,json,os,collections
+          end='5354bfa969b8eef44a7f23b8f3d2c9034c7038d4'
+          tz=dt.timezone(dt.timedelta(hours=11))
+          log=subprocess.check_output(['git','log','--first-parent','--reverse','--format=%H %ct',end],text=True)
+          hist=[(s,dt.datetime.fromtimestamp(int(t),tz)) for s,t in (l.split() for l in log.splitlines())]
+          days=collections.defaultdict(list)
+          for s,t in hist:
+            if '2026-11-28' <= str(t.date()) <= '2026-12-08': days[str(t.date())].append(s)
+          refs=[]
+          for day,items in sorted(days.items()):
+            stride=5 if day<='2026-12-02' else 10
+            refs.extend([items[0],*items[stride-1::stride],items[-1]])
+            print(day,len(items),'commits, stride',stride)
+          for offset in [11,7,0]:
+            t=dt.datetime(2026,12,1,16,47,tzinfo=dt.timezone(dt.timedelta(hours=offset)))
+            prior=[s for s,d in hist if d<=t]
+            later=[s for s,d in hist if d>t]
+            refs.extend(prior[-2:]+later[:2])
+          for s in ["0b9aa1694ab422337566df916b6a32d5afd0ad62","179dd148df0e048b445d36fd039f44ef6cf5ad96","df69475fa070cd97fcfc5dbb8f95020f2841b526","eeb6b2268fb4562cef7190288ce31504ff28409b","86026367c8876df11a7c9d7171a580161ef40daa","915be4890b45c2e51d9f0da3d58148a0ffc1f100","7d057424acc346fe42011843ddb4b42c3969dc00","4beab0ff34a644e3e9f9cdf42c01c94f0225fa1d","843585ca01282c681ab9031d70cb7ec78d421f4a","eb601dcd2d8ac30d1d1d9b6ad009e55acb1392b5","16c5f43c9db143b6a712b3cddb54957b38f8f3ed","4b6d1c6f70644e63a732bf85cc5ae384c5b4568b","16ebdb038bcd199a3e10dbe031ecff33914ff75b","54afffe087dc9a992ed37416a6cf6ae266e53454","3cd1eec38cef69f5bbebbb3c8d342acda42fc72c","51f1db909bd004641e8905c594af2d6faf49727a","0e063a6ace966223e7df86d9e291d983c9c521ec","8ada428d361dfa5b51eb3825130f9b2532ab396a","835afb65fc3c48fa54e2a76ed556b8c917974c8c","bce496f1b755352dd77bafeb53b1ad970c2e4230","5354bfa969b8eef44a7f23b8f3d2c9034c7038d4"]:
+            if subprocess.run(['git','cat-file','-e',s+'^{commit}']).returncode==0:
+              refs.append(s)
+              parent=subprocess.check_output(['git','rev-parse',s+'^'],text=True).strip()
+              refs.append(parent)
+          refs=list(dict.fromkeys(refs))
+          assert 0<len(refs)<=256, f'matrix limit: {len(refs)}'
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f: f.write('refs='+json.dumps(refs)+'\n')
+          print('Selected',len(refs),'unique checkpoints',refs)
+          PY
+  audit:
+    needs: select
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        ref: ${{ fromJSON(needs.select.outputs.refs) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - name: Build matched harness
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('Amp.h')
+          s=p.read_text()
+          s,n=re.subn(r'debugPreamp\s*=\s*std::isfinite\(v\)\s*\?\s*std::clamp\(v/30\.,-1\.,1\.\)\s*:\s*0\.;','debugPreamp=v;',s)
+          assert n==1, 'raw voltage instrumentation anchor missing'
+          p.write_text(s)
+          PY
+          cat > historical.cpp <<'CPP'
+          #include "Amp.h"
+          using namespace uhg;
+          #include <iostream>
+          #include <fstream>
+          #include <cmath>
+          #include <chrono>
+          #include <vector>
+          int main(int argc,char**argv){
+          int amp=atoi(argv[1]); std::ofstream o("metrics.csv"),w("waveforms.csv"); o.precision(17); w.precision(17);
+          o<<"amp,voice,os,gain,master,input,signal,pre_rms,out_rms,peak,finite,ns_sample\n";
+          w<<"amp,voice,os,gain,master,input,signal,sample,pre,out\n";
+          int count[]={7,1,RECTO_COUNT,1,5,AC_COUNT,1};
+          for(int v=0;v<count[amp];++v)for(int os:{1,4})for(double gain:{.2,.5,.85})for(double master:{.2,.75})for(double level:{.025,.15})for(int sig:{0,1,2}){
+          Engine e; auto &c=e.controls; c.linkPower=true;
+          PreampModel models[]={PreampModel::Jose,PreampModel::Peavey5150,PreampModel::DualRectifier,PreampModel::VHT,PreampModel::EVH5150III,AC_MODEL,PreampModel::Marshall};
+          c.preamp=models[amp]; if(amp==0)c.joseArchitecture=(JoseArchitecture)v;if(amp==2)c.rectoVoice=(RectoVoice)v;if(amp==4)c.evhVoice=(EVHVoice)v;
+          AC_CONFIG
+          c.gain=gain;c.master=master;c.presence=.5;RES_CONFIGe.oversampling=os;e.prepare(48000);
+          double ps=0,ys=0,pk=0;bool finite=true;int N=8192;auto start=std::chrono::steady_clock::now();
+          std::vector<double> pre(N),out(N);
+          for(int i=0;i<N;++i){double t=i/48000.,x=level*(sig==0?sin(2*3.141592653589793*375*t):sig==1?.7*sin(2*3.141592653589793*187.5*t)+.3*sin(2*3.141592653589793*2625*t):sin(2*3.141592653589793*110*t)*exp(-8*fmod(t,.085)));double y=e.process(x);pre[i]=e.debugPreamp;out[i]=y;finite&=std::isfinite(y)&&std::isfinite(pre[i]);if(i>=4096){ps+=pre[i]*pre[i];ys+=y*y;pk=std::max(pk,std::abs(y));}}
+          double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/N;
+          o<<amp<<','<<v<<','<<os<<','<<gain<<','<<master<<','<<level<<','<<sig<<','<<sqrt(ps/4096)<<','<<sqrt(ys/4096)<<','<<pk<<','<<finite<<','<<ns<<'\n';
+          for(int i=4096;i<N;++i)w<<amp<<','<<v<<','<<os<<','<<gain<<','<<master<<','<<level<<','<<sig<<','<<i<<','<<pre[i]<<','<<out[i]<<'\n';
+          }}
+          CPP
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('historical.cpp')
+          s=p.read_text()
+          a=Path('Amp.h').read_text()
+          h=Path('Preamp.h').read_text()
+          m=re.search(r'enum class RectoVoice\s*\{([^}]+)\}',h)
+          assert m
+          count=len([x for x in m.group(1).split(',') if x.strip()])
+          ac='AC50' in re.search(r'enum class PreampModel\s*\{([^}]+)\}',h).group(1) and 'AC50Controls ac50' in a
+          turbo=bool(re.search(r'\bturbo\b',h)) and ac
+          cfg='if(amp==5){c.ac50.architecture=v<4?0:v<6?1:2;c.ac50Modern=v%2;c.ac50.saturate=v<6||((v-6)/2)>0;c.ac50.eq={v<4?v/2:0,v<4?v/2:0};'+('c.ac50.turbo=v>=10;' if turbo else '')+'}' if ac else ''
+          s=s.replace('RECTO_COUNT',str(count)).replace('AC_COUNT',str(12 if turbo else 10 if ac else 0)).replace('AC_MODEL','PreampModel::AC50' if ac else 'PreampModel::Marshall').replace('AC_CONFIG',cfg).replace('RES_CONFIG','c.resonance=.5;' if re.search(r'\bresonance\s*=',a.split('struct Controls',1)[1].split('};',1)[0]) else '')
+          p.write_text(s)
+          PY
+          g++ -O3 -std=c++17 historical.cpp -o historical
+      - name: Run every available linked amp family
+        run: |
+          mkdir -p results
+          for amp in 0 1 2 3 4 5 6; do
+            mkdir -p results/$amp
+            ./historical "$amp"
+            mv metrics.csv waveforms.csv results/$amp/
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: expanded-raw-${{ matrix.ref }}
+          path: results/
