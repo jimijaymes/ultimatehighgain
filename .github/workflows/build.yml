@@ -33,7 +33,7 @@ jobs:
           @{version='${{ steps.revision.outputs.version }}';commit=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID;bundle=$bundle.Name} | ConvertTo-Json | Set-Content build/UltimateHighGain_artefacts/Release/VST3/build-manifest.json
       - uses: actions/upload-artifact@v4
         with:
-          name: UltimateHighGain-v${{ steps.revision.outputs.version }}-TightRefined-${{ steps.revision.outputs.short }}-Windows-VST3
+          name: UltimateHighGain-v${{ steps.revision.outputs.version }}-TightDrive-${{ steps.revision.outputs.short }}-Windows-VST3
           path: build/UltimateHighGain_artefacts/Release/VST3/
           if-no-files-found: error
       - name: Build paired CPU benchmark
