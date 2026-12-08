@@ -1,0 +1,78 @@
+name: AC50 Modern 0381 measured presence damping audit
+on:
+  push:
+    branches: [audit/0381-modern-power]
+    paths: ['.github/workflows/ac50-0381-measured.yml','diagnostics/ac50_0381_measured.cpp']
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: 376
+            sha: 8dca93af0a43113ff12b94327375a56902126f0b
+            model: 0
+            damping: 0
+          - version: 376
+            sha: 8dca93af0a43113ff12b94327375a56902126f0b
+            model: 0
+            damping: 1
+          - version: 376
+            sha: 8dca93af0a43113ff12b94327375a56902126f0b
+            model: 0
+            damping: 2
+          - version: 376
+            sha: 8dca93af0a43113ff12b94327375a56902126f0b
+            model: 0
+            damping: 3
+          - version: 376
+            sha: 8dca93af0a43113ff12b94327375a56902126f0b
+            model: 0
+            damping: 4
+          - version: 381
+            sha: 2eab542d1b3ea60ebc86efe2c9f7f4ff9b9c4f9b
+            model: 0
+            damping: 0
+          - version: 381
+            sha: 2eab542d1b3ea60ebc86efe2c9f7f4ff9b9c4f9b
+            model: 0
+            damping: 1
+          - version: 381
+            sha: 2eab542d1b3ea60ebc86efe2c9f7f4ff9b9c4f9b
+            model: 0
+            damping: 2
+          - version: 381
+            sha: 2eab542d1b3ea60ebc86efe2c9f7f4ff9b9c4f9b
+            model: 0
+            damping: 3
+          - version: 381
+            sha: 2eab542d1b3ea60ebc86efe2c9f7f4ff9b9c4f9b
+            model: 0
+            damping: 4
+          - version: 381
+            sha: 2eab542d1b3ea60ebc86efe2c9f7f4ff9b9c4f9b
+            model: 1
+            damping: 2
+          - version: 381
+            sha: 2eab542d1b3ea60ebc86efe2c9f7f4ff9b9c4f9b
+            model: 2
+            damping: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          path: tested
+      - name: Compile and measure actual nonlinear engine
+        run: |
+          g++ -std=c++17 -O3 -DUHG_ISOLATION -Itested diagnostics/ac50_0381_measured.cpp -o audit
+          ./audit ${{ matrix.model }} ${{ matrix.damping }} | tee results.csv
+          git -C tested rev-parse HEAD > revision.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: power-${{ matrix.version }}-model-${{ matrix.model }}-damping-${{ matrix.damping }}
+          path: |
+            results.csv
+            revision.txt
