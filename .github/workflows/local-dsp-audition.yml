@@ -1,0 +1,20 @@
+name: Export DSP headers for local guitar audition
+on:
+  push:
+    branches: ['ab/dec08-feedback-opt']
+    paths: ['.github/workflows/local-dsp-audition.yml']
+  workflow_dispatch:
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5605022f1ea6f36b31da8a51388d186ec98119fd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsp-audition-headers
+          path: |
+            *.h
+            *.hpp
+          if-no-files-found: error
