@@ -1,0 +1,142 @@
+name: Nov28 power character and low signal regression
+on:
+  push:
+    branches: ['audit/nov28-power-character']
+    paths: ['.github/workflows/nov28-power-character.yml']
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10]
+        hz: [80,1000,4000]
+        rate: [48000,192000]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5352bf03498db5ec53199fd75f9d65590bfbc324
+          path: current
+      - uses: actions/checkout@v4
+        with:
+          ref: 6bb242ce8e9d817167294986c7d5190469b65db0
+          path: old
+      - name: Instrument frozen source and independent ablations
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          def rep(s,a,b):
+              assert s.count(a)==1,(a,s.count(a))
+              return s.replace(a,b)
+          for ver in ('old','current'):
+              p=Path(ver)/'Amp.h'
+              s=p.read_text()
+              anchor='struct Engine {' if ver=='old' else 'struct EngineImpl {'
+              if anchor not in s:
+                  import re
+                  m=re.search(r'struct EngineImpl\s*\{',s)
+                  assert m
+                  anchor=m.group(0)
+              s=rep(s,anchor,anchor+' double charPIa=0.,charPIb=0.,charInput=0.,charGridA=0.,charGridB=0.,charRail=0.;')
+              a='double g1=grid1.process'
+              s=rep(s,a,'charPIa=d1;charPIb=d2;charInput=v;charRail='+('supply*.72' if ver=='old' else 'piSupplyNode')+';'+a)
+              a=s.index('double g1=grid1.process')
+              b=s.index(';',a)
+              s=s[:b+1]+'charGridA=g1;charGridB=g2;'+s[b+1:]
+              a='return (d1-d2)/100.*0.251188643150958;'
+              s=rep(s,a,'charPIa=d1;charPIb=d2;charInput=v;charRail='+('supply*.72' if ver=='old' else 'piSupplyNode')+';'+a)
+              if ver=='current':
+                  s=rep(s,'if(!closed)return detailedTrial(v,m,q,t,ps,cathodeBias,target,0.);','if(!closed)return detailedTrial(v,m,q,t,ps,cathodeBias,target,0.);if(characterTrial==6)return detailedTrial(v,m,q,t,ps,cathodeBias,target,fb);')
+                  s=rep(s,'if(controls.powerTrial&32768)return','if(characterTrial==3)return supply*.72; if(controls.powerTrial&32768)return')
+                  s=rep(s,'if(controls.powerTrial&2){source1=','if(characterTrial==2){source1=source2=0.;} if(controls.powerTrial&2){source1=')
+                  a=':nativeFixedBias(m,chosen,t,q,target);'
+                  s=rep(s,a,':(characterTrial==7?biasFor(biasData,std::max(1.,target-el84PlateDrop(m,chosen,q)),std::max(1.,q.screen*target/q.B-el84ScreenDrop(m,chosen,q))):nativeFixedBias(m,chosen,t,q,target));')
+              p.write_text(s)
+              p=Path(ver)/'Circuits.h'
+              s=p.read_text()
+              s=rep(s,'namespace uhg {','namespace uhg { inline int characterTrial=0;')
+              if ver=='current':
+                  s=rep(s,'const double gridFeedback=feedback-feedbackCap;','const double gridFeedback=characterTrial==5?feedback:feedback-feedbackCap;')
+                  s=rep(s,'double gridDC=initialized?gridReference:(cath-feedback)*gridFactor;','double gridDC=characterTrial==4?(cath-feedback)*gridFactor:characterTrial==5?(initialized?gridReference:cath*gridFactor):initialized?gridReference:(cath-feedback)*gridFactor;')
+                  s=rep(s,'double f=feedback+(i1+i2)*spec.tail-cath;','double f=(characterTrial==5?0.:feedback)+(i1+i2)*spec.tail-cath;')
+                  s=rep(s,'const double gs=initialized?0.:gridFactor;','const double gs=characterTrial==4?gridFactor:initialized?0.:gridFactor;')
+                  s=rep(s,'if(!initialized) gridReference=(cath-feedback)*gridFactor;','if(!initialized) gridReference=(cath-(characterTrial==5?0.:feedback))*gridFactor;')
+                  s=rep(s,'((cath-feedback)*gridFactor-gridReference)','((cath-(characterTrial==5?0.:feedback))*gridFactor-gridReference)')
+                  s=rep(s,'return vg;','return characterTrial==8?node:vg;')
+              p.write_text(s)
+          PY
+          cat > character.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <cmath>
+          #include <array>
+          using namespace uhg;
+          struct Meter{
+            double sum=0,sq=0,lo=1e99,hi=-1e99,ny=0;
+            std::array<double,30> re{},im{};
+            void add(double x,double phase,int hmax,int i){
+              sum+=x;sq+=x*x;lo=std::min(lo,x);hi=std::max(hi,x);ny+=(i%2?x:-x);
+              for(int h=1;h<=hmax;++h){re[h-1]+=x*cos(h*phase);im[h-1]+=x*sin(h*phase);}
+            }
+            void print(int n,int hmax){
+              double f=2*(re[0]*re[0]+im[0]*im[0])/(double(n)*n),h=0,ac=std::max(0.,sq/n-pow(sum/n,2));
+              for(int j=1;j<hmax;++j)h+=2*(re[j]*re[j]+im[j]*im[j])/(double(n)*n);
+              std::cout<<','<<sum/n<<','<<hi-lo<<','<<sqrt(f)<<','<<(f>1e-24?100*sqrt(h/f):-1)<<','<<(f>1e-24?100*sqrt(std::max(0.,ac-f-h)/f):-1)<<','<<abs(ny/n);
+              for(int j=1;j<30;++j)std::cout<<','<<(j<hmax?sqrt(2*(re[j]*re[j]+im[j]*im[j]))/n:0.);
+            }
+          };
+          int main(int argc,char**argv){
+            int model=atoi(argv[1]),hz=atoi(argv[2]),rate=atoi(argv[3]);
+            #ifdef OLD
+            if(model==10)return 0;
+            #endif
+            std::cout<<std::setprecision(12)<<"model,variant,rate,hz,path,drive_rms,window,bias,bplus,screen,pi_rail,finite";
+            for(const char* n:{"input","pi_a","pi_b","pi_diff","grid_a","grid_b","output"}){
+              std::cout<<','<<n<<"_dc,"<<n<<"_vpp,"<<n<<"_fund,"<<n<<"_thd,"<<n<<"_nonharm,"<<n<<"_nyquist";
+              for(int j=2;j<=30;++j)std::cout<<','<<n<<"_h"<<j;
+            }std::cout<<'\n';
+            #ifdef OLD
+            for(int variant:{-1})
+            #else
+            for(int variant:{0,1,2,3,4,5,6,7,8})
+            #endif
+            for(int path:{0,1,2})for(double drive:{.001,.005,.01,.025,.05,.1,.25,.5,.775,1.,1.5,2.,3.,4.,6.,8.,12.,16.}){
+              // 0 complete native loop, 1 PI only, 2 complete open loop.
+              characterTrial=variant;
+              Engine e;auto& c=e.controls;c.power=static_cast<PowerModel>(model==10?8:model);c.linkPower=false;c.autoTube=true;c.powerOnly=true;c.benchDirect=true;c.master=1.;c.presence=.5;c.disableFeedback=path==2;c.inverterOnly=path==1;
+              #ifndef OLD
+              c.ac50Modern=model==10;c.nonlinearPowerGrid=variant!=0&&variant!=8;
+              #endif
+              e.prepare(rate);const double tau=6.283185307179586;int n=rate/10,hmax=std::min(30,23999/hz);
+              for(int i=0;i<rate/5;++i)e.step(0.);
+              // First measure settled sine. At 8 V, also measure decay/recovery after overload.
+              int windows=drive==8.?6:1;
+              for(int window=0;window<windows;++window){
+                double level=window==0?drive:.01;
+                if(window==0)for(int i=0;i<rate/5;++i)e.step(level*sqrt(2.)*sin(tau*hz*i/rate)/5.493063);
+                std::array<Meter,7> meters{};bool finite=true;
+                for(int i=0;i<n;++i){
+                  double ph=tau*hz*i/rate,y=e.step(level*sqrt(2.)*sin(ph)/5.493063);
+                  double v[]={e.charInput,e.charPIa,e.charPIb,e.charPIa-e.charPIb,e.charGridA,e.charGridB,path==1?y*100./.251188643150958:e.fb};
+                  for(int j=0;j<7;++j){finite=finite&&std::isfinite(v[j]);meters[j].add(v[j],ph,hmax,i);}
+                }
+                std::cout<<model<<','<<variant<<','<<rate<<','<<hz<<','<<path<<','<<level<<','<<window<<','<<e.bias<<','<<e.supply<<','<<e.screen<<','<<e.charRail<<','<<finite;
+                for(auto& m:meters)m.print(n,hmax);std::cout<<'\n';
+              }
+            }
+          }
+          CPP
+          g++ -O3 -std=c++17 -Iold -DOLD character.cpp -o old-dsp
+          g++ -O3 -std=c++17 -Icurrent character.cpp -o current-dsp
+      - name: Run matched reference and ablations
+        run: |
+          ./old-dsp ${{ matrix.model }} ${{ matrix.hz }} ${{ matrix.rate }} > old.csv
+          ./current-dsp ${{ matrix.model }} ${{ matrix.hz }} ${{ matrix.rate }} > current.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: character-${{ matrix.model }}-${{ matrix.hz }}-${{ matrix.rate }}
+          path: '*.csv'
