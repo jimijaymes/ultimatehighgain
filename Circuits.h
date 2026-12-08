@@ -34,6 +34,7 @@ struct ToneStack {
 // Reduced-order shared-tail nonlinear LTP, DC operating point removed.
 struct PhaseInverterSpec {double plate1=82000,plate2=100000,tail=10470,biasR=470,coupling=22e-9,gridLeak=220000,gridStop=5600;};
 struct PhaseInverter {
+ double auditRef1=0.,auditRef2=0.,auditPlate1=0.,auditPlate2=0.,auditI1=0.,auditI2=0.;
  double dc1=0,dc2=0; bool initialized=false;
  static double current(double grid,double cath,double supply,double r,double* seed=nullptr){
  double available=std::max(0.,supply-cath);
@@ -93,7 +94,7 @@ struct PhaseInverter {
  tailEstimate=cath;
  if(!initialized) gridReference=(cath-feedback)*gridFactor;
  else gridReference += dt/(0.022+dt)*((cath-feedback)*gridFactor-gridReference);
- double p1=supply-i1*spec.plate1,p2=supply-i2*spec.plate2;if(!initialized){dc1=p1;dc2=p2;initialized=true;}dc1+=alpha*(p1-dc1);dc2+=alpha*(p2-dc2);o1=dc1-p1;o2=dc2-p2;
+ double p1=supply-i1*spec.plate1,p2=supply-i2*spec.plate2;auditPlate1=p1;auditPlate2=p2;auditI1=i1;auditI2=i2;if(!initialized){dc1=p1;dc2=p2;auditRef1=p1;auditRef2=p2;initialized=true;}dc1+=alpha*(p1-dc1);dc2+=alpha*(p2-dc2);o1=dc1-p1;o2=dc2-p2;
  }
 
  // Coupled reduced-order PI output port and backward-Euler grid load.
