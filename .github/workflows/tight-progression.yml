@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ba5a7a44b228c24236f5e72bb1a58c501c7c4fa6
+          ref: d9fc067a2b5f9c6e1480ee6ce860dc6d9750c576
       - name: Build matched test harness
         run: |
           python - <<'PY'
@@ -39,7 +39,7 @@ jobs:
             int sat=atoi(argv[1]),rate=atoi(argv[2]),n=4096*rate/48000;
             double drive=atof(argv[3]);
             std::cout<<std::setprecision(12)<<"sat,rate,drive_vrms,trial,early,final,gain1,gain2,signal,hz,output_rms,fund_rms,thd_pct,nonfund_rms,hf_rms,peak,ns_sample,finite,driver_input_ac_rms\n";
-            for(int trial=0;trial<7;++trial)for(int early=0;early<4;++early)for(int final=0;final<4;++final)for(int gainMode:{0,1,2})for(int signal:{0,1,2,3,4,5,6}){
+            for(int trial:{0,5,7,8})for(int early=0;early<4;++early)for(int final=0;final<4;++final)for(int gainMode:{0,1,2})for(int signal:{0,1,2,3,4,5,6}){
               ac50TightAudit=trial;
               Engine e;auto& c=e.controls;c.preamp=PreampModel::AC50;c.master=1.;c.gain=gainMode==1?.85:.5;c.joseGain2=gainMode==0?.5:.85;c.ac50.architecture=2;c.ac50.saturate=sat!=0;c.ac50.turbo=sat==2;c.ac50.tight=early;c.ac50.finalTightMode=final;c.ac50.depth={3,3};c.ac50.shift={1,1};c.bass=c.treble=.5;e.prepare(rate);
               const int bins[]={7,14,28,85,171,342,9};int k1=bins[signal],k2=signal==6?13:0;
@@ -66,12 +66,12 @@ jobs:
           rows=list(csv.DictReader(open('tight.csv')))
           def db(a,b): return round(20*math.log10(max(float(a),1e-30)/max(float(b),1e-30)),2)
           d={(int(r['trial']),int(r['early']),int(r['final']),int(r['signal'])):r for r in rows if float(r['gain1'])==.5 and float(r['gain2'])==.5}
-          print('trial early final low82_rel_996_dB mid996_vs_old_off_dB THD996 HF996_vs_old_off_dB driver_input_vs_old_off_dB')
-          for tr in range(7):
+          print('trial early final low82_rel_996_dB mid996_vs_old_off_dB THD996 HF996_vs_old_off_dB driver_input_vs_old_off_dB output_rms_vs_trial_off_dB')
+          for tr in (0,5,7,8):
             for e in range(4):
               for f in range(4):
                 lo,mi,base=d[tr,e,f,0],d[tr,e,f,3],d[0,0,0,3]
-                print(tr,e,f,db(lo['fund_rms'],mi['fund_rms']),db(mi['fund_rms'],base['fund_rms']),round(float(mi['thd_pct']),2),db(mi['hf_rms'],base['hf_rms']),db(mi['driver_input_ac_rms'],base['driver_input_ac_rms']))
+                print(tr,e,f,db(lo['fund_rms'],mi['fund_rms']),db(mi['fund_rms'],base['fund_rms']),round(float(mi['thd_pct']),2),db(mi['hf_rms'],base['hf_rms']),db(mi['driver_input_ac_rms'],base['driver_input_ac_rms']),db(mi['output_rms'],d[tr,0,0,3]['output_rms']))
           PY
       - uses: actions/upload-artifact@v4
         with:
