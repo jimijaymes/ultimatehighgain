@@ -52,7 +52,7 @@ case PowerModel::VHT:return {82000,100000,10470,470,100e-9,220000,2200};
 case PowerModel::AC50:return {82000,100000,10470,470,22e-9,220000,5600};
 }return {};}
 // Standard and Light share the optimized numerical baseline. light identifies the experimental Light mode only.
-struct Controls {bool kongTight=false;bool uniformMaster=false;unsigned powerTrial=0;int joseStageMode=2;bool joseAdd=false,marshallLow=false,ac50Modern=false,ac50Hundred=false;AC50Controls ac50;bool vhtBuffered=true;bool vhtCathodyne=true;bool vhtReferenceNetwork=false;double vhtGain=32.;double ac30CathodeR=47.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool maxAccuracy=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::Marshall;double ac50Damping=.5,resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::Marshall; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; JoseArchitecture joseArchitecture=JoseArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; RectoVoice rectoVoice=RectoVoice::EarlyRed; EVHVoice evhVoice=EVHVoice::Blue;};
+struct Controls {bool nonlinearPowerGrid=true;bool kongTight=false;bool uniformMaster=false;unsigned powerTrial=0;int joseStageMode=2;bool joseAdd=false,marshallLow=false,ac50Modern=false,ac50Hundred=false;AC50Controls ac50;bool vhtBuffered=true;bool vhtCathodyne=true;bool vhtReferenceNetwork=false;double vhtGain=32.;double ac30CathodeR=47.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool maxAccuracy=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::Marshall;double ac50Damping=.5,resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::Marshall; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; JoseArchitecture joseArchitecture=JoseArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; RectoVoice rectoVoice=RectoVoice::EarlyRed; EVHVoice evhVoice=EVHVoice::Blue;};
 struct Triode {
  double cap=0, blocking=0;
  double process(double input,double dt,double supply,double cathodeR){
@@ -284,7 +284,8 @@ template<bool LightSolver> struct EngineImpl {
  
  auto gridSpec=ps;
  const bool rectoNonlinearGrid=m==PowerModel::RectoVintage||m==PowerModel::RectoModern;
- const bool trialGrid=(controls.powerTrial&4)!=0;
+ // Shared nonlinear conduction law only; retain each amplifier's native grid components.
+ const bool trialGrid=controls.nonlinearPowerGrid||(controls.powerTrial&4)!=0;
  if(rectoNonlinearGrid){gridSpec.coupling=47e-9;gridSpec.gridStop=(controls.powerTrial&32)?750.:1500.;}
  if(m==PowerModel::VHT&&controls.vhtBuffered){d1=vhtDriver(d1);d2=vhtDriver(d2);gridSpec.gridStop+=600.;}
  double source1=(m==PowerModel::VHT&&controls.vhtBuffered)?600.:m==PowerModel::VHT&&controls.vhtCathodyne?1000.:1./(1./ps.plate1+1./62000.);
