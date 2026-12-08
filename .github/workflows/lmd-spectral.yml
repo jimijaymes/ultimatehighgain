@@ -1,0 +1,96 @@
+name: AC50 LMD spectral and transient audit
+on:
+  push:
+    branches: ['audit/lmd-spectral-transients']
+    paths: ['.github/workflows/lmd-spectral.yml']
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        early: [0,1,2,3]
+        sat: [0,1,2]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6964a027721df272e674daf4b506cfe22cda14fd
+          path: v365
+      - uses: actions/checkout@v4
+        with:
+          ref: 898dd74b4279c31e425c2536ded98284f11aee7e
+          path: v370
+      - name: Measure spectra and transients
+        run: |
+          python3 -m pip install numpy
+          cat > measure.cpp <<'CPP'
+          #define UHG_ISOLATION
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <cmath>
+          #include <cstdlib>
+          int main(int argc,char**argv){
+           int lmd=atoi(argv[1]),early=atoi(argv[2]),sat=atoi(argv[3]),stage=atoi(argv[4]),signal=atoi(argv[5]); double gain=atof(argv[6]),level=atof(argv[7]);
+           constexpr int fs=192000; constexpr double pi=3.141592653589793;
+           uhg::Engine e;auto &a=e.controls;a.linkPower=false;a.preamp=static_cast<uhg::PreampModel>(11);a.power=static_cast<uhg::PowerModel>(8);a.eco=false;a.light=false;a.gain=gain;a.joseGain2=gain;a.master=.5;a.bass=.5;a.mid=.5;a.treble=.5;a.presence=.5;a.resonance=.5;a.ac50.architecture=2;a.ac50.tight=early;a.ac50.finalTightMode=2;a.ac50.bass2=.5;a.ac50.treble2=.5;a.ac50.saturate=sat!=0;a.ac50.turbo=sat==2;a.ac50Modern=false;a.ac50.lowMidDrive=lmd;e.prepare(fs);
+           auto proc=[&](double x){return stage==2?e.processPreampOnly(x):e.process(x);};
+           for(int i=0;i<fs/4;i++)proc(0);
+           std::cout<<std::setprecision(12);
+           for(int i=0;i<fs/2;i++){double t=i/double(fs),x=0;
+           if(signal<4){double f[]={100,200,300,500};x=sin(2*pi*f[signal]*t);}
+           else if(signal==4)x=(sin(2*pi*110*t)+sin(2*pi*147*t)+sin(2*pi*196*t))/3.;
+           else if(signal==5)x=(sin(2*pi*200*t)+sin(2*pi*230*t))/2.;
+           else {double u=t-.05;if(u>=0){for(int h=1;h<=40;h++){double phase=2*pi*110*h*u; x+=sin(phase)*exp(-u*(4.+.7*h))/h;}x*= (1-exp(-u/.0007))*.5;}}
+           double y=proc(x*level/5.493063);if(!std::isfinite(y))return 2;std::cout<<x*level<<','<<y<<'\n';
+           }
+          }
+          CPP
+          cat > analyze.py <<'PY'
+          import numpy as np,sys,json
+          v=np.loadtxt(sys.argv[1],delimiter=','); sig=int(sys.argv[2]); fs=192000
+          y=v[:,1]; x=v[:,0]
+          def db(p): return round(10*np.log10(max(1e-30,p)),3)
+          def spec(z,window=False):
+           z=z-np.mean(z); w=np.hanning(len(z)) if window else np.ones(len(z)); return np.fft.rfftfreq(len(z),1/fs),abs(np.fft.rfft(z*w))**2*2/(len(z)*np.sum(w*w))
+          z=y[fs//4:] if sig!=6 else y[int(.05*fs):]
+          f,p=spec(z,sig==6)
+          bands=[(40,150),(150,300),(300,600),(600,1200),(1200,2500),(2500,5000),(5000,8000),(8000,12000),(12000,20000)]
+          power=[float(p[(f>=a)&(f<b)].sum()) for a,b in bands]; total=sum(power)
+          r={'absolute':list(map(db,power)),'relative': [db(q/max(total,1e-30)) for q in power],'total':db(total),'rms':db(np.mean(z*z))}
+          if sig<4:
+           hz=[100,200,300,500][sig]; r['harmonics']=[db(p[np.argmin(abs(f-h*hz))]) for h in range(1,min(41,20000//hz))]
+          if sig==5:
+           # 200/230 Hz coherent in 0.2s; use last 0.2s for exact bins
+           f,p=spec(y[-fs//5:]); fund=sum(p[np.argmin(abs(f-h))] for h in [200,230]); r['imd_products']={str(h):db(p[np.argmin(abs(f-h))]/max(fund,1e-30)) for h in [30,170,260,430,630,660]}
+          if sig==6:
+           r['transient']=[]
+           for a,b in [(0,2),(2,5),(5,10),(10,20),(20,50),(50,100),(100,200)]:
+            zz=y[int((.05+a/1000)*fs):int((.05+b/1000)*fs)]; ff,pp=spec(zz,True); r['transient'].append([a,b,db(np.mean(zz*zz)),db(np.max(abs(zz))**2),db(pp[(ff>=2500)&(ff<12000)].sum()/max(pp[(ff>=40)&(ff<20000)].sum(),1e-30))])
+          print(json.dumps(r,separators=(',',':')))
+          PY
+          for v in 365 370; do
+            g++ -std=c++17 -O3 -Iv$v measure.cpp -o audit$v
+            for lmd in 0 1 2; do
+              if [ "$v" = 365 ] && [ "$lmd" != 1 ]; then continue; fi
+              for stage in 2 0; do
+                for gain in .4 .7; do
+                  for level in .02 .2 .775; do
+                    for sig in 0 1 2 3 4 5 6; do
+                      ./audit$v "$lmd" ${{ matrix.early }} ${{ matrix.sat }} "$stage" "$sig" "$gain" "$level" > wave.csv
+                      result=$(python3 analyze.py wave.csv "$sig")
+                      echo "$v $lmd $stage $gain $level $sig $result" >> results.txt
+                    done
+                  done
+                done
+              done
+            done
+          done
+          cat results.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: spectra-early${{ matrix.early }}-sat${{ matrix.sat }}
+          path: results.txt
