@@ -1,0 +1,125 @@
+name: Harmonic origin and fifth-harmonic cancellation audit
+on:
+  push:
+    branches: ['audit/pi-harmonic-origin']
+    paths: ['.github/workflows/harmonic-origin.yml']
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        model: [0,8]
+        tube: [0,1,3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b2529c769e56d47f5a7895b2bf2065c161db80c3
+      - name: Compile stage harmonic and replay diagnostic
+        run: |
+          cat > harmonic.cpp <<'CPP'
+          #define UHG_ISOLATION
+          #include "Amp.h"
+          #include <complex>
+          #include <vector>
+          #include <array>
+          #include <iostream>
+          #include <fstream>
+          #include <iomanip>
+          #include <chrono>
+          using namespace uhg;
+          using C=std::complex<double>;
+          constexpr double tau=6.283185307179586;
+          constexpr int rate=48000,n=4096;
+          constexpr int stages=24;
+          const char* names[stages]={"pi_input","feedback","unloaded_plate1","unloaded_plate2","unloaded_diff","loaded_plate1","loaded_plate2","pi_drive1","pi_drive2","pi_drive_diff","grid1","grid2","grid_diff","plate_current1","plate_current2","plate_current_diff","plate_current_sum","screen_current1","screen_current2","primary","speaker","plate_voltage1","plate_voltage2","screen_rail"};
+          void fft(std::vector<C>& a){for(int i=1,j=0;i<n;++i){int b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j)std::swap(a[i],a[j]);}for(int l=2;l<=n;l<<=1){C w0=std::polar(1.,-tau/l);for(int i=0;i<n;i+=l){C w=1.;for(int j=0;j<l/2;++j){C x=a[i+j],y=w*a[i+j+l/2];a[i+j]=x+y;a[i+j+l/2]=x-y;w*=w0;}}}}
+          using Waves=std::array<std::vector<C>,stages>;
+          int main(int argc,char**argv){
+            int model=atoi(argv[1]),tube=atoi(argv[2]);
+            std::ofstream h("harmonics.csv"),s("summary.csv"),tr("traces.csv");
+            h<<std::setprecision(12)<<"model,tube,trial,condition,hz,drive,stage,harmonic,real_peak,imag_peak,amp_peak,relative_pct,phase_rad\n";
+            s<<std::setprecision(12)<<"model,tube,trial,condition,hz,drive,stage,dc,rms,fund_peak,thd_pct,h2_5_energy_pct,even_energy_pct,h7_13_energy_pct,ns_sample,off_pct,feedback_exhausted,primary_residual,finite\n";
+            tr<<std::setprecision(10)<<"model,tube,trial,condition,hz,drive,sample,input,unloaded1,unloaded2,loaded1,loaded2,grid1,grid2,i1,i2,primary,speaker\n";
+            for(int k:{8,28,85})for(double drive:{.5,1.,1.5,2.,3.,4.,5.,6.,8.,16.})for(int variant:{0,2,11}){
+              const double hz=double(k)*rate/n;
+              for(int cond=0;cond<4;++cond){
+                if(model==8&&cond>=2)continue;
+                if(variant==2&&cond!=0)continue;
+                Engine e;auto& c=e.controls;c.linkPower=false;c.power=static_cast<PowerModel>(model);c.autoTube=false;c.tube=static_cast<Tube>(tube);c.powerOnly=true;c.benchDirect=true;c.master=1.;c.presence=.5;c.resonance=0.;c.ac50Modern=false;c.benchResistive=cond%2;c.disableFeedback=cond>=2;
+                e.prepare(rate);e.piPhysicalAudit=variant;
+                auto input=[&](int i){return drive*sqrt(2.)*sin(tau*k*i/n)/5.493063;};
+                for(int i=0;i<rate/4;++i)e.step(0.);
+                for(int i=0;i<3*n;++i)e.step(input(i));
+                auto collect=[&](Engine& a,int mode,const Waves* replay,const Waves* spectrum){
+                  auto feed=[&](int i){
+                    if(replay){
+                      a.harmReplay=true;
+                      for(int g=0;g<2;++g){int j=10+g;double v=(*replay)[j][i%n].real();
+                        if(mode==5){v=(*spectrum)[j][0].real()/n+2.*std::real((*spectrum)[j][k]*std::polar(1.,tau*k*i/n))/n;}
+                        if(mode==6){v-=2.*std::real((*spectrum)[j][5*k]*std::polar(1.,tau*5*k*i/n))/n;}
+                        if(g==0)a.harmReplay1=v;else a.harmReplay2=v;
+                      }
+                    }
+                    return a.step(input(i));
+                  };
+                  if(replay)for(int i=0;i<2*n;++i)feed(i);
+                  const Engine settled=a;
+                  Waves w;for(auto& z:w)z.resize(n);
+                  double off=0.,res=0.;bool finite=true;auto ex=a.auditFeedbackExhausted;
+                  for(int i=0;i<n;++i){
+                    double y=feed(i);
+                    double z[stages]={a.auditPiInput,a.harmFeedback,a.harmUnloaded1,a.harmUnloaded2,a.harmUnloaded2-a.harmUnloaded1,a.testPiPlate1,a.testPiPlate2,a.harmDrive1,a.harmDrive2,a.harmDrive1-a.harmDrive2,a.testGrid1,a.testGrid2,a.testGrid1-a.testGrid2,a.measuredPlate1,a.measuredPlate2,a.measuredPlate1-a.measuredPlate2,a.measuredPlate1+a.measuredPlate2,a.harmScreen1,a.harmScreen2,a.harmPrimary,y,a.harmPlateV1,a.harmPlateV2,a.harmScreenRail};
+                    for(int j=0;j<stages;++j){w[j][i]=z[j];finite=finite&&std::isfinite(z[j]);}
+                    off+=a.measuredPlate1<.0001&&a.measuredPlate2<.0001;res=std::max(res,a.testPrimaryResidual);
+                    if(k==85&&drive==4.&&mode==0&&variant!=2)tr<<model<<','<<tube<<','<<variant<<','<<mode<<','<<hz<<','<<drive<<','<<i<<','<<z[0]<<','<<z[2]<<','<<z[3]<<','<<z[5]<<','<<z[6]<<','<<z[10]<<','<<z[11]<<','<<z[13]<<','<<z[14]<<','<<z[19]<<','<<z[20]<<'\n';
+                  }
+                  auto exhausted=a.auditFeedbackExhausted-ex;
+                  // CPU excludes FFT/trace writes and diagnostic reads. Replay cost is labelled separately.
+                  Engine perf=settled;volatile double sink=0.;auto begin=std::chrono::steady_clock::now();
+                  for(int i=0;i<n;++i){if(replay){perf.harmReplay=true;perf.harmReplay1=w[10][i].real();perf.harmReplay2=w[11][i].real();}sink+=perf.step(input(i));}
+                  const double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-begin).count()/n;
+                  Waves f=w;
+                  for(int j=0;j<stages;++j){
+                    double rms=0.;for(auto v:w[j])rms+=std::norm(v);rms=sqrt(rms/n);fft(f[j]);const double fundamental=2.*std::abs(f[j][k])/n;
+                    double sum=0.,early=0.,even=0.,high=0.;
+                    for(int order=1;order<=19&&order*k<n/2&&order*hz<20000.;++order){
+                      C v=2.*f[j][order*k]/double(n);double amp=std::abs(v),energy=amp*amp;
+                      if(order>=2){sum+=energy;if(order<=5)early+=energy;if(order%2==0)even+=energy;if(order>=7&&order<=13)high+=energy;}
+                      h<<model<<','<<tube<<','<<variant<<','<<mode<<','<<hz<<','<<drive<<','<<names[j]<<','<<order<<','<<v.real()<<','<<v.imag()<<','<<amp<<','<<(fundamental>1e-12?100*amp/fundamental:-1.)<<','<<std::arg(v)<<'\n';
+                    }
+                    s<<model<<','<<tube<<','<<variant<<','<<mode<<','<<hz<<','<<drive<<','<<names[j]<<','<<f[j][0].real()/n<<','<<rms<<','<<fundamental<<','<<(fundamental>1e-12?100*sqrt(sum)/fundamental:-1.)<<','<<(sum>1e-24?100*early/sum:0.)<<','<<(sum>1e-24?100*even/sum:0.)<<','<<(sum>1e-24?100*high/sum:0.)<<','<<ns<<','<<100*off/n<<','<<exhausted<<','<<res<<','<<finite<<'\n';
+                  }
+                  return std::make_pair(std::move(w),std::move(f));
+                };
+                auto native=collect(e,cond,nullptr,nullptr);
+                // Matched DC + fundamental, exact measured grid replay, and replay
+                // with just H5 removed. These are causal counterfactuals, not circuit mods.
+                if(cond==0&&variant!=2&&(drive==2.||drive==4.||drive==8.)){
+                  for(int mode:{4,5,6}){Engine replay=e;collect(replay,mode,&native.first,&native.second);}
+                }
+              }
+            }
+          }
+          CPP
+          g++ -O3 -std=c++17 harmonic.cpp -o harmonic
+      - name: Measure stage spectra and waveform replay
+        run: ./harmonic ${{ matrix.model }} ${{ matrix.tube }}
+      - name: Summarise output harmonic amplitudes
+        run: |
+          python - <<'PY'
+          import csv
+          rows=csv.DictReader(open('harmonics.csv'))
+          for r in rows:
+              if r['stage']=='speaker' and float(r['hz'])>900 and float(r['drive']) in (2,4,8) and int(r['harmonic']) in (3,5,7,9,11,13):
+                  print(r['trial'],r['condition'],r['drive'],r['harmonic'],round(float(r['relative_pct']),3))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harmonic-origin-${{ matrix.model }}-${{ matrix.tube }}
+          path: |
+            harmonics.csv
+            summary.csv
+            traces.csv
