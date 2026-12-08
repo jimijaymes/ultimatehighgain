@@ -1,0 +1,134 @@
+name: Reactive load and physical load-line comparison
+on:
+  push:
+    branches: ['ab/dec08-reactive-load']
+    paths: ['.github/workflows/reactive-load-ab.yml']
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10]
+        tube: [-1]
+        rate: [48000]
+        include:
+          - model: 0
+            tube: -1
+            rate: 192000
+          - model: 8
+            tube: -1
+            rate: 192000
+          - model: 4
+            tube: -1
+            rate: 192000
+          - model: 0
+            tube: 1
+            rate: 48000
+          - model: 8
+            tube: 1
+            rate: 48000
+          - model: 0
+            tube: 3
+            rate: 48000
+          - model: 8
+            tube: 3
+            rate: 48000
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 85ae748721dfe97a4ddb538436e10d40e7ef4c53
+      - name: Calibrated direct-grid instrumentation (audit checkout only)
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('Amp.h');s=p.read_text()
+          a='if(directGrid){g1=v-cathodeV;g2=-v-cathodeV;}'
+          assert s.count(a)==1
+          s=s.replace(a,'if(directGrid){g1=v+(cathodeBias?0.:bias)-cathodeV;g2=-v+(cathodeBias?0.:bias)-cathodeV;}')
+          p.write_text(s)
+          PY
+          cat > reactive_audit.cpp <<'CPP'
+          #define UHG_ISOLATION
+          #include "Amp.h"
+          #include <complex>
+          #include <vector>
+          #include <iostream>
+          #include <iomanip>
+          #include <chrono>
+          #include <algorithm>
+          using namespace uhg;
+          using C=std::complex<double>;
+          constexpr double tau=6.283185307179586;
+          void fft(std::vector<C>& a){
+            int n=a.size();for(int i=1,j=0;i<n;++i){int b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j)std::swap(a[i],a[j]);}
+            for(int l=2;l<=n;l<<=1){C w0=std::polar(1.,-tau/l);for(int i=0;i<n;i+=l){C w=1.;for(int j=0;j<l/2;++j){C x=a[i+j],y=w*a[i+j+l/2];a[i+j]=x+y;a[i+j+l/2]=x-y;w*=w0;}}}
+          }
+          struct Meter{
+            std::vector<C> a;double sum=0.,sq=0.,peak=0.;bool finite=true;
+            explicit Meter(int n):a(n){}
+            void add(int i,double x){finite=finite&&std::isfinite(x);a[i]=x;sum+=x;sq+=x*x;peak=std::max(peak,std::abs(x));}
+            void print(int rate,int k1,int k2){
+              int n=a.size();double fund=0.,harm=0.,non=0.,hf=0.,upper=0.;fft(a);
+              for(int k=1;k<n/2;++k){double hz=double(k)*rate/n;if(hz>=20000.)break;double p=2.*std::norm(a[k])/(double(n)*n);
+                if(k==k1||k==k2)fund+=p;else if(!k2&&k%k1==0)harm+=p;else non+=p;
+                if(hz>=2500.&&hz<6000.)upper+=p;if(hz>=6000.)hf+=p;}
+              std::cout<<','<<sqrt(sq/n)<<','<<peak<<','<<sum/n<<','<<sqrt(fund)<<','<<(fund>1e-24?100*sqrt(harm/fund):-1.)<<','<<sqrt(non)<<','<<sqrt(upper)<<','<<sqrt(hf);
+              for(int h=2;h<=20;++h)std::cout<<','<<(!k2&&h*k1<n/2&&double(h*k1)*rate/n<20000.?sqrt(2.*std::norm(a[h*k1]))/n:0.);
+            }
+          };
+          int main(int argc,char**argv){
+            int model=atoi(argv[1]),tube=atoi(argv[2]),rate=atoi(argv[3]),n=4096*rate/48000;
+            std::cout<<std::setprecision(12)<<"model,tube,rate,variant,path,signal,drive_rms,window,bias,idle_plate_ma,mean_plate_power_w,mean_load_power_w,fund_load_power_w,mean_winding_loss_w,mean_core_loss_w,primary_error_max_v,kcl_error_max_a,primary_error_gt_1v_pct,bracket_failures,plate_min_v,plate_max_v,screen_error_max,ns_sample,finite";
+            for(auto name:{"grid","primary","speaker_v","speaker_i"}){for(auto k:{"rms","peak","dc","fund","thd","nonharm","2p5_6k","6_20k"})std::cout<<','<<name<<'_'<<k;for(int h=2;h<=20;++h)std::cout<<','<<name<<"_h"<<h;}
+            std::cout<<'\n';
+            for(unsigned variant:{0u,1u,2u,3u,7u,11u,15u,18u,35u,39u})for(int path:{0,1,2})for(int signal:{0,1,2,3}){
+              // 0 complete native loop, 1 open loop, 2 correctly biased direct grids.
+              if(path==1&&(model==3||model==7||model==8))continue;
+              if((variant&32)&&(rate!=48000||path!=0||signal!=1))continue;
+              if((variant&8)&&model!=7&&model!=8&&model!=10)continue;
+              if(path==2&&signal==2)continue;
+              int k1=signal==0?8:signal==1?85:signal==2?9:341,k2=signal==2?13:0;
+              auto sample=[&](int i,double drive){return drive*(k2?sin(tau*k1*i/n)+sin(tau*k2*i/n):sqrt(2.)*sin(tau*k1*i/n))/5.493063;};
+              std::vector<double> levels=path==2?std::vector<double>{0.,.025,.1,1.,4.,8.,16.,24.,32.}:std::vector<double>{0.,.001,.005,.025,.1,.5,1.,2.,4.,8.,16.};
+              if(variant&32)levels={.025,.5,2.,4.,8.};
+              for(double drive:levels){
+                Engine e;auto& c=e.controls;c.linkPower=false;c.power=static_cast<PowerModel>(model==10?8:model);c.ac50Modern=model==10;c.autoTube=tube<0;if(tube>=0)c.tube=static_cast<Tube>(tube);c.powerOnly=true;c.benchDirect=true;c.master=1.;c.presence=.5;c.reactiveTrial=variant;c.disableFeedback=path!=0;e.directGrid=path==2;e.prepare(rate);
+                for(int i=0;i<n;++i)e.step(0.);
+                double idle=e.measuredPlate1*1000.;
+                for(int i=0;i<2*n;++i)e.step(sample(i,drive));
+                for(int window=0;window<(drive==8.?5:1);++window){
+                  double level=window? .005:drive;
+                  Meter grid(n),primary(n),sv(n),si(n);double err=0.,kcl=0.,bad=0.,pmin=1e99,pmax=-1e99,plate=0.,power=0.,winding=0.,core=0.;
+                  C vr=0.,ir=0.,vr2=0.,ir2=0.;e.testScreenResidual=0.;unsigned fails=e.testBracketFailures;
+                  auto t=std::chrono::steady_clock::now();
+                  for(int i=0;i<n;++i){
+                    e.step(sample(i,level));grid.add(i,e.testGrid1-e.testGrid2);primary.add(i,e.testPrimaryV);sv.add(i,e.fb);si.add(i,e.testSpeakerI);
+                    err=std::max(err,e.testPrimaryResidual);kcl=std::max(kcl,e.testPrimaryKcl);bad+=e.testPrimaryResidual>1.;pmin=std::min(pmin,e.testPlateMin);pmax=std::max(pmax,e.testPlateMax);
+                    power+=e.fb*e.testSpeakerI;winding+=e.testWindingLoss;core+=e.testCoreLoss;
+                    double va=e.supply-e.el84PlateDrop(c.power,e.active,e.circuit)-e.testPrimaryV*.5-e.cathodeV;
+                    double vb=e.supply-e.el84PlateDrop(c.power,e.active,e.circuit)+e.testPrimaryV*.5-e.cathodeV;
+                    if(variant&32){va-=.04*e.circuit.primary*e.circuit.pairs*e.measuredPlate1;vb-=.04*e.circuit.primary*e.circuit.pairs*e.measuredPlate2;}
+                    plate+=e.circuit.pairs*(std::max(0.,va)*e.measuredPlate1+std::max(0.,vb)*e.measuredPlate2);
+                    C ph=std::polar(1.,-tau*k1*i/n);vr+=e.fb*ph;ir+=e.testSpeakerI*ph;
+                    if(k2){C ph2=std::polar(1.,-tau*k2*i/n);vr2+=e.fb*ph2;ir2+=e.testSpeakerI*ph2;}
+                  }
+                  double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-t).count()/n;
+                  double fpower=2.*std::real(vr*std::conj(ir)+vr2*std::conj(ir2))/(double(n)*n);
+                  std::cout<<model<<','<<int(e.active)<<','<<rate<<','<<variant<<','<<path<<','<<signal<<','<<level<<','<<window<<','<<e.bias<<','<<idle<<','<<plate/n<<','<<power/n<<','<<fpower<<','<<winding/n<<','<<core/n<<','<<err<<','<<kcl<<','<<100*bad/n<<','<<e.testBracketFailures-fails<<','<<pmin<<','<<pmax<<','<<e.testScreenResidual<<','<<ns<<','<<(grid.finite&&primary.finite&&sv.finite&&si.finite);
+                  grid.print(rate,k1,k2);primary.print(rate,k1,k2);sv.print(rate,k1,k2);si.print(rate,k1,k2);std::cout<<'\n';
+                }
+              }
+            }
+          }
+          CPP
+          g++ -O3 -std=c++17 reactive_audit.cpp -o reactive_audit
+      - name: Run harmonic, current, power and low-signal tests
+        run: ./reactive_audit ${{ matrix.model }} ${{ matrix.tube }} ${{ matrix.rate }} > reactive.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reactive-${{ matrix.model }}-${{ matrix.tube }}-${{ matrix.rate }}
+          path: reactive.csv
