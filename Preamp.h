@@ -79,6 +79,25 @@ inline PreampSpec evhSpec(EVHVoice voice,ColdBias bias,CathodeBypass bypass){
  }
  return p;
 }
+// Conservative shared gain-stage law; Peavey and AC50 retain their independent masks.
+// Stage indices refer to the resolved physical topology, not the requested model enum.
+inline bool sharedHybridKoren(PreampModel model, JoseArchitecture arch, int i, int count, int stageMode, bool pittHi){
+ switch(model){
+ case PreampModel::Marshall: return true; // all three native voltage stages
+ case PreampModel::Jose:
+  if(arch==JoseArchitecture::Stock)return true;
+  // HBE: retain the optional warm/cold stages and final clipping driver, regardless
+  // of insertion or early-stage bypass. Traditional variants retain original
+  // cold/driver stages even when an extra warm stage is inserted.
+  if(arch==JoseArchitecture::HBE)return i>=(stageMode==-1?1:2);
+  return i>=count-2;
+ case PreampModel::RectoOrange:case PreampModel::RectoRed:case PreampModel::RectoMulti:return i==2||i==3;
+ case PreampModel::VHT:return i==0||i==(pittHi?3:2);
+ case PreampModel::EVHBlue:return i==0||i==2||i==3;
+ case PreampModel::EVHRed:return i==0||i==4;
+ default:return true;
+ }
+}
 inline double audioPot(double x){x=std::clamp(x,0.,1.);return std::expm1(4.394449154672439*x)/80.;}
 inline double marshallKoren(double vp,double vg){
  if(vp<=0)return 0.;
@@ -353,7 +372,7 @@ struct Preamp {
   double p=(lo+hi)*.5,g=grid(p);peaveyInCap+=(input-peaveyInCap-g)*gi*dt/ci;peaveyFbCap+=(p-peaveyFbCap-g)*gf*dt/cf;peaveyCath+=(dt/(.01+dt))*(rk*((peaveyKorenMask&64)?marshallKoren(p-peaveyCath,g-peaveyCath):triodeCurrent(p-peaveyCath,g-peaveyCath))-peaveyCath);return p;
  }
  std::array<PreampStage,5> stages{}; ToneStack tone; JoseClip jose; PreampModel active=PreampModel::Marshall; EVHVoice evhActive=EVHVoice::Blue; bool initialized=false; int stageModeActive=2; bool extraActive=true,addActive=false,lowActive=false,gain2Ready=false; double gain1DC=0; bool gain1Ready=false; double gain2DC=0; double outputDC=0, followerDC=0; double hbeRail=0.,hbeDriverRail=0.,hbeFollowerCurrent=.001; JoseArchitecture archActive=JoseArchitecture::Legacy; ColdBias biasActive=ColdBias::Native; CathodeBypass bypassActive=CathodeBypass::Native;
- double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,JoseArchitecture arch=JoseArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,RectoVoice recto=RectoVoice::EarlyRed,EVHVoice evh=EVHVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false,bool joseAdd=false,bool lowInput=false,int stageMode=2,double masterPosition=-1.,bool kongTight=false,int peaveyKorenMask=255){
+ double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,JoseArchitecture arch=JoseArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,RectoVoice recto=RectoVoice::EarlyRed,EVHVoice evh=EVHVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false,bool joseAdd=false,bool lowInput=false,int stageMode=2,double masterPosition=-1.,bool kongTight=false,int peaveyKorenMask=255,bool conservativeHybrid=false){
  bool evhFamily=model==PreampModel::EVH5150III; if(!evhFamily)evh=model==PreampModel::EVHRed?EVHVoice::Red:EVHVoice::Blue; model=resolveEVH(model,evh);
  model=resolveRecto(model,recto);
  if(arch==JoseArchitecture::Legacy)arch=extraStage?JoseArchitecture::HBE:JoseArchitecture::Classic;
@@ -414,7 +433,7 @@ struct Preamp {
  if((revF||rectoRaw(recto)||model==PreampModel::Peavey5150)&&first)bright=1e-9;
  if(modernJose&&(first||second))bright=brightMode==8?1000e-12:brightMode==5?2700e-12:caps[std::clamp(brightMode,0,7)];
  double sourceR=0.; if(model==PreampModel::Peavey5150&&i>0){const auto& prev=p.stages[i-1];sourceR=nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
- v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||rectoRaw(recto))&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,modernJose&&kongTight&&i==1?1./470000.:0.,model!=PreampModel::EVHRed);
+ v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||rectoRaw(recto))&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model==PreampModel::Peavey5150?((peaveyKorenMask&(1<<i))!=0):(!conservativeHybrid||sharedHybridKoren(model,arch,i,p.count,stageMode,pittHi)),sourceR,modernJose&&kongTight&&i==1?1./470000.:0.,model!=PreampModel::EVHRed);
  }
 
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
