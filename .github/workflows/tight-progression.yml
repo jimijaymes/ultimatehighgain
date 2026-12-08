@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: fb4c0e96e2ad98475f00e57ce4660fd1ceb02b06
+          ref: ce9ddee86163a068300df4e8f05f95528edc6433
       - name: Build matched test harness
         run: |
           cat > tight.cpp <<'CPP'
