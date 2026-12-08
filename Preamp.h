@@ -295,7 +295,7 @@ struct AC50Link {
  }
 };
 struct AC50Triode { AuditAA aa;
- double cath=0,plate=0,follower=0,current=0;bool ready=false;
+ double cath=0,plate=0,follower=0,current=0,bypassVoltage=0;bool ready=false;
  // Warm-started safeguarded Newton solve, with analytic derivative of the existing triode law.
  bool useKoren=false;
  double solveCurrent(double grid,double supply,double base,double resistance,double cathR,double guess){
@@ -304,9 +304,9 @@ struct AC50Triode { AuditAA aa;
  double lo=0,hi=std::max(0.,(supply-base)/resistance),i=std::clamp(guess,lo,hi);
  for(int n=0;n<16;++n){double vp=supply-base-resistance*i,vg=grid-base-cathR*i,u=std::max(0.,1.125+vg+2+(vp-250)/100),root=std::sqrt(u),knee=std::clamp(vp/10.,0.,1.);double f=K*u*root*knee-i;if(std::abs(f)<1e-10)break;if(f>0)lo=i;else hi=i;double d=1+1.5*K*root*(cathR+resistance/100)*knee;if(vp>0&&vp<10)d+=K*u*root*resistance/10.;double next=i+f/d;i=next>lo&&next<hi?next:(lo+hi)*.5;}return i;
  }
- double process(double grid,double supply,double dt,double rk,double ck,bool driveFollower=false,bool coupled=false,double rp=100000.){
- grid=aa.run(grid,dt,aaStageFc());if(!ready){current=solveCurrent(0,supply,0,rp+rk,rk,0);cath=current*rk;plate=supply-current*100000.;follower=plate;ready=true;}
- double base=0,cr=rk;if(ck>0){double h=dt/ck,den=1+h/rk;base=cath/den;cr=h/den;}
+ double process(double grid,double supply,double dt,double rk,double ck,bool driveFollower=false,bool coupled=false,double rp=100000.,double bypassSeries=0.){
+ grid=aa.run(grid,dt,aaStageFc());if(!ready){current=solveCurrent(0,supply,0,rp+rk,rk,0);cath=current*rk;bypassVoltage=cath;plate=supply-current*100000.;follower=plate;ready=true;}
+ double base=0,cr=rk;if(ck>0){double h=dt/ck;if(bypassSeries>0){double z=bypassSeries+h;base=bypassVoltage*rk/(rk+z);cr=rk*z/(rk+z);}else{double den=1+h/rk;base=cath/den;cr=h/den;}}
  // Default: original independent gain-stage and follower approach.
  current=solveCurrent(grid,supply,base,rp+cr,cr,current);
  double p=supply-rp*current;
@@ -318,7 +318,7 @@ struct AC50Triode { AuditAA aa;
  for(int j=0;j<12;++j){follower=follow(p,follower);double ig=std::max(0.,p-follower-.5)/68000.;double k=base+cr*current;double ip=triodeCurrent(p-k,grid-k);double residual=(supply-p)/rp-ip-ig;if(std::abs(residual)<1e-9){current=ip;break;}if(residual>0)lo=p;else hi=p;double eps=.01;double f2=follow(std::min(supply,p+eps),follower);double ig2=std::max(0.,p+eps-f2-.5)/68000.;double d=-1./rp-(triodeCurrent(p+eps-k,grid-k)-ip)/eps-(ig2-ig)/eps;double next=p-residual/d;p=next>lo&&next<hi?next:(lo+hi)*.5;current=ip;}follower=follow(p,follower);current=std::max(0.,(supply-p)/rp-std::max(0.,p-follower-.5)/68000.);
  }
  }
- cath=base+cr*current;plate=p;return driveFollower?follower:plate;
+ cath=base+cr*current;if(ck>0&&bypassSeries>0){double h=dt/ck;bypassVoltage+=h*(cath-bypassVoltage)/(bypassSeries+h);}else bypassVoltage=cath;plate=p;return driveFollower?follower:plate;
  }
 };
 struct AC50Preamp {
@@ -349,7 +349,7 @@ struct AC50Preamp {
  const double earlyTurboSeries[]={150000.,140000.,130000.,110000.};
  const double finalSeries=330000.+(final>=1?100000.:0.)+(final>=2?120000.:0.)+(final>=3?270000.:0.);
  const bool skipNormal=c.architecture==2&&(c.trialBypassNormal||!c.saturate);int n=skipNormal?1:(c.order?1:0);double v=inputStage(0,n,input);double shunt=c.architecture==2?earlyShunt:0.;
- if(!skipNormal){v=link(0,v,c.architecture==2?cc[std::max(0,c.coupling-2)]*earlyFactor:(c.coupling==3?3.3e-9:cc[c.coupling]),g1,caps[c.bright[n]],c.architecture==2?330000.:0.,shunt,470000.,1,pk[c.peak]);v=(c.architecture==2&&c.lowMidDrive)?s[1].process(v,rail1,dt,2700.,c.lowMidDrive==2?0.82e-6:0.56e-6,false,false,82000.):c.architecture==2?s[1].process(v,rail1,dt,2700.,c.bypass[1-n]?ck[c.bypass[1-n]]:0.,false,false,82000.):inputStage(1,1-n,v);}
+ if(!skipNormal){v=link(0,v,c.architecture==2?cc[std::max(0,c.coupling-2)]*earlyFactor:(c.coupling==3?3.3e-9:cc[c.coupling]),g1,caps[c.bright[n]],c.architecture==2?330000.:0.,shunt,470000.,1,pk[c.peak]);v=(c.architecture==2&&c.lowMidDrive)?s[1].process(v,rail1,dt,2700.,c.lowMidDrive==2?0.82e-6:0.56e-6,false,false,82000.,c.lowMidDrive==2?330.:470.):c.architecture==2?s[1].process(v,rail1,dt,2700.,c.bypass[1-n]?ck[c.bypass[1-n]]:0.,false,false,82000.):inputStage(1,1-n,v);}
  if(c.architecture==2&&(c.saturate||skipNormal)){if(skipNormal&&!c.trialOriginalOff){auto taper=[](double p){return std::expm1(2.772588722239781*std::clamp(p,0.,1.))/15.;};v=links[1].process(v,dt,cc[c.coupling2]*earlyFactor,taper(g2),caps[c.bright[1-n]],c.trialSeries>0?c.trialSeries:0.,shunt,220000.,s[4].cath,0.,470000.,38000.,153e-12,taper(g1),caps[c.bright[n]]);}else v=link(1,v,cc[c.coupling2]*(skipNormal?earlyFactor:(c.tight==1?1.20:c.tight>1?1.35:1.)),skipNormal?g1:g2,caps[c.bright[skipNormal?n:1-n]],c.trialSeries>0?c.trialSeries:(skipNormal?(c.lowMidDrive?270000.:390000.):(c.turbo?earlyTurboSeries[early]-(c.lowMidDrive==2?15000.:0.):earlySatSeries[early]-(c.lowMidDrive==2?33000.:0.))),skipNormal?shunt:0.,220000.,4);v=s[4].process(v,rail2,dt,r[c.extraR],c.extraR==4?0.:(c.lowMidDrive?0.68e-6:ec[c.extraC]));const double smoothCaps[]={0,250e-12,500e-12,1000e-12};double tau=38000.*(smoothCaps[std::clamp(c.smooth,0,3)]+(c.lowMidDrive==2?1.e-9:c.lowMidDrive?470e-12:0.)+(c.finalTightMode>0?100e-12:0.)+(skipNormal?(early==3?470e-12:early==2?270e-12:early==1?120e-12:0.):(early==3?680e-12:early==2?390e-12:early==1?220e-12:0.)));if(extraPlate==0)extraPlate=v;extraPlate+=(dt/(dt+tau))*(v-extraPlate);v=links[2].process(extraPlate,dt,finalCap,1.,0,c.trialFinalSeries>0?c.trialFinalSeries:(finalSeries+earlyDriverSeries),0,470000.,s[2].cath,0.,1e12);}
  else v=link(1,v,cc[c.coupling2],g2,caps[c.bright[1-n]],c.architecture==2?(c.trialSeries>0?c.trialSeries:500000.):0.,0,c.architecture==2?220000.:1e6,2);
  return tone(0,driver(2,v),b1,t1);
