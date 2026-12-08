@@ -1,0 +1,56 @@
+name: Matched primary invariant experiment
+on:
+  push:
+    branches: ['audit/dec08-primary-invariants']
+    paths: ['.github/workflows/dec08-primary-invariants.yml']
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e6233345e325c1ddaad6fd7ed0c71e439a779bb4
+          path: cached
+      - uses: actions/checkout@v4
+        with:
+          ref: 0e063a6ace966223e7df86d9e291d983c9c521ec
+          path: original
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - shell: bash
+        env:
+          MSYS2_ARG_CONV_EXCL: '*'
+          MSYS_NO_PATHCONV: '1'
+        run: |
+          cat > bench.cpp <<'CPP'
+          #include "Amp.h"
+          #include <chrono>
+          #include <iostream>
+          #include <iomanip>
+          #include <cmath>
+          using namespace uhg;
+          int main(){
+            std::cout<<std::setprecision(17)<<"model,modern,rate,drive,repeat,block,ns,dc,rms,peak,nonfinite,samples\n";
+            for(int model=0;model<10;++model)for(int modern=0;modern<=(model==8?1:0);++modern)for(int rate:{48000,96000})for(double drive:{0.5,4.,12.})for(int rep=0;rep<3;++rep){
+              Engine e;auto& c=e.controls;c.linkPower=false;c.power=static_cast<PowerModel>(model);c.ac50Modern=modern;c.powerOnly=true;c.benchDirect=true;c.master=1.;c.presence=.5;e.prepare(rate);
+              for(int i=0;i<rate/4;++i)e.step(0.);
+              for(int b=0;b<256;++b){double in[64],out[64];for(int j=0;j<64;++j){int i=b*64+j;in[j]=(b>=192?0.:drive)*(sin(6.283185307179586*328.125*i/rate)+.3*sin(6.283185307179586*996.09375*i/rate))/5.493063;}
+                auto t=std::chrono::steady_clock::now();for(int j=0;j<64;++j)out[j]=e.step(in[j]);auto ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-t).count();
+                double dc=0,rms=0,peak=0;int bad=0;for(double y:out){bad+=!std::isfinite(y);dc+=y;rms+=y*y;peak=std::max(peak,std::abs(y));}
+                std::cout<<model<<','<<modern<<','<<rate<<','<<drive<<','<<rep<<','<<b<<','<<ns<<','<<dc/64<<','<<sqrt(rms/64)<<','<<peak<<','<<bad<<',';for(double y:out)std::cout<<y<<';';std::cout<<'\n';
+              }
+            }
+          }
+          CPP
+          for v in original cached; do
+            cp bench.cpp "$v/"
+            (cd "$v"; if [ "$RUNNER_OS" = Windows ]; then cl.exe /nologo /O2 /EHsc /std:c++17 /fp:precise bench.cpp /Fe:bench.exe; ./bench.exe > ../"$v".csv; else g++ -O3 -std=c++17 bench.cpp -o bench; ./bench > ../"$v".csv; fi)
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: primary-invariants-${{ matrix.os }}
+          path: '*.csv'
