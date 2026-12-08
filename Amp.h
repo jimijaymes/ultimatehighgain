@@ -81,6 +81,7 @@ template<bool LightSolver> struct EngineImpl {
  unsigned long long auditFeedbackCalls=0,auditFeedbackExhausted=0; double auditPiInput=0.,auditPreampVolts=0.,auditPiA=0.,auditPiB=0.;
  double harmUnloaded1=0.,harmUnloaded2=0.,harmDrive1=0.,harmDrive2=0.,harmPrimary=0.,harmScreen1=0.,harmScreen2=0.,harmFeedback=0.,harmSupply=0.,harmScreenRail=0.,harmPlateV1=0.,harmPlateV2=0.;
  bool harmReplay=false; double harmReplay1=0.,harmReplay2=0.;
+ double harmGridStop=-1.;
  double testCath=10.,testScreen=310.,testSupply=320.,testGrid1=0.,testGrid2=0.,testPrimaryResidual=0.,testScreenResidual=0.;
 #endif
  struct Prepared {double dt=0;PowerModel model=PowerModel::Marshall;bool tubeRect=false,spongy=false,valid=false;double target=0;double invRatio,magStep,invFlux,capG,invG,coilG,invDen,indStep,rs,supplyStep,invSupplyR,screenAlpha,feedbackScale,reflectedZ,screenDrop,cathDen;PhaseInverterSpec ps;double cutA=0,cutDen=0,modernAlpha=0,outputAlpha=0;double presence=-1,modernGain=0,presenceR=0;Tube tube=Tube::EL34;bool tubeValid=false;TubeData tubeData{};double share=0,ref=0,u0=0,plateRef=0,plateSlopeDen=0,outputDen=0,magDen=0;}; Prepared coeff{};
@@ -482,6 +483,9 @@ template<bool LightSolver> struct EngineImpl {
  // Modern presence belongs to the preamp; no invented PI high-cut in power-only or modular mode.
  
  auto gridSpec=ps;
+#ifdef UHG_ISOLATION
+ if(harmGridStop>=0.)gridSpec.gridStop=harmGridStop;
+#endif
  const bool rectoNonlinearGrid=m==PowerModel::RectoVintage||m==PowerModel::RectoModern;
  // Shared nonlinear conduction law only; retain each amplifier's native grid components.
  const bool trialGrid=controls.nonlinearPowerGrid||(controls.powerTrial&4)!=0;
