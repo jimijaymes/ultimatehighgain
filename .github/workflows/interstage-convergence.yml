@@ -1,0 +1,47 @@
+name: Godzilla interstage convergence
+on:
+  push:
+    branches: [audit/godzilla-interstage-reference]
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cap: [100,250,500,750,1000]
+        method: [baseline, no-source, grid34k, grid136k, grid-off]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - "${{ matrix.cap }}" "${{ matrix.method }}" <<'PY'
+          import sys
+          p='Preamp.h'
+          s=open(p).read()
+          def change(a,b):
+              global s
+              assert a in s,a
+              s=s.replace(a,b,1)
+          change('c.seriesR=470000.;',f'c.seriesR=470000.;c.peakC={sys.argv[1]}e-12;')
+          m=sys.argv[2]
+          if m=='no-source':
+              change('if((model==PreampModel::Peavey5150||modernJose)&&i>0)','if(model==PreampModel::Peavey5150&&i>0)')
+          if m.startswith('grid'):
+              g={'grid34k':'1./34000.','grid136k':'1./136000.','grid-off':'0.'}[m]
+              change('const double gd=1./68000., threshold=cath+.5;',f'const double gd={g}, threshold=cath+.5;')
+          open(p,'w').write(s)
+          PY
+          g++ -O3 -std=c++17 -DUHG_HAS_BRIGHT2 -DUHG_MODERN interstage_rate.cpp -o /tmp/interstage
+          for rate in 48000 96000 192000 384000 768000; do
+            /tmp/interstage 0 0 "$rate" > "$rate.csv"
+          done
+          python3 - <<'PY'
+          import csv,math
+          for rate in (48000,96000,192000,384000,768000):
+            for r in csv.DictReader(open(f'{rate}.csv')):
+              if float(r['gain2']) in (.4,1.) and float(r['freq'])==1000 and float(r['input']) in (.2,.8):
+                print(rate,*(r[k] for k in ['cap2','gain2','input','H1','H2','H3']),20*math.log10(max(float(r['H2']),1e-15)/max(float(r['H1']),1e-15)))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: interstage-${{ matrix.cap }}-${{ matrix.method }}
+          path: '*.csv'
