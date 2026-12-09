@@ -494,8 +494,9 @@ struct Preamp {
   double p=postRecovery.process(f-postFollowerDC,supply,dt,recovery,1.,0.,false,false,1.,false,false,1e6,-1,-1,false,false,(peaveyKorenMask&128)!=0);
   if(postRecoveryDC==0.)postRecoveryDC=p;postRecoveryDC+=dt/(.02+dt)*(p-postRecoveryDC);return p-postRecoveryDC;
  }
+ const bool revFStack=model==PreampModel::RectoOrange||model==PreampModel::RectoRed;
  // Rev F R215: approximate deselected stack by its nominal 100k AC input impedance in series with 1M. No second solver.
- v=tone.process(v,dt,(stockMarshall||traditional||modernJose||revF)?audioPot(bass):bass,mid,treble,p.slope,p.ct,p.cb,p.cm,model==PreampModel::Jose && arch==JoseArchitecture::Snorkler?38000.:600.,presenceR,25000.,revF?1100000.:0.,3e-9,termination);
+ v=tone.process(v,dt,(stockMarshall||traditional||modernJose||revFStack)?audioPot(bass):bass,mid,treble,p.slope,p.ct,p.cb,p.cm,model==PreampModel::Jose && arch==JoseArchitecture::Snorkler?38000.:600.,presenceR,25000.,revFStack?1100000.:0.,3e-9,termination);
  if(clipping&&postEQ)v=modernJose?kongEra.process(v,dt,era,volume):jose.process(v,dt,era,volume);return v*wiper;
  }
 };
