@@ -1,0 +1,41 @@
+name: King Kong IMD and supply audit
+on:
+  push:
+    branches: [audit/0387-kong-imd-supply]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4]
+        mode: [0,1,2,3,4,5]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instrument isolated copy
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('Preamp.h').read_text()
+          s=s.replace('namespace uhg {','namespace uhg {\ninline int auditMode=0; inline double auditEarly=0,auditDriver=0,auditPlate[5]={};',1)
+          a='hbeRail=std::max(50.,(rhs2+g*hbeDriverRail)/b);'
+          assert a in s
+          s=s.replace(a,a+'if(auditMode){hbeRail=auditEarly;hbeDriverRail=auditDriver;}')
+          a='afterPot,feelLoad);'
+          assert a in s
+          s=s.replace(a,a+'auditPlate[i]=v;')
+          Path('PreampAudit.h').write_text(s)
+          p=Path('kong_imd_audit.cpp')
+          s=p.read_text().replace('int main(){','int main(int argc,char** argv){').replace('for(int era=0;','if(m==std::atoi(argv[1])&&mode==std::atoi(argv[2]))for(int era=0;')
+          p.write_text(s)
+          PY
+          g++ -O3 -std=c++17 kong_imd_audit.cpp -o kong_imd_audit
+      - name: Measure
+        run: ./kong_imd_audit ${{ matrix.model }} ${{ matrix.mode }} > results.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: imd-model-${{ matrix.model }}-mode-${{ matrix.mode }}
+          path: results.csv
