@@ -6,7 +6,7 @@ on:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - name: Instrument diagnostic copies
@@ -14,7 +14,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           s=Path('JoseClip.h').read_text()
-          s=s.replace('namespace uhg {','namespace uhg {\ninline int auditSwap=0; inline double auditPlate=0,auditFollower=0,auditEra=0,auditWiper=0;',1)
+          s=s.replace('namespace uhg {','namespace uhg {\ninline double auditStagePlate[5]={},auditStageGrid[5]={},auditStageCath[5]={},auditStageRail[5]={}; inline int auditSwap=0; inline double auditPlate=0,auditFollower=0,auditEra=0,auditWiper=0;',1)
           a='return t==0.?0.:wiper(v);'
           assert a in s
           s=s.replace(a,'auditFollower=follower; auditEra=v; auditWiper=wiper(v); '+a)
@@ -47,7 +47,7 @@ jobs:
           s=Path('Preamp.h').read_text().replace('"JoseClip.h"','"JoseClipAudit.h"')
           a='afterPot,feelLoad);'
           assert a in s
-          s=s.replace(a,a+'auditPlate=v;')
+          s=s.replace(a,a+'auditPlate=v; auditStagePlate[i]=v; auditStageGrid[i]=stages[i].gridHistory; auditStageCath[i]=stages[i].cath; auditStageRail[i]=(i<2?hbeRail:hbeDriverRail);')
           a='if(modernJose){\n  constexpr double portR'
           assert a in s
           s=s.replace(a,'if((modernJose&&!auditSwap)||(stockMarshall&&auditSwap)){\n  constexpr double portR')
@@ -105,6 +105,34 @@ jobs:
           for x in r:
               if x['gain'] in ['0.1','0.3','0.5','1'] and x['feel']=='0' and x['input']=='0.2' and x['frequency']=='1000': print(x)
           PY
+      - name: Stage response and independent gain controls
+        run: |
+          cat > stage.cpp <<'CPP'
+          #include "PreampAudit.h"
+          #include <iostream>
+          #include <cmath>
+          using namespace uhg;
+          int main(){
+          constexpr int fs=48000;constexpr double pi=3.141592653589793,dt=1./fs;
+          std::cout<<"gain1,gain2,feel,era,input,freq,stage,plate_dc,grid_dc,cath_dc,rail_dc,plate_fund,grid_fund,cath_fund,output_fund\n";
+          for(double g1:{.1,.3,.5,.75,1.})for(double g2:{.1,.3,.5,.75,1.})for(int feel:{0,1})for(int era:{0,1,2})for(double amp:{.001,.2})for(int freq:{40,60,82,100,150,250,500,1000,2000,4000,8000,12000}){
+          Preamp p; auditDiode=1; auditPrecision=40;
+          auto run=[&](double x){return p.process(x,300.,dt,PreampModel::Jose,g1,.5,.5,.5,static_cast<JoseEra>(era),false,g2,JoseArchitecture::HBE,ColdBias::Native,CathodeBypass::Native,RectoVoice::EarlyRed,EVHVoice::Blue,false,1.,false,8,.5,true,false,false,false,false,false,2,1.,feel!=0);};
+          for(int n=0;n<fs/2;n++)run(0);
+          double dc[3][4];for(int j=0;j<3;j++){dc[j][0]=auditStagePlate[j];dc[j][1]=auditStageGrid[j];dc[j][2]=auditStageCath[j];dc[j][3]=auditStageRail[j];}
+          for(int n=0;n<fs/4;n++)run(amp*sqrt(2.)*sin(2*pi*freq*n/fs));
+          double re[3][4]={},im[3][4]={};
+          for(int n=0;n<fs/4;n++){double t=2*pi*freq*n/fs,y=run(amp*sqrt(2.)*sin(t));for(int j=0;j<3;j++){double v[]={auditStagePlate[j],auditStageGrid[j],auditStageCath[j],y};for(int k=0;k<4;k++){re[j][k]+=v[k]*cos(t);im[j][k]+=v[k]*sin(t);}}}
+          for(int j=0;j<3;j++){std::cout<<g1<<','<<g2<<','<<feel<<','<<era<<','<<amp<<','<<freq<<','<<j+1;for(double x:dc[j])std::cout<<','<<x;for(int k=0;k<4;k++)std::cout<<','<<hypot(re[j][k],im[j][k])*sqrt(2.)/(fs/4);std::cout<<std::endl;}
+          }}
+          CPP
+          g++ -O3 -std=c++17 stage.cpp -o stage
+          ./stage > stage.csv
+          python3 - <<'PY'
+          import csv
+          for x in csv.DictReader(open('stage.csv')):
+              if x['gain1']=='1' and x['gain2']=='1' and x['era']=='0' and x['input']=='0.001' and x['freq'] in ['82','1000']: print(x)
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -112,3 +140,4 @@ jobs:
           path: |
             results.csv
             extended.csv
+            stage.csv
