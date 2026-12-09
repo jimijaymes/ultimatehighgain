@@ -1,0 +1,75 @@
+name: Miller and stage gain diagnostic
+on:
+  push:
+    branches: [audit/0388-miller-gain]
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [0,1,2,3,4]
+        rate: [48000,192000]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('Preamp.h');s=p.read_text()
+          a='struct PreampStage {'
+          assert s.count(a)==1
+          s=s.replace(a,'inline int millerTrial=0; inline double auditFreq=1000.; inline double auditNodes[5][3]={}; '+a)
+          s=s.replace('double brightHistory=0, gridHistory=0;', 'double prevPlate=0,prevCath=0; double brightHistory=0, gridHistory=0;',1)
+          a='const double cm=(s.gridC+2.3e-12+2.4e-12*(1.+av)+(rectoGain?20e-12:0.))/dt;'
+          assert s.count(a)==1
+          s=s.replace(a,'''double gainEstimate=av;
+          if(millerTrial>=2&&millerTrial<=3){
+            double vp=std::max(1.,supply-lastCurrent*s.rp-cath),vg=gridHistory-cath;
+            auto fn=[&](double p,double g){return koren?marshallKoren(p,g):triodeCurrent(p,g);};
+            double gm=std::max(0.,(fn(vp,vg+.001)-fn(vp,vg-.001))/.002);
+            double go=std::max(0.,(fn(vp+.1,vg)-fn(vp-.1,vg))/.2);
+            double rl=1./(1./s.rp+1./470000.);
+            double w=millerTrial==3?6.283185307179586*auditFreq*s.rk*s.ck:0.;
+            double kr=s.ck>0&&millerTrial==2?0.:s.rk/(1+w*w),ki=s.rk*w/(1+w*w);
+            gainEstimate=std::clamp(gm*rl/std::hypot(1.+go*rl+(gm+go)*kr,(gm+go)*ki),0.,150.);
+          }
+          const double cgk=millerTrial?1.6e-12+.7e-12:2.3e-12,cgp=millerTrial?1.7e-12:2.4e-12;
+          const double cm=(s.gridC+cgk+cgp*(1.+(millerTrial==4?0.:gainEstimate))+(rectoGain?20e-12:0.))/dt;''')
+          a='const double rhsG=cm*gridHistory+gstop*rhsW/dw-gstop*postHistory;'
+          assert s.count(a)==1
+          s=s.replace(a,a.replace(';','+(millerTrial==4&&init?(cgp*(supply-lastCurrent*s.rp-prevPlate)+cgk*(cath-prevCath))/dt:0.);'))
+          s=s.replace('double i=solve(vg,cath,s.ck>0);','prevPlate=supply-lastCurrent*s.rp;prevCath=cath;double i=solve(vg,cath,s.ck>0);',1)
+          a='afterPot,feelLoad);'
+          assert s.count(a)==1
+          s=s.replace(a,a+'if(i<5){auditNodes[i][0]=stages[i].gridHistory;auditNodes[i][1]=v;auditNodes[i][2]=stages[i].cath;}')
+          p.write_text(s)
+          PY
+          cat > miller.cpp <<'CPP'
+          #include "Preamp.h"
+          #include <iostream>
+          #include <chrono>
+          #include <cstdlib>
+          using namespace uhg;
+          int main(int argc,char**argv){
+          millerTrial=atoi(argv[1]);int fs=atoi(argv[2]),N=fs/2;double dt=1./fs,pi=3.141592653589793;
+          std::cout<<"trial,rate,arch,g1,g2,input,f1,f2,node,hz,vrms,dc,rms,vpp,us\n";
+          for(int arch:{0,1,2})for(double g1:{.2,.5,1.})for(double g2:{.2,.5,1.})for(double amp:{.001,.05,.1,.2,.4,2.})for(int f:{82,500,1000,4000,8000,402}){
+          int f2=f==402?998:0;auditFreq=f;Preamp p;
+          auto run=[&](double x){return p.process(x,300.,dt,PreampModel::Jose,g1,.5,.5,.5,JoseEra::Open,false,g2,arch==0?JoseArchitecture::Stock:JoseArchitecture::HBE,ColdBias::Native,CathodeBypass::Native,RectoVoice::EarlyRed,EVHVoice::Blue,false,1.,false,0,.5,true,false,false,false,arch==2,false,2,1.,false,255,.67,0);};
+          auto sig=[&](int n){double t=2*pi*n/fs;return f2?amp*(sin(f*t)+sin(f2*t)):amp*sqrt(2.)*sin(f*t);};
+          for(int n=0;n<N;n++)run(0);for(int n=0;n<N;n++)run(sig(n));
+          int hz[15],K=0;if(f2){for(int h:{f,f2,f2-f,f+f2,abs(2*f-f2),2*f2-f,2*f+f2,2*f2+f})hz[K++]=h;}else for(int k=1;k<=15&&k*f<24000;k++)hz[K++]=k*f;
+          double re[10][15]={},im[10][15]={},sum[10]={},sq[10]={},lo[10],hi[10];for(int j=0;j<10;j++){lo[j]=1e99;hi[j]=-1e99;}
+          auto start=std::chrono::steady_clock::now();
+          for(int n=0;n<N;n++){double y=run(sig(n));double v[10];for(int j=0;j<9;j++)v[j]=auditNodes[j/3][j%3];v[9]=y;for(int j=0;j<10;j++){sum[j]+=v[j];sq[j]+=v[j]*v[j];lo[j]=std::min(lo[j],v[j]);hi[j]=std::max(hi[j],v[j]);}for(int k=0;k<K;k++){double a=2*pi*hz[k]*n/fs;for(int j=0;j<10;j++){re[j][k]+=v[j]*cos(a);im[j][k]+=v[j]*sin(a);}}}
+          double us=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-start).count()/N;
+          for(int j=0;j<10;j++)for(int k=0;k<K;k++)std::cout<<millerTrial<<','<<fs<<','<<arch<<','<<g1<<','<<g2<<','<<amp<<','<<f<<','<<f2<<','<<j<<','<<hz[k]<<','<<sqrt(2.)*hypot(re[j][k],im[j][k])/N<<','<<sum[j]/N<<','<<sqrt(std::max(0.,sq[j]/N-pow(sum[j]/N,2)))<<','<<hi[j]-lo[j]<<','<<us<<'\n';
+          }}
+          CPP
+          g++ -O3 -std=c++17 miller.cpp -o miller
+          ./miller ${{ matrix.trial }} ${{ matrix.rate }} > miller.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: miller-${{ matrix.trial }}-${{ matrix.rate }}
+          path: miller.csv
