@@ -1,0 +1,46 @@
+name: Godzilla component sweep
+on:
+  push:
+    branches: [audit/godzilla-component-sweep]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [baseline,r100,r220,r330,r680,c100,c250,c750,c1000,stop0,stop68,stop150,grid100,grid175,grid250,trim220,trim470,trim1000,trim2000,source0,source20,source68]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - "${{ matrix.trial }}" <<'PY'
+          import sys
+          p='Preamp.h'
+          s=open(p).read()
+          t=sys.argv[1]
+          if t!='baseline':
+            kind=next(k for k in ['source','stop','grid','trim','r','c'] if t.startswith(k))
+            v=int(t[len(kind):])
+            if kind=='r': a,b='c.seriesR=470000.;',f'c.seriesR={v}e3;'
+            elif kind=='c': a,b='c.seriesR=470000.;',f'c.seriesR=470000.;c.peakC={v}e-12;'
+            elif kind=='stop': a,b='c.seriesR=470000.;',f'c.seriesR=470000.;c.stopR={max(1,v*1000)}.;'
+            elif kind=='grid': a,b='c.seriesR=470000.;',f'c.seriesR=470000.;c.gridC={v}e-12;'
+            elif kind=='trim': a,b='p.stages[i].rg=joseAdd?1./(1./trim+1./470000.):trim;',f'p.stages[i].rg=joseAdd?1./(1./trim+1./470000.):{v}e3;'
+            else: a,b='const bool kongFinal=modernJose&&i==p.count-1;',f'if(modernJose&&second)sourceR={v}e3;\n  const bool kongFinal=modernJose&&i==p.count-1;'
+            assert a in s,t
+            s=s.replace(a,b,1)
+          open(p,'w').write(s)
+          PY
+          g++ -O3 -std=c++17 -DUHG_HAS_BRIGHT2 -DUHG_MODERN gain2_targeted.cpp -o /tmp/gain2
+          /tmp/gain2 0 0 > result.csv
+          python3 - <<'PY'
+          import csv,math
+          rows=list(csv.DictReader(open('result.csv')))
+          print('rows',len(rows))
+          for r in rows:
+            if float(r['gain2']) in (.4,1.) and float(r['freq']) in (110.,1000.) and float(r['input']) in (.2,.8):
+              print(r['cap2'],r['gain2'],r['freq'],r['input'],r['H1'],r['H2'],r['H3'],20*math.log10(max(float(r['H2']),1e-15)/max(float(r['H1']),1e-15)))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sweep-${{ matrix.trial }}
+          path: result.csv
