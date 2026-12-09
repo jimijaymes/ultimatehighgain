@@ -1,0 +1,44 @@
+name: Kong master node audit
+on:
+  push:
+    branches: [audit/0387-kong-master-nodes]
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instrument diagnostic copies
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('JoseClip.h').read_text()
+          s=s.replace('namespace uhg {','namespace uhg {\ninline int auditSwap=0; inline double auditPlate=0,auditFollower=0,auditEra=0,auditWiper=0;',1)
+          a='return t==0.?0.:wiper(v);'
+          assert a in s
+          s=s.replace(a,'auditFollower=follower; auditEra=v; auditWiper=wiper(v); '+a)
+          Path('JoseClipAudit.h').write_text(s)
+          s=Path('Preamp.h').read_text().replace('"JoseClip.h"','"JoseClipAudit.h"')
+          a='afterPot,feelLoad);'
+          assert a in s
+          s=s.replace(a,a+'auditPlate=v;')
+          a='if(modernJose){\n  constexpr double portR'
+          assert a in s
+          s=s.replace(a,'if((modernJose&&!auditSwap)||(stockMarshall&&auditSwap)){\n  constexpr double portR')
+          a='if(modernJose||stockMarshall)hbeFollowerCurrent=follower/100000.;'
+          assert a in s
+          s=s.replace(a,'auditFollower=follower;'+a)
+          a='if(clipping&&postEQ)v=modernJose?kongEra.process(v,dt,era,volume):jose.process(v,dt,era,volume);return v*wiper;'
+          assert a in s
+          s=s.replace(a,'if(clipping&&postEQ)v=modernJose?kongEra.process(v,dt,era,volume):jose.process(v,dt,era,volume);auditEra=0.;auditWiper=v*wiper;return v*wiper;')
+          Path('PreampAudit.h').write_text(s)
+          PY
+          g++ -O3 -std=c++17 kong_master_audit.cpp -o audit
+      - name: Measure
+        run: ./audit > results.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kong-master-nodes
+          path: results.csv
