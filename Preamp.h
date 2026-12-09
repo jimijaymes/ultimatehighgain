@@ -146,7 +146,8 @@ struct PreampStage { AuditAA aa;
  // Nominal small-signal Miller approximation, 12AX7 mu=100, rp=62k.
  // Unbypassed cathode degeneration reduces effective voltage gain.
  const double av=nominalTriodeGain(s.rp,s.rk,s.ck);
- const double cm=(s.gridC+2.3e-12+2.4e-12*(1.+av)+(rectoGain?20e-12:0.))/dt;
+ // Revised 12AX7 intrinsic capacitances; retain 0.7 pF grid stray and circuit-specific additions.
+ const double cm=(s.gridC+1.6e-12+.7e-12+1.7e-12*(1.+av)+(rectoGain?20e-12:0.))/dt;
  if(!init){coupling=in;peak=0;brightHistory=0;gridHistory=0;}
  auto solve=[&](double grid,double fixedCath,bool bypass){
  double lo=0,hi=std::max(0.,(supply-(bypass?fixedCath:0.))/(s.rp+(bypass?0.:s.rk)));
