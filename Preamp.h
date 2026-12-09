@@ -479,7 +479,8 @@ struct Preamp {
   const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
   const bool kongFinal=modernJose&&i==p.count-1;
   if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=joseAdd?1./(1./trim+1./470000.):trim;}
-  const bool afterPot=modernJose&&(first||second);
+  // Smooth also moves the Gain 2 series peaker ahead of its pot; Gain 1 remains unchanged.
+  const bool afterPot=modernJose&&(first||(second&&!kongSmooth));
  v=stages[i].process(v,roadSupply?roadHT.voltage[i<2?3:2]:rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||rectoRaw(recto))&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:0.);
  }
 
