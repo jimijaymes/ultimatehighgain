@@ -1,0 +1,123 @@
+name: Godzilla magnitude phase and bias replay 0396
+on:
+  push:
+    branches: [audit/godzilla-phase-bias-replay-0396]
+jobs:
+  isolate:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        level: [0.05, 0.2, 0.8]
+        freqmode: [0, 1]
+        rate: [48000, 192000]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - <<'PY'
+          p='Preamp.h'
+          s=open(p).read()
+          def edit(a,b):
+              global s
+              assert s.count(a)==1,(a,s.count(a))
+              s=s.replace(a,b,1)
+          edit('struct PreampStage { AuditAA aa;', '''inline double auditEarly=0.,auditFinal=0.,auditPeak=0.;
+          inline int auditIdx=-1,auditLast=-2,auditLoad=0; inline bool forceGrid=false; inline double forcedGrid=0.;
+          struct PreampStage { AuditAA aa;
+          double ai=0.,an=0.,aw=0.,ag=0.,ap=0.,ak=0.,aiGrid=0.,apeak=0.;''')
+          edit('in=aa.run(in,dt,aaStageFc());if(koren)eco=false;', 'ai=in; in=aa.run(in,dt,aaStageFc());if(koren)eco=false;')
+          edit('const double gd=1./68000., threshold=cath+.5;', 'const double gd=(auditLoad&&auditIdx==auditLast)?0.:1./68000., threshold=cath+.5;')
+          edit('gridHistory=vg;','gridHistory=vg; an=n; aw=w; ag=vg; apeak=peak; aiGrid=std::max(0.,vg-threshold)*gd;')
+          edit('double plate=supply-i*s.rp;const double plateTau=', 'ak=cath; double plate=supply-i*s.rp; ap=plate; const double plateTau=')
+          edit('return plateFiltered;}return plate;', 'ap=plateFiltered;return plateFiltered;}return plate;')
+          edit('std::array<PreampStage,5> stages{};', 'double auditFollower=0.,auditWiper=0.; std::array<PreampStage,5> stages{};')
+          edit('const bool afterPot=modernJose&&(first||second);','''const bool afterPot=modernJose&&(first||second);
+          if(modernJose){auditIdx=i; auditLast=p.count-1;
+          if(first&&auditEarly>0.)p.stages[i].cc=auditEarly;
+          if(kongFinal&&auditFinal>0.)p.stages[i].cc=auditFinal;
+          if(kongFinal&&auditPeak>=0.)p.stages[i].peakC=auditPeak;}''')
+          edit('return tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,1e6);','auditFollower=follower;auditWiper=w;return tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,1e6);')
+          edit('double i=solve(vg,cath,s.ck>0);','if(forceGrid&&auditIdx==auditLast){vg=forcedGrid;ag=vg;} double i=solve(vg,cath,s.ck>0);')
+          open(p,'w').write(s)
+          PY
+          cat > isolate.cpp <<'CPP'
+          #define UHG_ISOLATION
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <fstream>
+          #include <vector>
+          #include <cmath>
+          using namespace uhg;
+          int main(int argc,char** argv){
+            int cold=atoi(argv[1]),feel=atoi(argv[2]),fs=atoi(argv[3]);
+            auditEarly=atof(argv[4])*1e-9;auditFinal=atof(argv[5])*1e-9;auditPeak=atof(argv[6])*1e-12;auditLoad=atoi(argv[7]);
+            double level=atof(argv[8]),g2=atof(argv[9]),trim=atof(argv[10]);int mode=atoi(argv[11]),N=fs/10;
+            Engine e;e.oversampling=1;e.controls.linkPower=false;e.controls.power=PowerModel::Marshall;
+            e.controls.preamp=PreampModel::Jose;e.controls.joseArchitecture=JoseArchitecture::HBE;
+            e.controls.joseStageMode=0;e.controls.joseExtraStage=false;e.controls.joseAdd=cold;
+            e.controls.joseEra=JoseEra::Open;e.controls.kongTight=feel;e.controls.kongSmooth=false;
+            e.controls.gain=1.;e.controls.joseGain2=g2;e.controls.kongTrim=trim;
+            e.controls.brightMode=0;e.controls.kongBright2=10;e.controls.master=.25;e.prepare(fs); std::vector<double> replay; if(argc>12){std::ifstream f(argv[12]);double v;while(f>>v)replay.push_back(v);if(int(replay.size())!=N)return 2;}
+            std::cout<<std::setprecision(12)<<"sample,input,v1a_grid,v1a_plate,v1b_grid,v1b_plate,coupling_node,peaker_in,peaker_voltage,final_grid,final_cath,final_plate,grid_current,follower,wiper,output,rail\n";
+            for(int i=0;i<10*N;++i){
+              int j=i%N; double t=double(j)/fs;constexpr double k=6.283185307179586;
+              double x=level*(mode==0?std::sqrt(2.)*sin(k*110*t):mode==1?std::sqrt(2.)*sin(k*1000*t):(sin(k*110*t)+.55*sin(k*1000*t))/sqrt((1.+.55*.55)/2.));
+              forceGrid=!replay.empty();if(forceGrid)forcedGrid=replay[j];double out=e.processPreampOnly(x/5.493063);
+              if(i>=9*N){auto& a=e.preamp.stages[0];auto& b=e.preamp.stages[1];auto& c=e.preamp.stages[auditLast];std::cout<<j<<","<<x<<","<<a.ag<<","<<a.ap<<","<<b.ag<<","<<b.ap<<","<<c.an<<","<<c.aw<<","<<c.apeak<<","<<c.ag<<","<<c.ak<<","<<c.ap<<","<<c.aiGrid<<","<<e.preamp.auditFollower<<","<<e.preamp.auditWiper<<","<<out<<","<<e.preamp.hbeDriverRail<<"\n";}
+            }
+          }
+          CPP
+          g++ -O3 -std=c++17 isolate.cpp -o /tmp/isolate
+          python3 -m pip install numpy
+      - run: |
+          cat > replay.py <<'PY'
+          import numpy as np, subprocess, csv, sys, io
+          level=float(sys.argv[1]);mode=int(sys.argv[2]);fs=int(sys.argv[3]);N=fs//10
+          k=11 if mode==0 else 100
+          def run(cold,peak,level,replay=None):
+            args=['/tmp/isolate',*map(str,[cold,0,fs,0,0,peak,0,level,.4,.79,mode])]
+            if replay is not None:
+              np.savetxt('replay.txt',replay);args.append('replay.txt')
+            return np.genfromtxt(io.StringIO(subprocess.check_output(args,text=True)),delimiter=',',names=True)
+          def spec(x):
+            return np.fft.rfft(x-x.mean())
+          def hybrid(mag,phase,dc):
+            h=abs(spec(mag))*np.exp(1j*np.angle(spec(phase)))
+            h[0]=0
+            return np.fft.irfft(h,n=N)+dc
+          rows=[]
+          header=['level','rate','mode','source_cold','dest_cold','case','node','dc','H1_RMS','H2_RMS','H3_RMS','H2_dBc','H1_phase','H2_relative_phase','peak_pos','peak_neg']
+          def record(src,dst,tag,d):
+            for node in ['v1b_plate','peaker_in','final_grid','final_cath','final_plate','follower','output','rail']:
+              x=d[node];h=spec(x)*np.sqrt(2)/N
+              r=[level,fs,mode,src,dst,tag,node,x.mean(),abs(h[k]),abs(h[2*k]),abs(h[3*k]),20*np.log10(max(abs(h[2*k]),1e-15)/max(abs(h[k]),1e-15)),np.angle(h[k]),np.angle(h[2*k]*np.exp(-2j*np.angle(h[k]))),x.max(),x.min()]
+              rows.append(r)
+              if node in ['final_grid','final_plate','final_cath']:print(','.join(map(str,r)),flush=True)
+          print(','.join(header),flush=True)
+          captures={}
+          for cold in [0,1]:
+            for peak in [100,500,1000]:
+              d=run(cold,peak,level);captures[cold,peak]=d['final_grid'];record(cold,cold,'native'+str(peak),d)
+            record(cold,cold,'idle',run(cold,500,0))
+          for src in [0,1]:
+            ref=captures[src,500];dc=ref.mean()
+            t=np.arange(N)/fs
+            pure=np.sqrt(2)*abs(spec(ref)[k])*np.sqrt(2)/N*np.cos(2*np.pi*k*np.arange(N)/N+np.angle(spec(ref)[k]))
+            for dst in [0,1]:
+              cases={'exact':ref,'zero_DC':ref-dc,'half_DC':ref-dc*.5,'sine_same_H1_DC':pure+dc,'sine_same_H1_zero_DC':pure}
+              for peak in [100,1000]:
+                alt=captures[src,peak]
+                cases['mag'+str(peak)+'_phase500_DC500']=hybrid(alt,ref,dc)
+                cases['mag500_phase'+str(peak)+'_DC500']=hybrid(ref,alt,dc)
+                cases['mag500_phase500_DC'+str(peak)]=ref-dc+alt.mean()
+                cases['exact'+str(peak)+'_DC500']=alt-alt.mean()+dc
+              for tag,wave in cases.items():record(src,dst,tag,run(dst,500,level,wave))
+          with open('replay.csv','w') as f:
+            w=csv.writer(f);w.writerow(header);w.writerows(rows)
+          PY
+          python3 replay.py ${{ matrix.level }} ${{ matrix.freqmode }} ${{ matrix.rate }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase-replay-${{ matrix.level }}-${{ matrix.freqmode }}-${{ matrix.rate }}
+          path: replay.csv
