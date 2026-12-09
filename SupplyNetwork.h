@@ -24,4 +24,16 @@ template<std::size_t N> struct SupplyNetwork {
   sourceCurrent=(source-voltage[0])*g[0];initialized=true;
  }
 };
+// Three-node fork: upstream -> C, C -> D and C -> E.
+struct ForkSupply {
+ double c=0.,d=0.,e=0.,sourceCurrent=0.; bool initialized=false;
+ void advance(double source,double dt,double rc,double rd,double re,double cc,double cd,double ce,double ic,double id,double ie){
+  const double gc=1./rc,gd=1./rd,ge=1./re;
+  const double ac=initialized?cc/dt:0.,ad=initialized?cd/dt:0.,ae=initialized?ce/dt:0.;
+  const double bd=ad*d-id,be=ae*e-ie;
+  c=(ac*c+gc*source-ic+gd*bd/(ad+gd)+ge*be/(ae+ge))/(ac+gc+gd+ge-gd*gd/(ad+gd)-ge*ge/(ae+ge));
+  d=(bd+gd*c)/(ad+gd);e=(be+ge*c)/(ae+ge);
+  sourceCurrent=(source-c)*gc;initialized=true;
+ }
+};
 }
