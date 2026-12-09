@@ -9,8 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: g++ -O3 -std=c++17 godzilla_gain_supply_audit.cpp -o audit
-      - run: ./audit > gain-results.csv
+      - run: g++ -O3 -std=c++17 godzilla_gain_supply_audit.cpp -o /tmp/godzilla_gain_audit
+      - run: /tmp/godzilla_gain_audit > gain-results.csv
       - uses: actions/upload-artifact@v4
         with:
           name: godzilla-gain-supply
