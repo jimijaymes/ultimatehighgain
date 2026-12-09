@@ -10,7 +10,7 @@ int main(int argc,char** argv){
 const int feed=argc>1?std::atoi(argv[1]):2;const int cap1=argc>2?std::atoi(argv[2]):0;
 constexpr double fs=48000, pi=3.141592653589793;
 std::cout<<"feed,voicing,cap1,cap2,gain1,gain2,freq,input,rms,thd,peak,fundamental_rms,debug_clamp_samples,v1rail,v2rail,H1,H2,H3,H4,H5,H6,H7,H8,H9,H10,H11,H12,H13,H14,H15\n";
-for(bool voice:{false})for(int cap2:{0,9,10,5})for(double g1:{1.})for(double g2:{.05,.1,.2,.3,.4,.5,.6,.75,1.})for(double f:{110.,220.,1000.})for(double input:{.05,.2}){
+for(bool voice:{false})for(int cap2:{0,9,10,5})for(double g1:{1.})for(double g2:{.05,.1,.2,.3,.4,.5,.6,.75,1.})for(double f:{110.,220.,1000.})for(double input:{.05,.1,.2,.4,.8}){
 
 Engine e;e.controls.linkPower=false;e.controls.power=PowerModel::Marshall;
 #ifdef UHG_MODERN
