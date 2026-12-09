@@ -1,0 +1,38 @@
+name: Marshall Modern feedback matrix
+on:
+  push:
+    branches: [audit/marshall-modern-47k]
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        nfb: [0, 2, 4, 6, 8, 10]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patch isolated audit engine
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('Amp.h')
+          s=p.read_text()
+          s=s.replace('struct Controls {','struct Controls {bool modernAudit=false;double auditNfb=0,auditPC=100e-9,auditRC=4.7e-9;')
+          anchor='presenceNet.process(terminal*coeff.feedbackScale,dt,'
+          assert s.count(anchor)==2
+          # Keep existing solver and replay; replace only the network call when audit enabled.
+          import re
+          pattern=r'presenceNet\.process\(terminal\*coeff\.feedbackScale,dt,.*?activeRevF\?100e-9:0\.\)'
+          s,n=re.subn(pattern,lambda m:'(controls.modernAudit ? presenceNet.process(terminal*std::sqrt(8./q.load),dt,140000.*std::pow(47000./140000.,controls.auditNfb),4700.,25000.*(1-controls.presence),controls.auditPC,controls.resonance,1.,1000000.,controls.auditRC,0.) : '+m.group(0)+')',s)
+          assert n==2
+          p.write_text(s)
+          PY
+      - name: Compile
+        run: g++ -O3 -std=c++17 marshall_modern_audit.cpp -o audit
+      - name: Sweep
+        run: ./audit ${{ matrix.nfb }} > results.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: marshall-modern-${{ matrix.nfb }}
+          path: results.csv
