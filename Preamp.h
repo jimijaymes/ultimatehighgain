@@ -92,6 +92,7 @@ inline PreampSpec evhSpec(EVHVoice voice,ColdBias bias,CathodeBypass bypass){
  }
  return p;
 }
+inline double auditKongTaper=.1;
 inline double audioPot(double x){x=std::clamp(x,0.,1.);return std::expm1(4.394449154672439*x)/80.;}
 inline double marshallKoren(double vp,double vg){
  if(vp<=0)return 0.;
@@ -434,7 +435,7 @@ struct Preamp {
  bool first=i==p.gainAfter+1;
  bool second=model==PreampModel::Jose && arch!=JoseArchitecture::Stock && (arch!=JoseArchitecture::Molecular||joseAdd) && (modernJose?(stageMode!=-1&&i==2):i==2);
  // Approximate audio taper: 10% resistance at half rotation.
- double pos=first?audioPot(gain):second?audioPot(gain2):1.;
+ auto taper=[&](double x){double a=1./auditKongTaper-1.;return std::expm1(2*std::log(a)*std::clamp(x,0.,1.))/(a*a-1.);}; double pos=first?(modernJose?taper(gain):audioPot(gain)):second?(modernJose?taper(gain2):audioPot(gain2)):1.;
  // Ascending capacitance order; additional values are generic modification options.
  const double caps[]={0.,100e-12,220e-12,470e-12,1e-9,2.2e-9,4.7e-9,5e-9};
  const double native=(model==PreampModel::Marshall||arch==JoseArchitecture::Stock)?470e-12:0.; // provisional until individual layouts are traced
@@ -442,7 +443,7 @@ struct Preamp {
  const bool revF=isRecto(model)&&(model==PreampModel::RectoOrange||model==PreampModel::RectoRed);
  if(rectoRaw(recto)&&first){p.stages[i].seriesR=1100000.;p.stages[i].peakC=82e-12;}
  if((revF||rectoRaw(recto)||model==PreampModel::Peavey5150)&&first)bright=1e-9;
- if(modernJose&&(first||second)){const int selection=second?kongBright2:brightMode;bright=selection==9?270e-12:selection==8?1000e-12:selection==5?2700e-12:caps[std::clamp(selection,0,7)];}
+ if(modernJose&&(first||second)){const int selection=second?kongBright2:brightMode;bright=selection==10?750e-12:selection==9?270e-12:selection==8?1000e-12:selection==5?2700e-12:caps[std::clamp(selection,0,7)];}
  double sourceR=0.; if((model==PreampModel::Peavey5150||modernJose)&&i>0){const auto& prev=p.stages[i-1];sourceR=nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
   // Gain 2 precedes the series peaker, rather than following it.
