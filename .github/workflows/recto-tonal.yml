@@ -2,7 +2,7 @@ name: Rectifier architecture tonal audit
 on:
   push:
     branches: [audit/recto-architecture-tonal]
-    paths: [.github/workflows/recto-tonal.yml]
+    paths: [.github/workflows/recto-tonal.yml, Preamp.h, recto_tonal_audit.cpp]
 jobs:
   sweep:
     runs-on: ubuntu-latest
