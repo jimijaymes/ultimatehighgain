@@ -10,7 +10,8 @@ int main(int argc,char** argv){
 const int feed=argc>1?std::atoi(argv[1]):2;const int cap1=argc>2?std::atoi(argv[2]):0;
 constexpr double fs=48000, pi=3.141592653589793;
 std::cout<<"feed,voicing,cap1,cap2,gain1,gain2,freq,input,rms,thd,peak,fundamental_rms,debug_clamp_samples,v1rail,v2rail,H1,H2,H3,H4,H5,H6,H7,H8,H9,H10,H11,H12,H13,H14,H15\n";
-for(bool voice:{false})for(int cap2:{cap1})for(double g1:{.5,.75,1.})for(double g2:{.5,.75,1.})for(double f:{100.,250.,1000.,2000.,4000.})for(double input:{.005,.05,.2}){
+for(bool voice:{false})for(int cap2:{cap1})for(double g1:{.5,.75,.78,1.})for(double g2:{.5,.68,.75,1.})for(double f:{100.,250.,1000.,2000.,4000.})for(double input:{.005,.05,.2}){
+if((g1==.78||g2==.68)&&!(g1==.78&&g2==.68))continue;
 Engine e;e.controls.preamp=PreampModel::Jose;e.controls.joseArchitecture=JoseArchitecture::HBE;e.controls.joseStageMode=0;e.controls.joseExtraStage=false;e.controls.joseAdd=false;e.controls.joseEra=JoseEra::Open;e.controls.kongTight=false;e.controls.gain=g1;e.controls.joseGain2=g2;e.controls.brightMode=cap1;
 #ifdef UHG_HAS_BRIGHT2
  e.controls.kongBright2=cap2;
