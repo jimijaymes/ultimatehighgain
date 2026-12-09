@@ -1,0 +1,22 @@
+name: Production regression
+on:
+  push:
+    branches: [audit/production-0389-regression]
+    paths: ['.github/workflows/production-regression.yml']
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [0, 1, 2]
+        fs: [48000, 96000]
+        model: [1, 2, 6, 9, 10, 11]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 production_regression.cpp -o regression
+      - run: ./regression ${{ matrix.mode }} ${{ matrix.fs }} ${{ matrix.model }} > results.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: regression-${{ matrix.mode }}-${{ matrix.fs }}-${{ matrix.model }}
+          path: results.csv
