@@ -13,11 +13,12 @@ jobs:
         mode: [0,1]
         cap: [0,9,10,5]
         taper: [0.1,0.15,0.2,0.3]
+        cold: [0,1]
     steps:
       - uses: actions/checkout@v4
-      - run: g++ -O3 -std=c++17 kong_low_gain_audit.cpp -o audit
-      - run: ./audit ${{ matrix.mode }} ${{ matrix.cap }} ${{ matrix.taper }} > results.csv
+      - run: g++ -O3 -std=c++17 kong_low_gain_audit.cpp -o kong_audit_bin
+      - run: ./kong_audit_bin ${{ matrix.mode }} ${{ matrix.cap }} ${{ matrix.taper }} ${{ matrix.cold }} > results.csv
       - uses: actions/upload-artifact@v4
         with:
-          name: kong-low-gain-${{ matrix.mode }}-${{ matrix.cap }}-${{ matrix.taper }}
+          name: kong-low-gain-${{ matrix.mode }}-${{ matrix.cap }}-${{ matrix.taper }}-${{ matrix.cold }}
           path: results.csv
