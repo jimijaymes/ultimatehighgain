@@ -126,7 +126,11 @@ template<bool LightSolver> struct EngineImpl {
  mutable double railValue=0.;
  bool rectoSupplySelected() const {
  const auto p=resolveRecto(controls.preamp,controls.rectoVoice);
+ #ifdef UHG_LEGACY_RECTO_SUPPLY
+ return false;
+#else
  return isRecto(p);
+#endif
  }
  double preampSupply() const {
  if(rectoSupplySelected()){
