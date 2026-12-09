@@ -439,8 +439,12 @@ struct Preamp {
   }
  }
  const bool revFSupply=model==PreampModel::RectoOrange||model==PreampModel::RectoRed;
- const bool rectoSupply=isRecto(model);
- const bool roadSupply=model==PreampModel::RectoMulti&&(recto==RectoVoice::RoadKing3Vintage||recto==RectoVoice::RoadKing3Modern||recto==RectoVoice::RoadKing4Vintage||recto==RectoVoice::RoadKing4Modern);
+ const bool rectoSupply=isRecto(model)
+#ifdef UHG_LEGACY_RECTO_SUPPLY
+ &&false
+#endif
+ ;
+ const bool roadSupply=rectoSupply&&model==PreampModel::RectoMulti&&(recto==RectoVoice::RoadKing3Vintage||recto==RectoVoice::RoadKing3Modern||recto==RectoVoice::RoadKing4Vintage||recto==RectoVoice::RoadKing4Modern);
  if(roadSupply!=roadSupplyActive){roadHT.reset();rectoHT={};roadSupplyActive=roadSupply;}
  if(roadSupply){
   // Provisional Road King ladder, no progressive linkage.
