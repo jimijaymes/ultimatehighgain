@@ -1,5 +1,6 @@
 #pragma once
 #include "Circuits.h"
+#include "SupplyNetwork.h"
 #include "JoseClip.h"
 #include <array>
 namespace uhg {
@@ -371,6 +372,7 @@ struct AC50Preamp {
  }
 };
 struct Preamp {
+ SupplyNetwork<2> htLadder; bool circuitSupply=false;
  PreampStage postRecovery; double postFollowerDC=0.,postRecoveryDC=0.;
  double peaveyInCap=0.,peaveyFbCap=0.,peaveyCath=0.; bool peaveyConditionReady=false;
  double peaveyCondition(double input,double supply,double dt,int peaveyKorenMask){
@@ -424,10 +426,15 @@ struct Preamp {
  if(stockMarshall||traditional){p.stages[p.count-1].ck=0.;p.stages[p.count-1].peakC=470e-12;}
  if(modernJose||stockMarshall){ // Reduced-order 10k/50uF decoupled input-stage rail; upstream rail remains host supplied.
   int earlyCount=stockMarshall?2:(stageMode==-1?1:2);double early=0.,late=hbeFollowerCurrent;for(int j=low?1:0;j<earlyCount;++j)early+=stages[j].lastCurrent;for(int j=earlyCount;j<p.count;++j)late+=stages[j].lastCurrent;
+  if(circuitSupply){
+   htLadder.advance(supply,dt,{10000.,10000.},{50e-6,50e-6},{late,early});
+   hbeDriverRail=htLadder.voltage[0];hbeRail=htLadder.voltage[1];
+  }else{
   if(hbeDriverRail==0.)hbeDriverRail=std::max(50.,supply-(stockMarshall?30.:40.));if(hbeRail==0.)hbeRail=std::max(50.,hbeDriverRail-20.);
   // Two cascaded 10k/50uF nodes, including upstream current draw; host rail is the boundary.
   const double g=1./10000., cap=50e-6/dt, a=cap+2*g,b=cap+g, rhs1=cap*hbeDriverRail+g*supply-late,rhs2=cap*hbeRail-early;
   hbeDriverRail=std::max(50.,(b*rhs1+g*rhs2)/(a*b-g*g));hbeRail=std::max(50.,(rhs2+g*hbeDriverRail)/b);
+  }
  }
  for(int i=low?1:0;i<p.count;++i){
  if(low&&i==1){p.stages[i].atten=1.;p.stages[i].peakC=0.;p.stages[i].rg=1e6;}
