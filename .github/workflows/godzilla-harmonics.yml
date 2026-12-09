@@ -1,0 +1,17 @@
+name: Godzilla bright-off harmonics
+on:
+  push:
+    branches: [audit/godzilla-bold-voltage]
+    paths: ['godzilla_harmonic_audit.cpp', '.github/workflows/godzilla-harmonics.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 godzilla_harmonic_audit.cpp -o /tmp/godzilla_harmonics
+      - run: /tmp/godzilla_harmonics > harmonics.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godzilla-bright-off-harmonics
+          path: harmonics.csv
