@@ -442,7 +442,7 @@ struct Preamp {
  const bool revF=isRecto(model)&&(model==PreampModel::RectoOrange||model==PreampModel::RectoRed);
  if(rectoRaw(recto)&&first){p.stages[i].seriesR=1100000.;p.stages[i].peakC=82e-12;}
  if((revF||rectoRaw(recto)||model==PreampModel::Peavey5150)&&first)bright=1e-9;
- if(modernJose&&(first||second)){const int selection=second?kongBright2:brightMode;bright=selection==9?270e-12:selection==8?1000e-12:selection==5?2700e-12:caps[std::clamp(selection,0,7)];}
+ if(modernJose&&(first||second)){const int selection=second?kongBright2:brightMode;bright=selection==10?750e-12:selection==9?270e-12:selection==8?1000e-12:selection==5?2700e-12:caps[std::clamp(selection,0,7)];}
  double sourceR=0.; if((model==PreampModel::Peavey5150||modernJose)&&i>0){const auto& prev=p.stages[i-1];sourceR=nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
   // Gain 2 precedes the series peaker, rather than following it.
