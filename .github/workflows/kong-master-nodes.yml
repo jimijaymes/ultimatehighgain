@@ -1,4 +1,4 @@
-name: Kong master node audit
+name: Kong diode character audit
 on:
   push:
     branches: [audit/0387-kong-master-nodes]
@@ -18,6 +18,30 @@ jobs:
           a='return t==0.?0.:wiper(v);'
           assert a in s
           s=s.replace(a,'auditFollower=follower; auditEra=v; auditWiper=wiper(v); '+a)
+          # Diagnostic-only diode curves: inverse I-V lookup, fitted to datasheet impedance limits.
+          import math
+          for name,v,it,rt,rk in [('z24',24,.0105,25,750),('z15',15,.017,14,700)]:
+              ik=.00025
+              a=(rk-rt)/(1/ik-1/it)
+              r=rt-a/it
+              def voltage(i): return v+r*(i-it)+a*math.log(i/it)+.65+.052*math.log(i/.001)
+              print(name, 'fit', [(i,round(voltage(i),3)) for i in [1e-6,1e-5,1e-4,.00025,.001,.005,.01]])
+          helper='''inline double auditZener(double v,double vz,double it,double rt,double rk){
+            const double a=(rk-rt)/(4000.-1./it),r=rt-a/it;
+            // Monotone log-current approximation with smooth zero-current continuation.
+            const double b=a+.052, i0=1e-9;
+            const double offset=vz-r*it-a*std::log(it)+.65-.052*std::log(.001);
+            const double x=std::abs(v);
+            const double base=offset+b*std::log(i0);
+            if(x<=base)return 0.;
+            double lo=0.,hi=.1;
+            for(int j=0;j<18;++j){double i=(lo+hi)*.5;if(offset+r*i+b*std::log(i+i0)>x)hi=i;else lo=i;}
+            return std::copysign((lo+hi)*.5,v);
+          }
+          inline int auditDiode=0;
+          '''
+          s=s.replace('enum class JoseEra',helper+'enum class JoseEra',1)
+          s=s.replace('return mode==JoseEra::Open?0.:(knee(v-pos)-knee(-v-neg))/rd;', 'return mode==JoseEra::Open?0.:auditDiode&&mode==JoseEra::Zener20?auditZener(v,24.,.0105,25.,750.):auditDiode&&mode==JoseEra::Zener12?auditZener(v,15.,.017,14.,700.):(knee(v-pos)-knee(-v-neg))/rd;')
           Path('JoseClipAudit.h').write_text(s)
           s=Path('Preamp.h').read_text().replace('"JoseClip.h"','"JoseClipAudit.h"')
           a='afterPot,feelLoad);'
@@ -34,11 +58,12 @@ jobs:
           s=s.replace(a,'if(clipping&&postEQ)v=modernJose?kongEra.process(v,dt,era,volume):jose.process(v,dt,era,volume);auditEra=0.;auditWiper=v*wiper;return v*wiper;')
           Path('PreampAudit.h').write_text(s)
           PY
-          g++ -O3 -std=c++17 kong_master_audit.cpp -o kong_master_audit_bin
+          sed 's/for(int m=0;m<2;m++)/for(int m=0;m<2;m++)/; s/auditSwap=0;/auditSwap=0; auditDiode=m; /; s/m==0?PreampModel::Jose:PreampModel::Marshall/PreampModel::Jose/; s/m==0?JoseArchitecture::HBE:JoseArchitecture::Stock/JoseArchitecture::HBE/' kong_master_audit.cpp > kong_diode_audit.cpp
+          g++ -O3 -std=c++17 kong_diode_audit.cpp -o kong_master_audit_bin
       - name: Measure
         run: ./kong_master_audit_bin > results.csv
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: kong-master-nodes
+          name: kong-diode-character
           path: results.csv
