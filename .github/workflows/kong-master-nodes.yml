@@ -1,4 +1,4 @@
-name: Kong diode character audit
+name: Kong diode extended validation
 on:
   push:
     branches: [audit/0387-kong-master-nodes]
@@ -6,7 +6,7 @@ on:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
       - name: Instrument diagnostic copies
@@ -26,7 +26,8 @@ jobs:
               r=rt-a/it
               def voltage(i): return v+r*(i-it)+a*math.log(i/it)+.65+.052*math.log(i/.001)
               print(name, 'fit', [(i,round(voltage(i),3)) for i in [1e-6,1e-5,1e-4,.00025,.001,.005,.01]])
-          helper='''inline double auditZener(double v,double vz,double it,double rt,double rk){
+          helper='''inline int auditPrecision=18;
+          inline double auditZener(double v,double vz,double it,double rt,double rk){
             const double a=(rk-rt)/(4000.-1./it),r=rt-a/it;
             // Monotone log-current approximation with smooth zero-current continuation.
             const double b=a+.052, i0=1e-9;
@@ -35,7 +36,7 @@ jobs:
             const double base=offset+b*std::log(i0);
             if(x<=base)return 0.;
             double lo=0.,hi=.1;
-            for(int j=0;j<18;++j){double i=(lo+hi)*.5;if(offset+r*i+b*std::log(i+i0)>x)hi=i;else lo=i;}
+            for(int j=0;j<auditPrecision;++j){double i=(lo+hi)*.5;if(offset+r*i+b*std::log(i+i0)>x)hi=i;else lo=i;}
             return std::copysign((lo+hi)*.5,v);
           }
           inline int auditDiode=0;
@@ -62,8 +63,52 @@ jobs:
           g++ -O3 -std=c++17 kong_diode_audit.cpp -o kong_master_audit_bin
       - name: Measure
         run: ./kong_master_audit_bin > results.csv
+      - name: Harmonics transient and CPU
+        run: |
+          cat > extended.cpp <<'CPP'
+          #include "PreampAudit.h"
+          #include <iostream>
+          #include <chrono>
+          #include <cmath>
+          using namespace uhg;
+          int main(){
+          constexpr int fs=48000; constexpr double pi=3.141592653589793,dt=1./fs;
+          std::cout<<"variant,era,gain,feel,input,frequency,us_per_sample,peak_attack,peak_sustain,peak_recovery";
+          for(int h=1;h<=15;h++)std::cout<<",H"<<h;
+          std::cout<<"\n";
+          for(int variant:{0,1,2})for(int era:{0,1,2})for(double gain:{.1,.2,.3,.4,.5,.75,1.})for(int feel:{0,1})for(double input:{.1,.2,.4})for(int freq:{82,1000}){
+          Preamp p; auditDiode=variant!=0; auditPrecision=variant==2?40:18;
+          auto run=[&](double x){return p.process(x,300.,dt,PreampModel::Jose,gain,.5,.5,.5,static_cast<JoseEra>(era),false,gain,JoseArchitecture::HBE,ColdBias::Native,CathodeBypass::Native,RectoVoice::EarlyRed,EVHVoice::Blue,false,1.,false,8,.5,true,false,false,false,false,false,2,1.,feel!=0);};
+          for(int n=0;n<fs/2;n++)run(0);
+          double re[15]={},im[15]={},peaks[3]={};
+          auto start=std::chrono::steady_clock::now();
+          for(int n=0;n<fs;n++){double amp=n<fs/4?input*3:n<fs/2?input:input*.1;double y=run(amp*sqrt(2.)*sin(2*pi*freq*n/fs));int k=n<fs/4?0:n<fs/2?1:2;peaks[k]=std::max(peaks[k],std::abs(y));}
+          double us=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-start).count()/fs;
+          for(int n=0;n<fs/2;n++)run(input*sqrt(2.)*sin(2*pi*freq*n/fs));
+          for(int n=0;n<fs/2;n++){double y=run(input*sqrt(2.)*sin(2*pi*freq*n/fs));for(int h=1;h<=15;h++){re[h-1]+=y*cos(2*pi*h*freq*n/fs);im[h-1]+=y*sin(2*pi*h*freq*n/fs);}}
+          double fund=hypot(re[0],im[0]);
+          std::cout<<variant<<','<<era<<','<<gain<<','<<feel<<','<<input<<','<<freq<<','<<us;
+          for(double v:peaks)std::cout<<','<<v;
+          for(int h=0;h<15;h++)std::cout<<','<<20*log10(std::max(1e-15,hypot(re[h],im[h])/std::max(1e-15,fund)));
+          std::cout<<std::endl;
+          }}
+          CPP
+          g++ -O3 -std=c++17 extended.cpp -o extended
+          ./extended > extended.csv
+          python3 - <<'PY'
+          import csv,statistics
+          r=list(csv.DictReader(open('extended.csv')))
+          for v in ['0','1','2']:
+              for e in ['0','1','2']:
+                  a=[x for x in r if x['variant']==v and x['era']==e]
+                  print('variant',v,'era',e,'median us',statistics.median(float(x['us_per_sample']) for x in a))
+          for x in r:
+              if x['gain'] in ['0.1','0.3','0.5','1'] and x['feel']=='0' and x['input']=='0.2' and x['frequency']=='1000': print(x)
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: kong-diode-character
-          path: results.csv
+          path: |
+            results.csv
+            extended.csv
