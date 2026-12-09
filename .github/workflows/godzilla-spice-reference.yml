@@ -1,0 +1,92 @@
+name: Godzilla independent SPICE physical coupling reference 0396
+on:
+  push:
+    branches: [audit/godzilla-spice-reference-0396]
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [koren, rsd1, rsd2, ehx]
+        topology: [buffered, loaded, miller, follower, complete]
+        cold: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y ngspice python3-numpy
+      - run: |
+          cat > reference.py <<'PY'
+          import math, subprocess, sys, csv, numpy as np
+          model,topology,cold=sys.argv[1],sys.argv[2],int(sys.argv[3])
+          params={'rsd1':(.002242,103.2,1.26,3.40,.0006177,1.314,9.901,8.025e-8),'rsd2':(.002173,100.2,1.28,3.19,.0005911,1.358,11.76,4.527e-8),'ehx':(.001371,86.9,1.349,4.56,.0003263,1.156,11.99,3.917e-8)}
+          G,M,X,C,Gg,Xg,Cg,I0=params.get(model,params['rsd1'])
+          # Smooth log(exp()) approximation with overflow guard; fitted model taper below 20V.
+          if model=='koren':
+            ig='max(0,v(g,k)-0.5)/68000'
+            ip='2*pow(max(0,v(p,k))/600*sp(600*(0.01+v(g,k)/sqrt(300+v(p,k)*v(p,k)))),1.4)/1060'
+          else:
+            ig=f'{Gg}*pow(sp({Cg}*v(g,k))/{Cg},{Xg})+{I0}'
+            ip=f'max(0,{G}*pow(sp({C}*(v(p,k)/{M}+v(g,k)))/{C},{X})-({ig}))*min(1,max(0,v(p,k)/20))'
+          physical=topology in ('miller','complete')
+          loaded=topology in ('loaded','complete')
+          follower=topology in ('follower','complete')
+          def audio(x):return math.expm1(4.394449154672439*x)/80
+          def nominal(rp,rk,ck):return 1/(1/rp+1/(62000+(0 if ck else 101*rk)))
+          def tube(n,g,p,k,rp,rk,ck,gridc,rail):
+            z=[f'RP{n} {rail} {p} {rp}',f'RK{n} {k} 0 {rk}',f'X{n} {p} {g} {k} tube']
+            if ck:z.append(f'CK{n} {k} 0 {ck}')
+            if physical:z += [f'CAG{n} {g} {p} 1.7p',f'CGK{n} {g} {k} 1.6p',f'CAK{n} {p} {k} 0.9p',f'CSTR{n} {g} 0 {gridc+0.7e-12}']
+            else:
+              av=100*rp/(62000+rp+(0 if ck else 101*rk))
+              z += [f'CM{n} {g} 0 {gridc+2.3e-12+1.7e-12*(1+av)}']
+            return z
+          def make(level,peak,mode,trim,gain):
+            # Fixed approximate rails, no PSU sag, clipping diodes, or full tone stack.
+            lines=['Godzilla 0396 independent circuit reference','.func sp(x) {ln(1+exp(min(50,max(-50,x))))+max(0,x-50)}','.subckt tube p g k',f'BGRID g k I={{ {ig} }}',f'BPLATE p k I={{ {ip} }}','.ends tube','Vearly early 0 310','Vlate late 0 332']
+            if mode==2:expr=f'{level/math.sqrt((1+.55*.55)/2)}*(sin(2*pi*110*time)+0.55*sin(2*pi*1000*time))'
+            else:expr=f'{level*math.sqrt(2)}*sin(2*pi*{110 if mode==0 else 1000}*time)'
+            lines += [f'BIN in 0 V={{ {expr} }}','CIN in gi 22n','RS1 gi g1 56k','RG1 g1 0 1meg']
+            lines+=tube(1,'g1','p1','k1',330000,3000,1e-6,0,'early')
+            if loaded: src1='p1'
+            else:
+              src1='s1';lines += ['E1 buf1 0 p1 0 1',f'RTH1 buf1 s1 {nominal(330000,3000,1)}']
+            lines += [f'C12 {src1} n1 2.2n','RGA n1 w1 1','RGB w1 0 1meg','RFEEL w1 0 10meg','RS2 w1 g2 150k','RG2 g2 0 1meg']
+            lines += tube(2,'g2','p2','k2',100000,3000,1e-6,1e-9,'early')
+            if loaded:src2='p2'
+            else:
+              src2='s2';lines += ['E2 buf2 0 p2 0 1',f'RTH2 buf2 s2 {nominal(100000,3000,1)}']
+            pos=audio(gain);rg=2e6*audio(trim)
+            if cold:rg=1/(1/rg+1/470000)
+            lines += [f'C23 {src2} n2 {2.2e-9 if cold else 22e-9}',f'RPA n2 w2 {1e6*(1-pos)}',f'RPB w2 0 {1e6*pos}','CBRIGHT n2 w2 750p','RPEAK w2 z 470k',f'CPEAK w2 z {peak}p',f'RS3 z g3 {33000 if cold else 38000}',f'RG3 g3 0 {rg}']
+            lines+=tube(3,'g3','p3','k3',100000,10000 if cold else 820,0 if cold else 1e-6,0,'late')
+            if follower:fg='p3'
+            else:fg='fg';lines+=['EF fg 0 p3 0 1']
+            lines += [f'XF late {fg} cf tube','RF cf 0 100k','COUT cf out 330n','RLOAD out 0 1meg']
+            lines+=['.options method=gear reltol=1e-5 abstol=1e-11','.control','set wr_singlescale','set wr_vecnames','tran 5.208333333u 0.5 0.4 5.208333333u','wrdata trace.txt v(g1) v(p1) v(g2) v(p2) v(w2) v(g3) v(k3) v(p3) v(cf) v(out)','quit','.endc','.end']
+            return '\n'.join(lines)+'\n'
+          cols=['g1','p1','g2','p2','w2','g3','k3','p3','cf','out'];rows=[]
+          header=['model','topology','cold','input','peaker','mode','trim','gain','node','DC',*[f'H{i}' for i in range(1,16)],'IMD','HF']
+          print(','.join(header),flush=True)
+          for level,peak,mode,trim,gain in [(.05,500,1,.79,.4),(.2,100,1,.79,.4),(.2,500,1,.79,.4),(.2,1000,1,.79,.4),(.8,500,1,.79,.4),(.2,500,0,.79,.4),(.2,500,2,.79,.4),(.2,500,1,.45,.4),(.2,500,1,.79,.75),(0,500,1,.79,.4)]:
+            open('circuit.cir','w').write(make(level,peak,mode,trim,gain))
+            subprocess.run(['ngspice','-b','circuit.cir'],stdout=open('spice.log','w'),stderr=subprocess.STDOUT,check=True)
+            d=np.loadtxt('trace.txt',skiprows=1);t=.4+np.arange(19200)/192000
+            assert d[-1,0]>.499,'incomplete transient'
+            for i,node in enumerate(cols):
+              x=np.interp(t,d[:,0],d[:,i+1]);h=abs(np.fft.rfft(x-x.mean()))*math.sqrt(2)/len(x);k=11 if mode==0 else 100
+              mask=np.ones(len(h),bool);mask[:2]=False;mask[::11]=False;mask[::100]=False;mask[1001:]=False
+              row=[model,topology,cold,level,peak,mode,trim,gain,node,x.mean(),*[h[j*k] for j in range(1,16)],np.linalg.norm(h[mask]) if mode==2 else 0.,np.linalg.norm(h[300:1001])]
+              rows.append(row)
+              if node in ('g3','p3','cf'):print(','.join(map(str,row)),flush=True)
+          with open('reference.csv','w') as f:
+            w=csv.writer(f);w.writerow(header);w.writerows(rows)
+          PY
+          /usr/bin/python3 reference.py ${{ matrix.model }} ${{ matrix.topology }} ${{ matrix.cold }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: spice-${{ matrix.model }}-${{ matrix.topology }}-${{ matrix.cold }}
+          path: |
+            reference.csv
+            circuit.cir
+            spice.log
