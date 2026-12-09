@@ -42,8 +42,8 @@ inline PreampSpec preampSpec(PreampModel m){
 inline PreampSpec joseSpec(JoseArchitecture arch, ColdBias bias, CathodeBypass bypass,bool add=false,bool warmExtra=false,int stageMode=2){
  auto p=preampSpec(PreampModel::Jose); int cold=2;
  if(arch==JoseArchitecture::HBE){ // King Kong/Yeti-derived prototype; BE mode replaces a stage, never inserts one.
-  StageSpec a{330e3,3000,1e-6,22e-9,1e6,1.,0}, b{100e3,3000,1e-6,2.2e-9,1e6,1.,0}, c{100e3,820,1e-6,22e-9,1e6,1.,500e-12}, d{100e3,10000,0.,2.2e-9,470e3,.5,500e-12};
-  a.stopR=56000.; b.stopR=150000.; b.gridC=1e-9; c.seriesR=470000.; d.seriesR=470000.;d.stopR=33000.;
+  StageSpec a{390e3,3000,1e-6,22e-9,1e6,1.,0}, b{100e3,3000,1e-6,2.2e-9,1e6,1.,0}, c{100e3,820,1e-6,22e-9,1e6,1.,560e-12}, d{100e3,10000,0.,2.2e-9,470e3,.5,500e-12};
+  a.stopR=33000.; b.stopR=150000.; b.gridC=1e-9; c.seriesR=470000.; c.stopR=0.; d.seriesR=470000.;d.stopR=33000.;
   // Cameron-inspired optional stage, not a factory CCV transcription.
   StageSpec w{100e3,3000,100e-9,4.7e-9,470e3,.5,0}; w.seriesR=470000.;
   const bool extra=stageMode==1||(stageMode==2&&warmExtra);
@@ -448,7 +448,7 @@ struct Preamp {
   // Gain 2 precedes the series peaker, rather than following it.
   const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
   const bool kongFinal=modernJose&&i==p.count-1;
-  if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=joseAdd?1./(1./trim+1./470000.):trim;}
+  if(kongFinal){const double trim=std::max(1.,1e6*audioPot(kongTrim));p.stages[i].rg=joseAdd?1./(1./trim+1./470000.):trim;}
   const bool afterPot=modernJose&&(first||second);
   if(modernJose&&stageMode==-1&&first)p.stages[i].cc=2.2e-9;
  v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||rectoRaw(recto))&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad);
