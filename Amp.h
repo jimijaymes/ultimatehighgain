@@ -124,7 +124,7 @@ template<bool LightSolver> struct EngineImpl {
  mutable bool railValid=false,railSpongy=false,railRect=false;
  mutable PreampModel railModel=PreampModel::Marshall;
  mutable double railValue=0.;
- int auditPreampFeed=0;
+ int auditPreampFeed=2;
  double preampSupply() const {
  if(controls.preamp==PreampModel::Marshall||(controls.preamp==PreampModel::Jose&&controls.joseArchitecture==JoseArchitecture::HBE)){
  if(auditPreampFeed==1)return powerCircuit(PowerModel::Marshall).B*.84;
