@@ -1,0 +1,17 @@
+name: Godzilla voltage baseline
+on:
+  push:
+    branches: [audit/godzilla-voltage-targets]
+    paths: ['godzilla_voltage_audit.cpp','Amp.h','Preamp.h','.github/workflows/godzilla-voltage.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 godzilla_voltage_audit.cpp -o voltage_audit
+      - run: ./voltage_audit > voltage.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godzilla-voltage
+          path: voltage.csv
