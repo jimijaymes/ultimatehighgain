@@ -1,0 +1,22 @@
+name: Godzilla bright capacitor matrix
+on:
+  push:
+    branches: [audit/godzilla-bold-voltage]
+    paths: ['godzilla_bright_matrix.cpp', '.github/workflows/godzilla-bright-matrix.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        feed: [0, 2]
+        cap1: [0, 9, 10, 5]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 godzilla_bright_matrix.cpp -o /tmp/bright_matrix
+      - run: /tmp/bright_matrix ${{ matrix.feed }} ${{ matrix.cap1 }} > results.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bright-matrix-${{ matrix.feed }}-${{ matrix.cap1 }}
+          path: results.csv
