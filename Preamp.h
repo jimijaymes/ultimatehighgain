@@ -131,7 +131,7 @@ inline double aaStageFc(){return aaTrial==1?18000.:aaTrial==2?14000.:12000.;}
 struct PreampStage { AuditAA aa;
  double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0; bool init=false;
  std::array<double,8> coeffKey{};bool coeffReady=false;double gc=0,gp=0,gr=0,gl=0,link=0,den=0,effective=0;
- double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false,bool peaveyPot=false,bool koren=false,double sourceR=0.,double extraGridLoad=0.,bool unifiedCathode=true,bool peakerAfterPot=false,double wiperShunt=0.){
+ double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false,bool peaveyPot=false,bool koren=false,double sourceR=0.,double extraGridLoad=0.,bool unifiedCathode=true,bool peakerAfterPot=false,double wiperShunt=0.,double inputShunt=0.){
  in=aa.run(in,dt,aaStageFc());if(koren)eco=false;
  // Implicit coupling capacitor/grid leak and piecewise grid conduction.
  // Backward-Euler nodal solve: coupling cap, series peaker, pot and grid load.
@@ -173,7 +173,7 @@ struct PreampStage { AuditAA aa;
  if(!init){cath=solve(0,0,false)*s.rk;init=true;}
  const double gd=1./68000., threshold=cath+.5;
  // Separate pot wiper and grid; eliminate upstream series companions.
- const double shunt=peaveyPot?1e-6:rectoStage==3?1./330000.:rectoGain?1./2200000.:0.;
+ const double shunt=inputShunt+(peaveyPot?1e-6:rectoStage==3?1./330000.:rectoGain?1./2200000.:0.);
  // Rectifier shunt belongs before the pot; eliminate that node first.
  const double upstream=1./(zc+(peakerAfterPot?0.:zp)+sourceR), upper=1./zb;
  const double e0=in-coupling-(peakerAfterPot?0.:cp*peak*zp);
@@ -371,6 +371,7 @@ struct AC50Preamp {
  }
 };
 struct Preamp {
+ bool auditSmooth=false;
  PreampStage postRecovery; double postFollowerDC=0.,postRecoveryDC=0.;
  double peaveyInCap=0.,peaveyFbCap=0.,peaveyCath=0.; bool peaveyConditionReady=false;
  double peaveyCondition(double input,double supply,double dt,int peaveyKorenMask){
@@ -446,12 +447,13 @@ struct Preamp {
  double sourceR=0.; if((model==PreampModel::Peavey5150||modernJose)&&i>0){const auto& prev=p.stages[i-1];sourceR=nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
   // Gain 2 precedes the series peaker, rather than following it.
+  if(modernJose&&auditSmooth&&i==0)p.stages[i].plateC=470e-12;
   const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
   const bool kongFinal=modernJose&&i==p.count-1;
   if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=joseAdd?1./(1./trim+1./470000.):trim;}
   const bool afterPot=modernJose&&(first||second);
   if(modernJose&&stageMode==-1&&first)p.stages[i].cc=2.2e-9;
- v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||rectoRaw(recto))&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad);
+ v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||rectoRaw(recto))&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&auditSmooth?1./470000.:0.);
  }
 
  // Kong-specific coupled follower, era node, loaded master and tone stack.
