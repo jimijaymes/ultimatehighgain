@@ -90,8 +90,36 @@ jobs:
           CPP
           g++ -O3 -std=c++17 gainfeel.cpp -o gainfeel
           ./gainfeel > gainfeel.csv
+      - name: Stage harmonic and intermodulation character
+        run: |
+          cat > character.cpp <<'CPP'
+          #include "PreampAudit.h"
+          #include <iostream>
+          #include <cmath>
+          using namespace uhg;
+          int main(){
+          constexpr int fs=48000,N=24000; constexpr double pi=3.141592653589793,dt=1./fs;
+          std::cout<<"g1,g2,feel,b1,b2,input,f1,f2,node,dc,rms,component,hz,vrms\n";
+          for(double g1:{.3,.5,.75,1.})for(double g2:{.3,.5,.75,1.})for(int feel:{0,1})for(int b1:{0,8,5})for(int b2:{0,8,5})for(double amp:{.1,.2,.4})for(int mode:{0,1,2,3}){
+          int f1=mode==0?82:mode==1?1000:mode==2?82:400,f2=mode<2?0:mode==2?110:1000;
+          Preamp p;
+          auto run=[&](double x){return p.process(x,300.,dt,PreampModel::Jose,g1,.5,.5,.5,JoseEra::Open,false,g2,JoseArchitecture::HBE,ColdBias::Native,CathodeBypass::Native,RectoVoice::EarlyRed,EVHVoice::Blue,false,1.,false,b1,.5,true,false,false,false,false,false,2,1.,feel!=0,255,.67,b2);};
+          auto signal=[&](int n){double a=2*pi*n/fs;return f2?amp*(sin(a*f1)+sin(a*f2)):amp*sqrt(2.)*sin(a*f1);};
+          for(int n=0;n<N;n++)run(0);
+          for(int n=0;n<N;n++)run(signal(n));
+          int hz[15]={};int count=f2?10:15;
+          if(!f2){for(int k=0;k<count;k++)hz[k]=(k+1)*f1;}else{int h[]={f1,f2,f2-f1,f1+f2,2*f1,2*f2,abs(2*f1-f2),2*f2-f1,2*f1+f2,2*f2+f1};for(int k=0;k<count;k++)hz[k]=h[k];}
+          double re[7][15]={},im[7][15]={},sum[7]={},sq[7]={};
+          for(int n=0;n<N;n++){double y=run(signal(n)),v[]={auditStageGrid[0],auditStagePlate[0],auditStageGrid[1],auditStagePlate[1],auditStageGrid[2],auditStagePlate[2],y};for(int j=0;j<7;j++){sum[j]+=v[j];sq[j]+=v[j]*v[j];}for(int k=0;k<count;k++){double a=2*pi*hz[k]*n/fs,c=cos(a),s=sin(a);for(int j=0;j<7;j++){re[j][k]+=v[j]*c;im[j][k]+=v[j]*s;}}}
+          for(int j=0;j<7;j++){double dc=sum[j]/N,rms=sqrt(std::max(0.,sq[j]/N-dc*dc));for(int k=0;k<count;k++)std::cout<<g1<<','<<g2<<','<<feel<<','<<b1<<','<<b2<<','<<amp<<','<<f1<<','<<f2<<','<<j<<','<<dc<<','<<rms<<','<<k+1<<','<<hz[k]<<','<<sqrt(2.)*hypot(re[j][k],im[j][k])/N<<'\n';}
+          }}
+          CPP
+          g++ -O3 -std=c++17 character.cpp -o character
+          ./character > character.csv
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: kong-gain-feel-bright
-          path: gainfeel.csv
+          path: |
+            gainfeel.csv
+            character.csv
