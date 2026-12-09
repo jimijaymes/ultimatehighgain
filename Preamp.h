@@ -43,9 +43,9 @@ inline PreampSpec joseSpec(JoseArchitecture arch, ColdBias bias, CathodeBypass b
  auto p=preampSpec(PreampModel::Jose); int cold=2;
  if(arch==JoseArchitecture::HBE){ // King Kong/Yeti-derived prototype; BE mode replaces a stage, never inserts one.
   StageSpec a{330e3,3000,1e-6,22e-9,1e6,1.,0}, b{100e3,3000,1e-6,2.2e-9,1e6,1.,0}, c{100e3,820,1e-6,22e-9,1e6,1.,500e-12}, d{100e3,10000,0.,2.2e-9,470e3,.5,500e-12};
-  a.stopR=56000.; b.stopR=150000.; b.gridC=1e-9; c.seriesR=470000.; d.seriesR=470000.;d.stopR=33000.;
+  a.stopR=33000.; b.stopR=150000.; b.gridC=1e-9; c.seriesR=470000.; c.stopR=33000.; d.seriesR=470000.;d.stopR=33000.;
   // Cameron-inspired optional stage, not a factory CCV transcription.
-  StageSpec w{100e3,3000,100e-9,4.7e-9,470e3,.5,0}; w.seriesR=470000.;
+  StageSpec w{100e3,3000,100e-9,4.7e-9,470e3,.5,0}; w.seriesR=470000.; w.stopR=33000.;
   const bool extra=stageMode==1||(stageMode==2&&warmExtra);
   p.stages={a,b,c,c,c};int n=stageMode==-1?1:2;if(extra)p.stages[n++]=w;p.stages[n++]=c;p.count=n;
   if(extra)p.stages[n-1].cc=4.7e-9;
