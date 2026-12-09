@@ -1,0 +1,16 @@
+name: Godzilla idle voltage audit
+on:
+  push:
+    branches: [audit/godzilla-bold-voltage]
+  workflow_dispatch:
+jobs:
+  voltage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 godzilla_voltage_audit.cpp -o voltage_audit
+      - run: ./voltage_audit | tee voltages.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godzilla-idle-voltages
+          path: voltages.csv
