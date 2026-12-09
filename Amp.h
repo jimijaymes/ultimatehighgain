@@ -125,6 +125,8 @@ template<bool LightSolver> struct EngineImpl {
  mutable PreampModel railModel=PreampModel::Marshall;
  mutable double railValue=0.;
  double preampSupply() const {
+ // Godzilla voltage calibration trial: retain both existing RC droppers.
+ if(controls.preamp==PreampModel::Jose&&controls.joseArchitecture==JoseArchitecture::HBE)return powerCircuit(PowerModel::Marshall).B*.84;
  if(railValid&&railModel==controls.preamp&&railSpongy==controls.spongy&&railRect==controls.tubeRect)return railValue;
  // Independent nominal preamp rail; preserve native family voltage anchors.
  PowerModel native=PowerModel::Marshall;
