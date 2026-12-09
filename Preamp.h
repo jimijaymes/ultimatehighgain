@@ -56,7 +56,10 @@ inline PreampSpec joseSpec(JoseArchitecture arch, ColdBias bias, CathodeBypass b
    if(extra)p.stages[1]=w;
    if(cold==0){p.stages[0]=a;p.stages[0].rp=d.rp;p.stages[0].rk=d.rk;p.stages[0].ck=d.ck;}
    else p.stages[cold]=d;
-   p.stages[n-1].cc=2.2e-9;
+   // Experimental AH/JJ-inspired cold voicing; not a verified layout transcription.
+   if(cold>0)p.stages[cold].cc=22e-9;
+   p.stages[cold].plateC=500e-12;
+   p.stages[n-1].cc=22e-9;
   }
   p.slope=39000.;p.ct=560e-12; if(!add)return p;
  }
