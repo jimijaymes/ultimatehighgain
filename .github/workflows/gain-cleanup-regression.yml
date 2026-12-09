@@ -1,0 +1,27 @@
+name: Godzilla gain cleanup regression
+on:
+  push:
+    branches: [audit/godzilla-gain-cleanup]
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [ab867bae3c00b9f4e21037334c46b2db11ce36a7, 7bc34e1a0ae54a8f44b46878d058c936fe64ec1a]
+        cap: [0, 9, 10, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          path: target
+      - run: |
+          cp gain_cleanup_regression.cpp target/
+          cd target
+          g++ -O3 -std=c++17 gain_cleanup_regression.cpp -o /tmp/gain_cleanup
+          /tmp/gain_cleanup 0 ${{ matrix.cap }} > ../results.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cleanup-${{ matrix.ref }}-${{ matrix.cap }}
+          path: results.csv
