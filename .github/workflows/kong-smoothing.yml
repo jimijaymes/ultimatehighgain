@@ -1,0 +1,61 @@
+name: Kong smoothing and Miller audit
+on:
+  push:
+    branches: [listen/0387-kong-be-replace]
+    paths: ['.github/workflows/kong-smoothing.yml']
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [0,1,2,3,4,5]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('Preamp.h')
+          s=p.read_text()
+          a='struct StageSpec {'
+          assert s.count(a)==1
+          s=s.replace(a,'inline int smoothTrial=0; inline double smoothNodes[6]={}; '+a)
+          a='const double cm=(s.gridC+2.3e-12+2.4e-12*(1.+av)+(rectoGain?20e-12:0.))/dt;'
+          assert s.count(a)==1
+          s=s.replace(a,'const double cm=((smoothTrial==1?0.:s.gridC)+(smoothTrial==2?0.:2.3e-12+2.4e-12*(1.+av)*(smoothTrial==4?.5:1.))+(rectoGain?20e-12:0.))/dt;')
+          a='const double cp=s.peakC/dt'
+          assert s.count(a)==1
+          s=s.replace(a,'const double cp=(smoothTrial==3?0.:s.peakC)/dt')
+          a='afterPot,feelLoad);'
+          assert s.count(a)==1
+          s=s.replace(a,a+'if(i<3){smoothNodes[2*i]=stages[i].gridHistory;smoothNodes[2*i+1]=v;}')
+          p.write_text(s)
+          PY
+          cat > smooth_runner.cpp <<'CPP'
+          #include "Preamp.h"
+          #include <iostream>
+          #include <cstdlib>
+          using namespace uhg;
+          int main(int argc,char**argv){
+          smoothTrial=atoi(argv[1]); constexpr int fs=48000,N=24000;constexpr double pi=3.141592653589793,dt=1./fs;
+          std::cout<<"trial,gain,feel,input,f1,f2,node,hz,vrms,dc,rms,peak\n";
+          for(double g:{.2,.5,.8,1.})for(int feel:{0,1})for(double amp:{.001,.2})for(int f:{82,250,500,1000,2000,4000,8000,402}){
+          int f2=f==402?998:0;
+          Preamp p;
+          auto run=[&](double x){return p.process(x,300.,dt,PreampModel::Jose,g,.5,.5,.5,JoseEra::Open,false,g,JoseArchitecture::HBE,ColdBias::Native,CathodeBypass::Native,RectoVoice::EarlyRed,EVHVoice::Blue,false,1.,false,0,.5,true,false,false,false,smoothTrial==5,false,2,1.,feel!=0,255,.67,0);};
+          auto sig=[&](int n){double t=2*pi*n/fs;return f2?amp*(sin(f*t)+sin(f2*t)):amp*sqrt(2.)*sin(f*t);};
+          for(int n=0;n<N;n++)run(0);
+          for(int n=0;n<N;n++)run(sig(n));
+          int hz[15],kmax=0;if(f2){for(int h:{f,f2,f2-f,f+f2,abs(2*f-f2),2*f2-f,2*f+f2,2*f2+f})hz[kmax++]=h;}else for(int k=1;k<=15&&k*f<fs/2;k++)hz[kmax++]=k*f;
+          double re[7][15]={},im[7][15]={},sum[7]={},sq[7]={},peak[7]={};
+          for(int n=0;n<N;n++){double y=run(sig(n));double v[7];for(int j=0;j<6;j++)v[j]=smoothNodes[j];v[6]=y;for(int j=0;j<7;j++){sum[j]+=v[j];sq[j]+=v[j]*v[j];peak[j]=std::max(peak[j],std::abs(v[j]));}for(int k=0;k<kmax;k++){double a=2*pi*hz[k]*n/fs;for(int j=0;j<7;j++){re[j][k]+=v[j]*cos(a);im[j][k]+=v[j]*sin(a);}}}
+          for(int j=0;j<7;j++)for(int k=0;k<kmax;k++)std::cout<<smoothTrial<<','<<g<<','<<feel<<','<<amp<<','<<f<<','<<f2<<','<<j<<','<<hz[k]<<','<<sqrt(2.)*hypot(re[j][k],im[j][k])/N<<','<<sum[j]/N<<','<<sqrt(std::max(0.,sq[j]/N-pow(sum[j]/N,2)))<<','<<peak[j]<<'\n';
+          }}
+          CPP
+          g++ -O3 -std=c++17 smooth_runner.cpp -o smooth_runner
+          ./smooth_runner ${{ matrix.trial }} > smoothing.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smoothing-${{ matrix.trial }}
+          path: smoothing.csv
