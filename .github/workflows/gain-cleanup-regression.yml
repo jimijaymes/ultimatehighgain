@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [90c55cf25b9b2a0622dc49d8840a305826cccb1f, af84a59271a6b984cc17f46c228444e2e9cad7f5, ab867bae3c00b9f4e21037334c46b2db11ce36a7, 58583b9b4f412fc77c1ba08acfa2bed565a6dc57, 39e6a233983346783aa5cfaa3db7c7797c484fd5, 3dc31ad8bc587298f86211c0fab69e9c44b6de28, 36488ee9765ffd2f350f7ca822e0a923e8b0a2fa, ad0d586be31c0f5b2431223ace99503e32f6a673, 2a2c2640f6dc1998e37e5987c52c647871b8fea0, 7bc34e1a0ae54a8f44b46878d058c936fe64ec1a]
+        ref: [898dd74b4279c31e425c2536ded98284f11aee7e, 75204b47c92635c48a95892a47f2b66e59899845, 8dca93af0a43113ff12b94327375a56902126f0b, 58583b9b4f412fc77c1ba08acfa2bed565a6dc57, 39e6a233983346783aa5cfaa3db7c7797c484fd5, 3dc31ad8bc587298f86211c0fab69e9c44b6de28, d9286c901f6a880964541483c6c20429edc1fc08, 36488ee9765ffd2f350f7ca822e0a923e8b0a2fa, ad0d586be31c0f5b2431223ace99503e32f6a673, 7bc34e1a0ae54a8f44b46878d058c936fe64ec1a]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -20,11 +20,13 @@ jobs:
           cd target
           flags=""
           if grep -q 'kongBright2' Amp.h; then flags="-DUHG_HAS_BRIGHT2"; fi
+          if grep -q "bool marshallModern" Amp.h; then flags="$flags -DUHG_MODERN"; fi
           cap=8
           if grep -q 'selection==10?750e-12' Preamp.h; then cap=10; fi
           g++ -O3 -std=c++17 $flags gain_cleanup_regression.cpp -o /tmp/gain_cleanup
-          /tmp/gain_cleanup 0 "$cap" > ../results.csv
+          /tmp/gain_cleanup 0 8 > ../matched.csv 2> ../matched-imd.csv
+          if [ "$cap" != 8 ]; then /tmp/gain_cleanup 0 "$cap" > ../native.csv 2> ../native-imd.csv; fi
       - uses: actions/upload-artifact@v4
         with:
           name: cleanup-${{ matrix.ref }}-native-middle
-          path: results.csv
+          path: "*.csv"
