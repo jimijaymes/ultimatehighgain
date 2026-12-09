@@ -15,6 +15,7 @@ if((g1==.78||g2==.68)&&!(g1==.78&&g2==.68))continue;
 Engine e;e.controls.preamp=PreampModel::Jose;e.controls.joseArchitecture=JoseArchitecture::HBE;e.controls.joseStageMode=0;e.controls.joseExtraStage=false;e.controls.joseAdd=false;e.controls.joseEra=JoseEra::Open;e.controls.kongTight=false;e.controls.gain=g1;e.controls.joseGain2=g2;e.controls.brightMode=cap1;
 #ifdef UHG_HAS_BRIGHT2
  e.controls.kongBright2=cap2;
+ e.controls.kongTrim=.79;
 #endif
 e.prepare(fs);
 for(int i=0;i<48000;++i){e.step(0.);}
