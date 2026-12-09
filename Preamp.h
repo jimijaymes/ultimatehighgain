@@ -1,5 +1,6 @@
 #pragma once
 #include "Circuits.h"
+#include "SupplyNetwork.h"
 #include "JoseClip.h"
 #include <array>
 namespace uhg {
@@ -371,6 +372,9 @@ struct AC50Preamp {
  }
 };
 struct Preamp {
+ SupplyNetwork<4> roadHT; bool roadSupplyActive=false; double rectoPiRail=0.;
+ ForkSupply rectoHT; double rectoFollowerCurrent=.00216;
+ SupplyNetwork<2> htLadder; bool circuitSupply=false;
  PreampStage postRecovery; double postFollowerDC=0.,postRecoveryDC=0.;
  double peaveyInCap=0.,peaveyFbCap=0.,peaveyCath=0.; bool peaveyConditionReady=false;
  double peaveyCondition(double input,double supply,double dt,int peaveyKorenMask){
@@ -424,10 +428,35 @@ struct Preamp {
  if(stockMarshall||traditional){p.stages[p.count-1].ck=0.;p.stages[p.count-1].peakC=470e-12;}
  if(modernJose||stockMarshall){ // Reduced-order 10k/50uF decoupled input-stage rail; upstream rail remains host supplied.
   int earlyCount=stockMarshall?2:(stageMode==-1?1:2);double early=0.,late=hbeFollowerCurrent;for(int j=low?1:0;j<earlyCount;++j)early+=stages[j].lastCurrent;for(int j=earlyCount;j<p.count;++j)late+=stages[j].lastCurrent;
+  if(circuitSupply){
+   htLadder.advance(supply,dt,{10000.,10000.},{50e-6,50e-6},{late,early});
+   hbeDriverRail=htLadder.voltage[0];hbeRail=htLadder.voltage[1];
+  }else{
   if(hbeDriverRail==0.)hbeDriverRail=std::max(50.,supply-(stockMarshall?30.:40.));if(hbeRail==0.)hbeRail=std::max(50.,hbeDriverRail-20.);
   // Two cascaded 10k/50uF nodes, including upstream current draw; host rail is the boundary.
   const double g=1./10000., cap=50e-6/dt, a=cap+2*g,b=cap+g, rhs1=cap*hbeDriverRail+g*supply-late,rhs2=cap*hbeRail-early;
   hbeDriverRail=std::max(50.,(b*rhs1+g*rhs2)/(a*b-g*g));hbeRail=std::max(50.,(rhs2+g*hbeDriverRail)/b);
+  }
+ }
+ const bool revFSupply=model==PreampModel::RectoOrange||model==PreampModel::RectoRed;
+ const bool rectoSupply=isRecto(model)
+#ifdef UHG_LEGACY_RECTO_SUPPLY
+ &&false
+#endif
+ ;
+ const bool roadSupply=rectoSupply&&model==PreampModel::RectoMulti&&(recto==RectoVoice::RoadKing3Vintage||recto==RectoVoice::RoadKing3Modern||recto==RectoVoice::RoadKing4Vintage||recto==RectoVoice::RoadKing4Modern);
+ if(roadSupply!=roadSupplyActive){roadHT.reset();rectoHT={};roadSupplyActive=roadSupply;}
+ if(roadSupply){
+  // Provisional Road King ladder, no progressive linkage.
+  roadHT.advance(supply,dt,{2700.,10000.,15000.,22000.},{30e-6,30e-6,30e-6,30e-6},
+   {.003,.002,stages[2].lastCurrent+stages[3].lastCurrent+rectoFollowerCurrent,stages[0].lastCurrent+stages[1].lastCurrent});
+  rectoPiRail=roadHT.voltage[0];
+ }else if(rectoSupply){
+  // Multi-Watt uses 2000-2009 three-channel reference as authorized proxy.
+  rectoHT.advance(supply,dt,2700.,revFSupply?15000.:22000.,revFSupply?22000.:15000.,30e-6,30e-6,30e-6,
+   stages[3].lastCurrent+rectoFollowerCurrent+.006,
+   stages[1].lastCurrent+stages[2].lastCurrent,stages[0].lastCurrent);
+  rectoPiRail=rectoHT.c;
  }
  for(int i=low?1:0;i<p.count;++i){
  if(low&&i==1){p.stages[i].atten=1.;p.stages[i].peakC=0.;p.stages[i].rg=1e6;}
@@ -451,7 +480,7 @@ struct Preamp {
   if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=joseAdd?1./(1./trim+1./470000.):trim;}
   const bool afterPot=modernJose&&(first||second);
   if(modernJose&&stageMode==-1&&first)p.stages[i].cc=2.2e-9;
- v=stages[i].process(v,(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||rectoRaw(recto))&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad);
+ v=stages[i].process(v,roadSupply?roadHT.voltage[i<2?3:2]:rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||rectoRaw(recto))&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad);
  }
 
  // Kong-specific coupled follower, era node, loaded master and tone stack.
@@ -469,7 +498,7 @@ struct Preamp {
  }
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
  if(model==PreampModel::Peavey5150)v=peaveyCondition(v,supply,dt,peaveyKorenMask);
- const double followerSupply=(modernJose||stockMarshall)?hbeDriverRail:supply; double follower=v; if(model!=PreampModel::Peavey5150&&!(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)){{double lo=0,hi=followerSupply;for(int j=0;j<22;++j){double k=(lo+hi)*.5; if((eco?marshallKoren(followerSupply-k,v-k):triodeCurrent(followerSupply-k,v-k))>k/100000.)lo=k;else hi=k;} follower=(lo+hi)*.5;}}if(modernJose||stockMarshall)hbeFollowerCurrent=follower/100000.;if(followerDC==0)followerDC=follower;followerDC+=dt/(.02+dt)*(follower-followerDC);v=(follower-followerDC); if(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)v=(follower-followerDC);
+ const double followerSupply=roadSupply?roadHT.voltage[2]:rectoSupply?rectoHT.c:(modernJose||stockMarshall)?hbeDriverRail:supply; double follower=v; if(model!=PreampModel::Peavey5150&&!(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)){{double lo=0,hi=followerSupply;for(int j=0;j<22;++j){double k=(lo+hi)*.5; if((eco?marshallKoren(followerSupply-k,v-k):triodeCurrent(followerSupply-k,v-k))>k/100000.)lo=k;else hi=k;} follower=(lo+hi)*.5;}}if(rectoSupply)rectoFollowerCurrent=follower/100000.;if(modernJose||stockMarshall)hbeFollowerCurrent=follower/100000.;if(followerDC==0)followerDC=follower;followerDC+=dt/(.02+dt)*(follower-followerDC);v=(follower-followerDC); if(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)v=(follower-followerDC);
  const bool clipping=model==PreampModel::Jose && arch!=JoseArchitecture::Stock;
  if(clipping&&!postEQ)v=modernJose?kongEra.process(v,dt,era,volume):jose.process(v,dt,era,volume);
  const bool rectoFamily=isRecto(model);const bool modern=rectoFamily&&(rectoPresenceMode<0?(rectoModern(recto)||rectoRaw(recto)):rectoPresenceMode!=0);

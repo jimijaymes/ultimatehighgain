@@ -1,0 +1,26 @@
+name: Rectifier supply A-B
+on:
+  push:
+    branches: [integration/circuit-supply]
+    paths: ['recto_supply_ab.cpp', '.github/workflows/recto-supply-ab.yml', 'Amp.h', 'Preamp.h', 'SupplyNetwork.h']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [original, revised]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile
+        run: |
+          flags=""
+          if [ "${{ matrix.variant }}" = original ]; then flags="-DUHG_LEGACY_RECTO_SUPPLY"; fi
+          g++ -O3 -std=c++17 $flags recto_supply_ab.cpp -o /tmp/recto_supply_ab
+      - name: Run audit
+        run: /tmp/recto_supply_ab > results.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recto-supply-${{ matrix.variant }}
+          path: results.csv

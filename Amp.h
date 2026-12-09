@@ -124,7 +124,20 @@ template<bool LightSolver> struct EngineImpl {
  mutable bool railValid=false,railSpongy=false,railRect=false;
  mutable PreampModel railModel=PreampModel::Marshall;
  mutable double railValue=0.;
+ bool rectoSupplySelected() const {
+ const auto p=resolveRecto(controls.preamp,controls.rectoVoice);
+ #ifdef UHG_LEGACY_RECTO_SUPPLY
+ return false;
+#else
+ return isRecto(p);
+#endif
+ }
  double preampSupply() const {
+ if(rectoSupplySelected()){
+ const auto q=powerCircuit(PowerModel::RectoVintage);
+ const bool later=resolveRecto(controls.preamp,controls.rectoVoice)==PreampModel::RectoMulti;
+ return (later?471.:q.screen)*(controls.spongy?.85:1.)-(controls.tubeRect?20.:0.);
+ }
  if(railValid&&railModel==controls.preamp&&railSpongy==controls.spongy&&railRect==controls.tubeRect)return railValue;
  // Independent nominal preamp rail; preserve native family voltage anchors.
  PowerModel native=PowerModel::Marshall;
@@ -216,6 +229,7 @@ template<bool LightSolver> struct EngineImpl {
  // Provisional AC-equivalent 12AT7 follower: finite swing and source impedance.
  // Bias supply and exact driver load line require revision-specific schematic validation.
  double piRail(PowerModel m) {
+  if((m==PowerModel::RectoVintage||m==PowerModel::RectoModern)&&rectoSupplySelected()&&preamp.rectoPiRail>0.&&!controls.powerOnly&&!controls.inverterOnly){piSupplyNode=preamp.rectoPiRail;return piSupplyNode;}
   if(controls.powerTrial&32768)return m==PowerModel::VHT&&controls.vhtBuffered?375.*supply/500.:supply*.72;
   // PI supply branch: upstream HT, series dropper and local reservoir.
   // AC30 OS/065 reference; AC50 provisional earlier circuit.
