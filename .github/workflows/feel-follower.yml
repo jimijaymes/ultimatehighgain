@@ -1,0 +1,49 @@
+name: Godzilla Feel and follower isolation
+on:
+  push:
+    branches: [audit/godzilla-feel-follower]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [baseline, pre-peaker, legacy-feel, legacy-feel-pre-peaker, legacy-follower-master, legacy-follower-master-pre-peaker, old-input-stopper, old-tone-cap]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - "${{ matrix.trial }}" <<'PY'
+          import sys
+          p='Preamp.h'
+          s=open(p).read()
+          t=sys.argv[1]
+          def change(a,b):
+              global s
+              assert a in s,a
+              s=s.replace(a,b,1)
+          if 'pre-peaker' in t:
+              change('const bool afterPot=modernJose&&(first||second);','const bool afterPot=modernJose&&first;')
+          if 'legacy-feel' in t:
+              change('const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;','const double feelLoad=0.;')
+              change('sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad','sourceR,modernJose&&kongTight&&i==1?1./470000.:0.,model!=PreampModel::EVHRed,afterPot,feelLoad')
+          if 'legacy-follower' in t:
+              change('// Probe the linear EQ port without advancing its real capacitor state.\n if(modernJose){','// Probe the linear EQ port without advancing its real capacitor state.\n if(false&&modernJose){')
+              change('modernJose?kongEra.process(v,dt,era,volume):jose.process(v,dt,era,volume)','jose.process(v,dt,era,volume)')
+          if t=='old-input-stopper': change('a.stopR=56000.;','a.stopR=33000.;')
+          if t=='old-tone-cap': change('p.slope=39000.;p.ct=560e-12;','p.slope=39000.;p.ct=500e-12;')
+          open(p,'w').write(s)
+          PY
+          g++ -O3 -std=c++17 -DUHG_HAS_BRIGHT2 -DUHG_MODERN feel_follower.cpp -o /tmp/feel
+          /tmp/feel 0 10 > result.csv
+          python3 - <<'PY'
+          import csv,math
+          rows=list(csv.DictReader(open('result.csv')))
+          print('rows',len(rows))
+          for r in rows:
+            if float(r['gain2']) in (.4,1.) and float(r['input'])==.2:
+              print(*(r[k] for k in ['voicing','cap2','gain2','freq','H1','H2','H3']),20*math.log10(max(float(r['H2']),1e-15)/max(float(r['H1']),1e-15)))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: feel-${{ matrix.trial }}
+          path: result.csv
