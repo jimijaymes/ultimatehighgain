@@ -122,5 +122,5 @@ jobs:
           python3 compare.py ${{ matrix.pair }} ${{ matrix.rate }}
       - uses: actions/upload-artifact@v4
         with:
-          name: peaker-${{ matrix.resistor }}k-${{ matrix.rate }}
+          name: peaker-${{ matrix.pair }}-${{ matrix.rate }}
           path: measured.csv
