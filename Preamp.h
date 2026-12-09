@@ -48,17 +48,16 @@ inline PreampSpec joseSpec(JoseArchitecture arch, ColdBias bias, CathodeBypass b
   // Cameron-inspired optional stage, not a factory CCV transcription.
   StageSpec w{100e3,3000,100e-9,4.7e-9,470e3,.5,0}; w.seriesR=470000.;
   const bool extra=stageMode==1||(stageMode==2&&warmExtra);
-  p.stages={a,b,c,c,c};int n=stageMode==-1?1:2;if(extra)p.stages[n++]=w;p.stages[n++]=c;p.count=n;
-  if(extra)p.stages[n-1].cc=4.7e-9;
-  if(add){
-   // AH/BE low-structure inspired trial: keep the warm CF driver, move the
-   // independent extra triode upstream of the cold stage. Not a factory transcription.
-   cold=n-2;
-   if(extra)p.stages[1]=w;
-   if(cold==0){p.stages[0]=a;p.stages[0].rp=d.rp;p.stages[0].rk=d.rk;p.stages[0].ck=d.ck;}
-   else p.stages[cold]=d;
-   p.stages[n-1].cc=2.2e-9;
-  }
+  // Reduced bypasses V1A; replacement always targets the final voltage stage.
+  int n=0;
+  if(stageMode!=-1)p.stages[n++]=a;
+  p.stages[n++]=b;
+  if(stageMode==-1){p.stages[0].stopR=a.stopR;p.stages[0].gridC=0.;}
+  if(extra)p.stages[n++]=w;
+  cold=n;
+  p.stages[n++]=add?d:c;
+  p.count=n;
+  if(extra&&!add)p.stages[n-1].cc=4.7e-9;
   p.slope=39000.;p.ct=560e-12; if(!add)return p;
  }
  if(arch==JoseArchitecture::Classic||arch==JoseArchitecture::JosePostEQ||arch==JoseArchitecture::Stock||arch==JoseArchitecture::Molecular){p=preampSpec(PreampModel::Marshall);cold=1;}
@@ -461,8 +460,8 @@ struct Preamp {
  }
  for(int i=low?1:0;i<p.count;++i){
  if(low&&i==1){p.stages[i].atten=1.;p.stages[i].peakC=0.;p.stages[i].rg=1e6;}
- bool first=i==p.gainAfter+1;
- bool second=model==PreampModel::Jose && arch!=JoseArchitecture::Stock && (arch!=JoseArchitecture::Molecular||joseAdd) && (modernJose?(stageMode!=-1&&i==2):i==2);
+ bool first=modernJose?(stageMode!=-1&&i==1):i==p.gainAfter+1;
+ bool second=model==PreampModel::Jose && arch!=JoseArchitecture::Stock && (arch!=JoseArchitecture::Molecular||joseAdd) && (modernJose?(i==(stageMode==-1?1:2)):i==2);
  // Approximate audio taper: 10% resistance at half rotation.
  double pos=first?audioPot(gain):second?audioPot(gain2):1.;
  // Ascending capacitance order; additional values are generic modification options.
@@ -476,12 +475,11 @@ struct Preamp {
  double sourceR=0.; if((model==PreampModel::Peavey5150||modernJose)&&i>0){const auto& prev=p.stages[i-1];sourceR=nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
   // Gain 2 precedes the series peaker, rather than following it.
-  if(modernJose&&kongSmooth&&i==0)p.stages[i].plateC=470e-12;
+  if(modernJose&&kongSmooth&&stageMode!=-1&&i==0)p.stages[i].plateC=470e-12;
   const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
   const bool kongFinal=modernJose&&i==p.count-1;
   if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=joseAdd?1./(1./trim+1./470000.):trim;}
   const bool afterPot=modernJose&&(first||second);
-  if(modernJose&&stageMode==-1&&first)p.stages[i].cc=2.2e-9;
  v=stages[i].process(v,roadSupply?roadHT.voltage[i<2?3:2]:rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||rectoRaw(recto))&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:0.);
  }
 
