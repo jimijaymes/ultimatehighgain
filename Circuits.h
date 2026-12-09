@@ -7,7 +7,7 @@ namespace uhg {
 // bass rheostat, mid rheostat, treble potentiometer and master input load.
 struct ToneStack {
  double history[3]{}; double presenceCharge=0; double inverse[6][6]{}; double key[15]{}; bool cached=false;
- double process(double in,double dt,double bass,double mid,double treble,double slope=33000,double ct=470e-12,double cb=22e-9,double cm=22e-9,double sourceR=0,double presenceResistance=0,double midR=25000.,double inputShunt=0.,double presenceCap=3e-9,double outputLoad=1e6,bool inputRC=false){
+ double process(double in,double dt,double bass,double mid,double treble,double slope=33000,double ct=470e-12,double cb=22e-9,double cm=22e-9,double sourceR=0,double presenceResistance=0,double midR=25000.,double inputShunt=0.,double presenceCap=3e-9,double outputLoad=1e6,bool inputRC=false,double* portCurrent=nullptr){
  double a[6][7]{}; // slope, treble top, bass top, lower stack, wiper
  auto stamp=[&](int i,int j,double g,double h=0.){if(i>=0){a[i][i]+=g;a[i][6]+=h;}if(j>=0){a[j][j]+=g;a[j][6]-=h;}if(i>=0&&j>=0){a[i][j]-=g;a[j][i]-=g;}};
  auto cap=[&](int i,int j,double c,int k,double source=0.){double g=c/dt;stamp(i,j,g,g*(history[k]+source));};
@@ -28,6 +28,7 @@ struct ToneStack {
  }
  double result[6]{};for(int i=0;i<6;++i)for(int j=0;j<6;++j)result[i]+=inverse[i][j]*a[j][6];
  for(int i=0;i<6;++i)a[i][6]=result[i];
+ if(portCurrent)*portCurrent=(in-a[5][6])/std::max(1.,sourceR);
  history[0]=a[1][6]-a[5][6];history[1]=a[0][6]-a[2][6];history[2]=a[0][6]-a[3][6];if(pg>0)presenceCharge+=dt/presenceCap*pg*(a[rcNode][6]-presenceCharge);else presenceCharge=0;return a[4][6];
  }
 };
