@@ -82,7 +82,7 @@ jobs:
           #include <cmath>
           using namespace uhg;
           int main(){
-          auditPrecision=40; auditTable=0; auditOrientation=0; double a=auditAsym(20.),b=auditAsym(-20.); auditOrientation=1; if(!(a>0 && -b>a && std::abs(auditAsym(20.)+b)<1e-10 && std::abs(auditAsym(-20.)+a)<1e-10))return 3;
+          auditPrecision=40; auditTable=0; auditOrientation=0; double a=auditAsym(25.),b=auditAsym(-25.); auditOrientation=1; if(!(a>0 && -b>a && std::abs(auditAsym(25.)+b)<1e-10 && std::abs(auditAsym(-25.)+a)<1e-10))return 3;
           for(int k=1;k<=4;k++){auditTable=k; double err=0.;for(int d=0;d<2;d++)for(int i=0;i<=4000;i++){double v=i*.01,z=d?15.:24.,it=d?.017:.0105,rt=d?14.:25.,rk=d?700.:750.;err=std::max(err,std::abs(auditLookup(v,z,it,rt,rk)-auditZener(v,z,it,rt,rk)));}std::cerr<<"lookup "<<k<<" max current error A "<<err<<std::endl; if(err>0.001)return 4;}
           constexpr int fs=48000; constexpr double pi=3.141592653589793,dt=1./fs;
           std::cout<<"variant,era,gain,feel,input,frequency,us_per_sample,peak_attack,peak_sustain,peak_recovery";
