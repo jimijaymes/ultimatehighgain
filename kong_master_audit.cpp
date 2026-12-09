@@ -5,10 +5,10 @@
 using namespace uhg;
 int main(){
 constexpr double fs=48000,dt=1/fs,pi=3.141592653589793;
-std::cout<<"model,follower_swap,taper,master,wiper,gain,input_rms,f1,f2,plate_pp,follower_pp,era_pp,wiper_pp,out_pp,out_rms,imd3_db\n";
-for(int m=0;m<2;m++)for(int swap=0;swap<2;swap++)for(int taper=0;taper<2;taper++)for(double master:{.5,.75,1.})for(double gain:{.5,.75,1.})for(double input:{.1,.2,.4})for(auto f:{std::pair<int,int>{110,147},{1000,1200}}){
-Preamp p; auditSwap=swap; double pos=taper?audioPot(master):master;
-auto run=[&](double x){return p.process(x,300.,dt,m==0?PreampModel::Jose:PreampModel::Marshall,gain,.5,.5,.5,JoseEra::Open,false,gain,m==0?JoseArchitecture::HBE:JoseArchitecture::Stock,ColdBias::Native,CathodeBypass::Native,RectoVoice::EarlyRed,EVHVoice::Blue,false,1.,false,8,.5,true,false,false,false,false,false,2,pos);};
+std::cout<<"model,feel,era,master,wiper,gain,input_rms,f1,f2,plate_pp,follower_pp,era_pp,wiper_pp,out_pp,out_rms,imd3_db\n";
+for(int m=0;m<2;m++)for(int swap=0;swap<2;swap++)for(int taper=0;taper<4;taper++)for(double master:{.5,.75,1.})for(double gain:{.5,.75,1.})for(double input:{.1,.2,.4})for(auto f:{std::pair<int,int>{82,110},{110,147},{1000,1200}}){
+Preamp p; auditSwap=0; double pos=audioPot(master);
+auto run=[&](double x){return p.process(x,300.,dt,m==0?PreampModel::Jose:PreampModel::Marshall,gain,.5,.5,.5,static_cast<JoseEra>(taper),false,gain,m==0?JoseArchitecture::HBE:JoseArchitecture::Stock,ColdBias::Native,CathodeBypass::Native,RectoVoice::EarlyRed,EVHVoice::Blue,false,1.,false,8,.5,true,false,false,false,false,false,2,pos,swap!=0);};
 for(int n=0;n<fs*3;n++)run(0);
 auto sig=[&](int n){return input*(sin(2*pi*f.first*n/fs)+sin(2*pi*f.second*n/fs));};
 for(int n=0;n<fs;n++)run(sig(n));
