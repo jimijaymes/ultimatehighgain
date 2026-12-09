@@ -1,0 +1,21 @@
+name: Rectifier architecture tonal audit
+on:
+  push:
+    branches: [audit/recto-architecture-tonal]
+    paths: [.github/workflows/recto-tonal.yml]
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        voice: [0,1,2,3,4,5,6,7,8,9,10,11,12,13]
+        path: [0,1]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 recto_tonal_audit.cpp -o audit
+      - run: ./audit ${{ matrix.voice }} ${{ matrix.path }} > results.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recto-${{ matrix.voice }}-${{ matrix.path }}
+          path: results.csv
