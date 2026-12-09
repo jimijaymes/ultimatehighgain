@@ -41,16 +41,20 @@ jobs:
             return std::copysign((lo+hi)*.5,v);
           }
           inline double auditLookup(double v,double vz,double it,double rt,double rk){
-            if(!auditTable)return auditZener(v,vz,it,rt,rk);
+            if(!auditTable||std::abs(v)>40.)return auditZener(v,vz,it,rt,rk);
             struct Tables { double data[2][4][16385]={}; Tables(){int old=auditPrecision;auditPrecision=40;for(int d=0;d<2;++d)for(int k=0;k<4;++k){int n=256<<(2*k);for(int i=0;i<=n;++i)data[d][k][i]=auditZener(40.*i/n,d?15.:24.,d?.017:.0105,d?14.:25.,d?700.:750.);}auditPrecision=old;} };
             static const Tables tables;
             int k=auditTable-1,n=256<<(2*k),d=vz<20.;double x=std::min(40.,std::abs(v))*n/40.;int i=std::min(n-1,int(x));double a=tables.data[d][k][i],b=tables.data[d][k][i+1];return std::copysign(a+(b-a)*(x-i),v);
           }
           inline double auditAsym(double v){bool high=(v>=0.)!=bool(auditOrientation);return high?auditLookup(v,24.,.0105,25.,750.):auditLookup(v,15.,.017,14.,700.);}
-          inline int auditDiode=0;
+          inline int auditDiode=0; inline unsigned long long auditCalls=0;
           '''
           s=s.replace('enum class JoseEra',helper+'enum class JoseEra',1)
-          s=s.replace('return mode==JoseEra::Open?0.:auditDiode&&mode==JoseEra::Asymmetric?auditAsym(v):(knee(v-pos)-knee(-v-neg))/rd;', 'return mode==JoseEra::Open?0.:auditDiode&&mode==JoseEra::Zener20?auditLookup(v,24.,.0105,25.,750.):auditDiode&&mode==JoseEra::Zener12?auditLookup(v,15.,.017,14.,700.):auditDiode&&mode==JoseEra::Asymmetric?auditAsym(v):(knee(v-pos)-knee(-v-neg))/rd;')
+          old='return mode==JoseEra::Open?0.:(knee(v-pos)-knee(-v-neg))/rd;'
+          assert s.count(old)==2, 'Expected both Kong clipping paths'
+          new='if(mode==JoseEra::Open)return 0.; if(auditDiode){++auditCalls; if(mode==JoseEra::Zener20)return auditLookup(v,24.,.0105,25.,750.); if(mode==JoseEra::Zener12)return auditLookup(v,15.,.017,14.,700.); if(mode==JoseEra::Asymmetric)return auditAsym(v);} return (knee(v-pos)-knee(-v-neg))/rd;'
+          s=s.replace(old,new)
+          assert s.count('++auditCalls')==2 and old not in s
           Path('JoseClipAudit.h').write_text(s)
           s=Path('Preamp.h').read_text().replace('"JoseClip.h"','"JoseClipAudit.h"')
           a='afterPot,feelLoad);'
@@ -78,6 +82,8 @@ jobs:
           #include <cmath>
           using namespace uhg;
           int main(){
+          auditPrecision=40; auditTable=0; auditOrientation=0; double a=auditAsym(20.),b=auditAsym(-20.); auditOrientation=1; if(!(a>0 && -b>a && std::abs(auditAsym(20.)+b)<1e-10 && std::abs(auditAsym(-20.)+a)<1e-10))return 3;
+          for(int k=1;k<=4;k++){auditTable=k; double err=0.;for(int d=0;d<2;d++)for(int i=0;i<=4000;i++){double v=i*.01,z=d?15.:24.,it=d?.017:.0105,rt=d?14.:25.,rk=d?700.:750.;err=std::max(err,std::abs(auditLookup(v,z,it,rt,rk)-auditZener(v,z,it,rt,rk)));}std::cerr<<"lookup "<<k<<" max current error A "<<err<<std::endl; if(err>0.001)return 4;}
           constexpr int fs=48000; constexpr double pi=3.141592653589793,dt=1./fs;
           std::cout<<"variant,era,gain,feel,input,frequency,us_per_sample,peak_attack,peak_sustain,peak_recovery";
           for(int h=1;h<=15;h++)std::cout<<",H"<<h;
@@ -87,8 +93,10 @@ jobs:
           auto run=[&](double x){return p.process(x,300.,dt,PreampModel::Jose,gain,.5,.5,.5,static_cast<JoseEra>(std::min(era,3)),false,gain,JoseArchitecture::HBE,ColdBias::Native,CathodeBypass::Native,RectoVoice::EarlyRed,EVHVoice::Blue,false,1.,false,8,.5,true,false,false,false,false,false,2,1.,feel!=0);};
           for(int n=0;n<fs/2;n++)run(0);
           double re[15]={},im[15]={},peaks[3]={};
+          auditCalls=0;
           auto start=std::chrono::steady_clock::now();
           for(int n=0;n<fs;n++){double amp=n<fs/4?input*3:n<fs/2?input:input*.1;double y=run(amp*sqrt(2.)*sin(2*pi*freq*n/fs));int k=n<fs/4?0:n<fs/2?1:2;peaks[k]=std::max(peaks[k],std::abs(y));}
+          if((variant!=0 && auditCalls==0)||(variant==0 && auditCalls!=0))return 5;
           double us=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-start).count()/fs;
           for(int n=0;n<fs/2;n++)run(input*sqrt(2.)*sin(2*pi*freq*n/fs));
           for(int n=0;n<fs/2;n++){double y=run(input*sqrt(2.)*sin(2*pi*freq*n/fs));for(int h=1;h<=15;h++){re[h-1]+=y*cos(2*pi*h*freq*n/fs);im[h-1]+=y*sin(2*pi*h*freq*n/fs);}}
@@ -108,6 +116,10 @@ jobs:
               for e in ['1','2','3','4']:
                   a=[x for x in r if x['variant']==v and x['era']==e]
                   print('variant',v,'era',e,'median us',statistics.median(float(x['us_per_sample']) for x in a))
+          keys=['era','gain','feel','input','frequency']
+          base={tuple(x[k] for k in keys):x for x in r if x['variant']=='0'}
+          for e in ['1','2','3','4']:
+              assert any(abs(float(x['peak_sustain'])-float(base[tuple(x[k] for k in keys)]['peak_sustain']))>1e-4 for x in r if x['variant']=='2' and x['era']==e), 'No experimental signal change in era '+e
           for x in r:
               if x['gain'] in ['0.1','0.3','0.5','1'] and x['feel']=='0' and x['input']=='0.2' and x['frequency']=='1000': print(x)
           PY
