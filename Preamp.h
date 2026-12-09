@@ -437,11 +437,11 @@ struct Preamp {
  // Ascending capacitance order; additional values are generic modification options.
  const double caps[]={0.,100e-12,220e-12,470e-12,1e-9,2.2e-9,4.7e-9,5e-9};
  const double native=(model==PreampModel::Marshall||arch==JoseArchitecture::Stock)?470e-12:0.; // provisional until individual layouts are traced
- double bright=first&&(model==PreampModel::Marshall||model==PreampModel::Jose)?(brightMode==8?native:caps[std::clamp(brightMode,0,7)]):0.;
+ double bright=first&&(model==PreampModel::Marshall||model==PreampModel::Jose)?(brightMode==9?270e-12:brightMode==8?native:caps[std::clamp(brightMode,0,7)]):0.;
  const bool revF=isRecto(model)&&(model==PreampModel::RectoOrange||model==PreampModel::RectoRed);
  if(rectoRaw(recto)&&first){p.stages[i].seriesR=1100000.;p.stages[i].peakC=82e-12;}
  if((revF||rectoRaw(recto)||model==PreampModel::Peavey5150)&&first)bright=1e-9;
- if(modernJose&&(first||second)){const int selection=second?kongBright2:brightMode;bright=selection==8?1000e-12:selection==5?2700e-12:caps[std::clamp(selection,0,7)];}
+ if(modernJose&&(first||second)){const int selection=second?kongBright2:brightMode;bright=selection==9?270e-12:selection==8?1000e-12:selection==5?2700e-12:caps[std::clamp(selection,0,7)];}
  double sourceR=0.; if((model==PreampModel::Peavey5150||modernJose)&&i>0){const auto& prev=p.stages[i-1];sourceR=nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
   // Gain 2 precedes the series peaker, rather than following it.
