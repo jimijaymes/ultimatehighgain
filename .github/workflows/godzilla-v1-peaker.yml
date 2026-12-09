@@ -1,0 +1,100 @@
+name: Godzilla V1 peaker isolation and low-cut waveform audit 0396
+on:
+  push:
+    branches: [audit/godzilla-lowcut-waveform-0396]
+jobs:
+  isolate:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cold: [0, 1]
+        feel: [0, 1]
+        rate: [48000, 192000]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - <<'PY'
+          p='Preamp.h'
+          s=open(p).read()
+          def edit(a,b):
+              global s
+              assert s.count(a)==1,(a,s.count(a))
+              s=s.replace(a,b,1)
+          edit('struct PreampStage { AuditAA aa;', '''inline double auditEarly=0.,auditFinal=0.,auditPeak=0.;
+          inline int auditIdx=-1,auditLast=-2,auditLoad=0;
+          struct PreampStage { AuditAA aa;
+          double ai=0.,an=0.,aw=0.,ag=0.,ap=0.,ak=0.,aiGrid=0.,apeak=0.;''')
+          edit('in=aa.run(in,dt,aaStageFc());if(koren)eco=false;', 'ai=in; in=aa.run(in,dt,aaStageFc());if(koren)eco=false;')
+          edit('const double gd=1./68000., threshold=cath+.5;', 'const double gd=(auditLoad&&auditIdx==auditLast)?0.:1./68000., threshold=cath+.5;')
+          edit('gridHistory=vg;','gridHistory=vg; an=n; aw=w; ag=vg; apeak=peak; aiGrid=std::max(0.,vg-threshold)*gd;')
+          edit('double plate=supply-i*s.rp;const double plateTau=', 'ak=cath; double plate=supply-i*s.rp; ap=plate; const double plateTau=')
+          edit('return plateFiltered;}return plate;', 'ap=plateFiltered;return plateFiltered;}return plate;')
+          edit('std::array<PreampStage,5> stages{};', 'double auditFollower=0.,auditWiper=0.; std::array<PreampStage,5> stages{};')
+          edit('const bool afterPot=modernJose&&(first||second);','''const bool afterPot=modernJose&&(first||second);
+          if(modernJose){auditIdx=i; auditLast=p.count-1;
+          if(first&&auditEarly>0.)p.stages[i].cc=auditEarly;
+          if(kongFinal&&auditFinal>0.)p.stages[i].cc=auditFinal;
+          if(kongFinal&&auditPeak>=0.)p.stages[i].peakC=auditPeak;}''')
+          edit('return tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,1e6);','auditFollower=follower;auditWiper=w;return tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,1e6);')
+          open(p,'w').write(s)
+          PY
+          cat > isolate.cpp <<'CPP'
+          #define UHG_ISOLATION
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <cmath>
+          using namespace uhg;
+          int main(int argc,char** argv){
+            int cold=atoi(argv[1]),feel=atoi(argv[2]),fs=atoi(argv[3]);
+            auditEarly=atof(argv[4])*1e-9;auditFinal=atof(argv[5])*1e-9;auditPeak=atof(argv[6])*1e-12;auditLoad=atoi(argv[7]);
+            double level=atof(argv[8]),g2=atof(argv[9]),trim=atof(argv[10]);int mode=atoi(argv[11]),N=fs/10;
+            Engine e;e.oversampling=1;e.controls.linkPower=false;e.controls.power=PowerModel::Marshall;
+            e.controls.preamp=PreampModel::Jose;e.controls.joseArchitecture=JoseArchitecture::HBE;
+            e.controls.joseStageMode=0;e.controls.joseExtraStage=false;e.controls.joseAdd=cold;
+            e.controls.joseEra=JoseEra::Open;e.controls.kongTight=feel;e.controls.kongSmooth=false;
+            e.controls.gain=1.;e.controls.joseGain2=g2;e.controls.kongTrim=trim;
+            e.controls.brightMode=0;e.controls.kongBright2=0;e.controls.master=.65;e.prepare(fs);
+            std::cout<<std::setprecision(12)<<"sample,input,v1a_grid,v1a_plate,v1b_grid,v1b_plate,coupling_node,peaker_in,peaker_voltage,final_grid,final_cath,final_plate,grid_current,follower,wiper,output,rail\n";
+            for(int i=0;i<10*N;++i){
+              int j=i%N; double t=double(j)/fs;constexpr double k=6.283185307179586;
+              double x=level*(mode==0?std::sqrt(2.)*sin(k*110*t):mode==1?std::sqrt(2.)*sin(k*1000*t):(sin(k*110*t)+.55*sin(k*1000*t))/sqrt((1.+.55*.55)/2.));
+              double out=e.processPreampOnly(x/5.493063);
+              if(i>=9*N){auto& a=e.preamp.stages[0];auto& b=e.preamp.stages[1];auto& c=e.preamp.stages[auditLast];std::cout<<j<<","<<x<<","<<a.ag<<","<<a.ap<<","<<b.ag<<","<<b.ap<<","<<c.an<<","<<c.aw<<","<<c.apeak<<","<<c.ag<<","<<c.ak<<","<<c.ap<<","<<c.aiGrid<<","<<e.preamp.auditFollower<<","<<e.preamp.auditWiper<<","<<out<<","<<e.preamp.hbeDriverRail<<"\n";}
+            }
+          }
+          CPP
+          g++ -O3 -std=c++17 isolate.cpp -o /tmp/isolate
+          python3 -m pip install numpy
+      - run: |
+          mkdir traces
+          cat > audit.py <<'PY'
+          import numpy as np, subprocess, csv, sys
+          cold,feel,fs=map(int,sys.argv[1:])
+          rows=[]
+          cases=[('native',0,0,-1,0),('early22',22,0,-1,0),('early1',1,0,-1,0),('final22',0,22,-1,0),('final2p2',0,2.2,-1,0),('final1',0,1,-1,0),('peak0',0,0,0,0),('peak100',0,0,100,0),('peak1000',0,0,1000,0),('linear_grid',0,0,-1,1),('linear_grid_peak100',0,0,100,1),('linear_grid_peak1000',0,0,1000,1),('linear_grid_final22',0,22,-1,1),('linear_grid_final2p2',0,2.2,-1,1)]
+          for level,gain,trim,mode in [(.05,.4,.79,2),(.2,.4,.79,0),(.2,.4,.79,1),(.2,.4,.79,2),(.2,.75,.79,2),(.2,.75,.45,2),(.8,.75,.79,2)]:
+              for name,early,final,peak,load in cases:
+                  tag=f'L{level}_G{gain}_T{trim}_M{mode}_{name}'
+                  path='traces/'+tag+'.csv'
+                  with open(path,'w') as f:subprocess.run(['/tmp/isolate',*map(str,[cold,feel,fs,early,final,peak,load,level,gain,trim,mode])],stdout=f,check=True)
+                  d=np.genfromtxt(path,delimiter=',',names=True)
+                  for node in d.dtype.names[1:]:
+                      a=d[node];x=a-a.mean();h=np.fft.rfft(x)*2/len(x);m=np.abs(h);f=np.arange(len(h))*10
+                      base=max(np.hypot(m[11] if mode!=1 else 0,m[100] if mode!=0 else 0),1e-15)
+                      mask=(f>=20)&(f<=10000)
+                      if mode!=1:mask[::11]=False
+                      if mode!=0:mask[::100]=False
+                      harm=np.array([m[k*(11 if mode==0 else 100)] for k in range(2,10)])
+                      rows.append([tag,node,a.mean(),np.std(a),x.max(),x.min(),np.angle(h[11]),np.angle(h[100]),*list(harm/base),np.linalg.norm(m[mask])/base,np.linalg.norm(m[(f>=3000)&(f<=10000)])/base,np.mean(d['grid_current']>0),np.max(d['grid_current'])])
+          with open('summary.csv','w') as f:
+              w=csv.writer(f);w.writerow(['case','node','dc','rms_ac','pos_peak','neg_peak','phase110','phase1000',*['H'+str(k)+'_norm' for k in range(2,10)],'nonharmonic_norm','HF3to10k_norm','grid_conduction_fraction','grid_current_peak']);w.writerows(rows)
+          PY
+          python3 audit.py ${{ matrix.cold }} ${{ matrix.feel }} ${{ matrix.rate }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v1-peaker-cold${{ matrix.cold }}-feel${{ matrix.feel }}-rate${{ matrix.rate }}
+          path: |
+            summary.csv
+            traces/
