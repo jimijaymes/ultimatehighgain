@@ -1,4 +1,4 @@
-name: Kong diode extended validation
+name: Kong lookup and asymmetric audit
 on:
   push:
     branches: [audit/0387-kong-master-nodes]
@@ -26,7 +26,8 @@ jobs:
               r=rt-a/it
               def voltage(i): return v+r*(i-it)+a*math.log(i/it)+.65+.052*math.log(i/.001)
               print(name, 'fit', [(i,round(voltage(i),3)) for i in [1e-6,1e-5,1e-4,.00025,.001,.005,.01]])
-          helper='''inline int auditPrecision=18;
+          helper='''inline int auditPrecision=18,auditTable=0,auditOrientation=0;
+          inline double auditZener(double,double,double,double,double);
           inline double auditZener(double v,double vz,double it,double rt,double rk){
             const double a=(rk-rt)/(4000.-1./it),r=rt-a/it;
             // Monotone log-current approximation with smooth zero-current continuation.
@@ -39,10 +40,17 @@ jobs:
             for(int j=0;j<auditPrecision;++j){double i=(lo+hi)*.5;if(offset+r*i+b*std::log(i+i0)>x)hi=i;else lo=i;}
             return std::copysign((lo+hi)*.5,v);
           }
+          inline double auditLookup(double v,double vz,double it,double rt,double rk){
+            if(!auditTable)return auditZener(v,vz,it,rt,rk);
+            struct Tables { double data[2][4][16385]={}; Tables(){int old=auditPrecision;auditPrecision=40;for(int d=0;d<2;++d)for(int k=0;k<4;++k){int n=256<<(2*k);for(int i=0;i<=n;++i)data[d][k][i]=auditZener(40.*i/n,d?15.:24.,d?.017:.0105,d?14.:25.,d?700.:750.);}auditPrecision=old;} };
+            static const Tables tables;
+            int k=auditTable-1,n=256<<(2*k),d=vz<20.;double x=std::min(40.,std::abs(v))*n/40.;int i=std::min(n-1,int(x));double a=tables.data[d][k][i],b=tables.data[d][k][i+1];return std::copysign(a+(b-a)*(x-i),v);
+          }
+          inline double auditAsym(double v){bool high=(v>=0.)!=bool(auditOrientation);return high?auditLookup(v,24.,.0105,25.,750.):auditLookup(v,15.,.017,14.,700.);}
           inline int auditDiode=0;
           '''
           s=s.replace('enum class JoseEra',helper+'enum class JoseEra',1)
-          s=s.replace('return mode==JoseEra::Open?0.:(knee(v-pos)-knee(-v-neg))/rd;', 'return mode==JoseEra::Open?0.:auditDiode&&mode==JoseEra::Zener20?auditZener(v,24.,.0105,25.,750.):auditDiode&&mode==JoseEra::Zener12?auditZener(v,15.,.017,14.,700.):(knee(v-pos)-knee(-v-neg))/rd;')
+          s=s.replace('return mode==JoseEra::Open?0.:auditDiode&&mode==JoseEra::Asymmetric?auditAsym(v):(knee(v-pos)-knee(-v-neg))/rd;', 'return mode==JoseEra::Open?0.:auditDiode&&mode==JoseEra::Zener20?auditLookup(v,24.,.0105,25.,750.):auditDiode&&mode==JoseEra::Zener12?auditLookup(v,15.,.017,14.,700.):auditDiode&&mode==JoseEra::Asymmetric?auditAsym(v):(knee(v-pos)-knee(-v-neg))/rd;')
           Path('JoseClipAudit.h').write_text(s)
           s=Path('Preamp.h').read_text().replace('"JoseClip.h"','"JoseClipAudit.h"')
           a='afterPot,feelLoad);'
@@ -61,8 +69,6 @@ jobs:
           PY
           sed 's/for(int m=0;m<2;m++)/for(int m=0;m<2;m++)/; s/auditSwap=0;/auditSwap=0; auditDiode=m; /; s/m==0?PreampModel::Jose:PreampModel::Marshall/PreampModel::Jose/; s/m==0?JoseArchitecture::HBE:JoseArchitecture::Stock/JoseArchitecture::HBE/' kong_master_audit.cpp > kong_diode_audit.cpp
           g++ -O3 -std=c++17 kong_diode_audit.cpp -o kong_master_audit_bin
-      - name: Measure
-        run: ./kong_master_audit_bin > results.csv
       - name: Harmonics transient and CPU
         run: |
           cat > extended.cpp <<'CPP'
@@ -76,9 +82,9 @@ jobs:
           std::cout<<"variant,era,gain,feel,input,frequency,us_per_sample,peak_attack,peak_sustain,peak_recovery";
           for(int h=1;h<=15;h++)std::cout<<",H"<<h;
           std::cout<<"\n";
-          for(int variant:{0,1,2})for(int era:{0,1,2})for(double gain:{.1,.2,.3,.4,.5,.75,1.})for(int feel:{0,1})for(double input:{.1,.2,.4})for(int freq:{82,1000}){
-          Preamp p; auditDiode=variant!=0; auditPrecision=variant==2?40:18;
-          auto run=[&](double x){return p.process(x,300.,dt,PreampModel::Jose,gain,.5,.5,.5,static_cast<JoseEra>(era),false,gain,JoseArchitecture::HBE,ColdBias::Native,CathodeBypass::Native,RectoVoice::EarlyRed,EVHVoice::Blue,false,1.,false,8,.5,true,false,false,false,false,false,2,1.,feel!=0);};
+          for(int variant:{0,1,2,3,4,5,6})for(int era:{1,2,3,4})for(double gain:{.1,.5,1.})for(int feel:{0,1})for(double input:{.2,.4})for(int freq:{82,1000}){
+          Preamp p; auditDiode=variant!=0; auditPrecision=variant>=2?40:18; auditTable=variant>=3?variant-2:0; auditOrientation=era==4;
+          auto run=[&](double x){return p.process(x,300.,dt,PreampModel::Jose,gain,.5,.5,.5,static_cast<JoseEra>(std::min(era,3)),false,gain,JoseArchitecture::HBE,ColdBias::Native,CathodeBypass::Native,RectoVoice::EarlyRed,EVHVoice::Blue,false,1.,false,8,.5,true,false,false,false,false,false,2,1.,feel!=0);};
           for(int n=0;n<fs/2;n++)run(0);
           double re[15]={},im[15]={},peaks[3]={};
           auto start=std::chrono::steady_clock::now();
@@ -98,46 +104,16 @@ jobs:
           python3 - <<'PY'
           import csv,statistics
           r=list(csv.DictReader(open('extended.csv')))
-          for v in ['0','1','2']:
-              for e in ['0','1','2']:
+          for v in ['0','1','2','3','4','5','6']:
+              for e in ['1','2','3','4']:
                   a=[x for x in r if x['variant']==v and x['era']==e]
                   print('variant',v,'era',e,'median us',statistics.median(float(x['us_per_sample']) for x in a))
           for x in r:
               if x['gain'] in ['0.1','0.3','0.5','1'] and x['feel']=='0' and x['input']=='0.2' and x['frequency']=='1000': print(x)
-          PY
-      - name: Stage response and independent gain controls
-        run: |
-          cat > stage.cpp <<'CPP'
-          #include "PreampAudit.h"
-          #include <iostream>
-          #include <cmath>
-          using namespace uhg;
-          int main(){
-          constexpr int fs=48000;constexpr double pi=3.141592653589793,dt=1./fs;
-          std::cout<<"gain1,gain2,feel,era,input,freq,stage,plate_dc,grid_dc,cath_dc,rail_dc,plate_fund,grid_fund,cath_fund,output_fund\n";
-          for(double g1:{.1,.3,.5,.75,1.})for(double g2:{.1,.3,.5,.75,1.})for(int feel:{0,1})for(int era:{0,1,2})for(double amp:{.001,.2})for(int freq:{40,60,82,100,150,250,500,1000,2000,4000,8000,12000}){
-          Preamp p; auditDiode=1; auditPrecision=40;
-          auto run=[&](double x){return p.process(x,300.,dt,PreampModel::Jose,g1,.5,.5,.5,static_cast<JoseEra>(era),false,g2,JoseArchitecture::HBE,ColdBias::Native,CathodeBypass::Native,RectoVoice::EarlyRed,EVHVoice::Blue,false,1.,false,8,.5,true,false,false,false,false,false,2,1.,feel!=0);};
-          for(int n=0;n<fs/2;n++)run(0);
-          double dc[3][4];for(int j=0;j<3;j++){dc[j][0]=auditStagePlate[j];dc[j][1]=auditStageGrid[j];dc[j][2]=auditStageCath[j];dc[j][3]=auditStageRail[j];}
-          for(int n=0;n<fs/4;n++)run(amp*sqrt(2.)*sin(2*pi*freq*n/fs));
-          double re[3][4]={},im[3][4]={};
-          for(int n=0;n<fs/4;n++){double t=2*pi*freq*n/fs,y=run(amp*sqrt(2.)*sin(t));for(int j=0;j<3;j++){double v[]={auditStagePlate[j],auditStageGrid[j],auditStageCath[j],y};for(int k=0;k<4;k++){re[j][k]+=v[k]*cos(t);im[j][k]+=v[k]*sin(t);}}}
-          for(int j=0;j<3;j++){std::cout<<g1<<','<<g2<<','<<feel<<','<<era<<','<<amp<<','<<freq<<','<<j+1;for(double x:dc[j])std::cout<<','<<x;for(int k=0;k<4;k++)std::cout<<','<<hypot(re[j][k],im[j][k])*sqrt(2.)/(fs/4);std::cout<<std::endl;}
-          }}
-          CPP
-          g++ -O3 -std=c++17 stage.cpp -o stage
-          ./stage > stage.csv
-          python3 - <<'PY'
-          import csv
-          for x in csv.DictReader(open('stage.csv')):
-              if x['gain1']=='1' and x['gain2']=='1' and x['era']=='0' and x['input']=='0.001' and x['freq'] in ['82','1000']: print(x)
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: kong-diode-character
           path: |
-            results.csv
             extended.csv
-            stage.csv
