@@ -1,0 +1,40 @@
+name: Godzilla Gain 2 isolation
+on:
+  push:
+    branches: [audit/godzilla-gain2-targeted]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [baseline, old-peaker, no-source, fixed-trim, no-stopper, old-miller, no-peaker]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - "${{ matrix.trial }}" <<'PY'
+          import sys
+          p='Preamp.h'
+          s=open(p).read()
+          t=sys.argv[1]
+          changes={
+            'old-peaker':('const bool afterPot=modernJose&&(first||second);','const bool afterPot=modernJose&&first;'),
+            'no-source':('if((model==PreampModel::Peavey5150||modernJose)&&i>0)','if(model==PreampModel::Peavey5150&&i>0)'),
+            'fixed-trim':('p.stages[i].rg=joseAdd?1./(1./trim+1./470000.):trim;','p.stages[i].rg=joseAdd?1./(1./trim+1./470000.):1e6;'),
+            'no-stopper':('c.seriesR=470000.;','c.seriesR=470000.;c.stopR=1.;'),
+            'old-miller':('1.6e-12+.7e-12+1.7e-12*(1.+av)','2.3e-12+2.4e-12*(1.+av)'),
+            'no-peaker':('c.seriesR=470000.;','c.seriesR=1.;c.peakC=0.;')
+          }
+          if t in changes:
+            a,b=changes[t]
+            assert a in s,t
+            s=s.replace(a,b,1)
+          open(p,'w').write(s)
+          PY
+          g++ -O3 -std=c++17 -DUHG_HAS_BRIGHT2 -DUHG_MODERN gain2_targeted.cpp -o /tmp/gain2
+          /tmp/gain2 0 0 > result.csv
+          head -n 5 result.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gain2-${{ matrix.trial }}
+          path: result.csv
