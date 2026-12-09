@@ -1,0 +1,42 @@
+name: Chupacabra presence comparison
+on:
+  push:
+    branches: [audit/0389-chupa-presence]
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cat > compare.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <cstdlib>
+          using namespace uhg;
+          int main(int argc,char**argv){
+          int m=atoi(argv[1]);constexpr int fs=48000,N=24000;constexpr double pi=3.141592653589793;
+          std::cout<<"model,presence,resonance,nfb,pc,rc,input,freq,fund,thd,peak,finite\n";
+          for(double p:{0.,.25,.5,.75,1.})for(double r:{0.,.3,.5,1.})for(double nfb:{0.,.75,1.})for(double pc:{100e-9,330e-9,470e-9,1e-6})for(double rc:{470e-12,2.2e-9,4.7e-9,6.8e-9}){
+          if(m!=0&&(nfb!=.75||pc!=100e-9||rc!=4.7e-9))continue;
+          if(m==0&&(pc!=100e-9||rc!=4.7e-9)&&(nfb!=.75||p!=.5||r!=.5))continue;
+          for(double amp:{.01,.775,4.})for(int f:{40,82,200,500,1000,2000,4000,8000}){
+          Engine e;e.controls.powerOnly=true;e.controls.linkPower=false;e.controls.power=m<2?PowerModel::Marshall:m==2?PowerModel::EVH:PowerModel::RectoVintage;e.controls.marshallModern=m==0;e.controls.modernNfb=nfb;e.controls.modernPresenceC=pc;e.controls.modernResonanceC=rc;e.controls.presence=p;e.controls.resonance=r;e.controls.master=.5;e.prepare(fs);
+          auto run=[&](int i){e.process(amp*sqrt(2.)*sin(2*pi*f*i/fs)/5.493063);return e.fb;};
+          for(int i=0;i<N;i++)run(i);
+          double a[16]={},b[16]={},peak=0;bool finite=true;int K=std::min(15,23999/f);
+          for(int i=0;i<N;i++){double y=run(i);finite&=std::isfinite(y);peak=std::max(peak,std::abs(y));for(int k=1;k<=K;k++){double t=2*pi*f*k*i/fs;a[k]+=y*cos(t);b[k]+=y*sin(t);}}
+          double fund=hypot(a[1],b[1])*sqrt(2.)/N,h=0;for(int k=2;k<=K;k++)h+=a[k]*a[k]+b[k]*b[k];
+          std::cout<<m<<','<<p<<','<<r<<','<<nfb<<','<<pc<<','<<rc<<','<<amp<<','<<f<<','<<fund<<','<<sqrt(h)*sqrt(2.)/N/std::max(1e-15,fund)<<','<<peak<<','<<finite<<'\n';
+          }}}
+          CPP
+          g++ -O3 -std=c++17 compare.cpp -o compare
+          ./compare ${{ matrix.model }} > comparison.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chupa-compare-${{ matrix.model }}
+          path: comparison.csv
