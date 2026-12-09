@@ -34,9 +34,9 @@ jobs:
           s=s.replace(a,'if(clipping&&postEQ)v=modernJose?kongEra.process(v,dt,era,volume):jose.process(v,dt,era,volume);auditEra=0.;auditWiper=v*wiper;return v*wiper;')
           Path('PreampAudit.h').write_text(s)
           PY
-          g++ -O3 -std=c++17 kong_master_audit.cpp -o audit
+          g++ -O3 -std=c++17 kong_master_audit.cpp -o kong_master_audit_bin
       - name: Measure
-        run: ./audit > results.csv
+        run: ./kong_master_audit_bin > results.csv
       - uses: actions/upload-artifact@v4
         if: always()
         with:
