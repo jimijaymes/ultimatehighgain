@@ -1,0 +1,97 @@
+name: Kong gain feel bright coherent audit
+on:
+  push:
+    branches: [audit/0387-kong-master-nodes]
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instrument diagnostic copies
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('JoseClip.h').read_text()
+          s=s.replace('namespace uhg {','namespace uhg {\ninline double auditStagePlate[5]={},auditStageGrid[5]={},auditStageCath[5]={},auditStageRail[5]={}; inline int auditSwap=0; inline double auditPlate=0,auditFollower=0,auditEra=0,auditWiper=0;',1)
+          a='return t==0.?0.:wiper(v);'
+          assert a in s
+          s=s.replace(a,'auditFollower=follower; auditEra=v; auditWiper=wiper(v); '+a)
+          # Diagnostic-only diode curves: inverse I-V lookup, fitted to datasheet impedance limits.
+          import math
+          for name,v,it,rt,rk in [('z24',24,.0105,25,750),('z15',15,.017,14,700)]:
+              ik=.00025
+              a=(rk-rt)/(1/ik-1/it)
+              r=rt-a/it
+              def voltage(i): return v+r*(i-it)+a*math.log(i/it)+.65+.052*math.log(i/.001)
+              print(name, 'fit', [(i,round(voltage(i),3)) for i in [1e-6,1e-5,1e-4,.00025,.001,.005,.01]])
+          helper='''inline int auditPrecision=18,auditTable=0,auditOrientation=0;
+          inline double auditZener(double,double,double,double,double);
+          inline double auditZener(double v,double vz,double it,double rt,double rk){
+            const double a=(rk-rt)/(4000.-1./it),r=rt-a/it;
+            // Monotone log-current approximation with smooth zero-current continuation.
+            const double b=a+.052, i0=1e-9;
+            const double offset=vz-r*it-a*std::log(it)+.65-.052*std::log(.001);
+            const double x=std::abs(v);
+            const double base=offset+b*std::log(i0);
+            if(x<=base)return 0.;
+            double lo=0.,hi=.1;
+            for(int j=0;j<auditPrecision;++j){double i=(lo+hi)*.5;if(offset+r*i+b*std::log(i+i0)>x)hi=i;else lo=i;}
+            return std::copysign((lo+hi)*.5,v);
+          }
+          inline double auditLookup(double v,double vz,double it,double rt,double rk){
+            if(!auditTable)return auditZener(v,vz,it,rt,rk);
+            struct Tables { double data[2][4][16385]={}; Tables(){int old=auditPrecision;auditPrecision=40;for(int d=0;d<2;++d)for(int k=0;k<4;++k){int n=256<<(2*k);for(int i=0;i<=n;++i)data[d][k][i]=auditZener(40.*i/n,d?15.:24.,d?.017:.0105,d?14.:25.,d?700.:750.);}auditPrecision=old;} };
+            static const Tables tables;
+            int k=auditTable-1,n=256<<(2*k),d=vz<20.;double x=std::min(40.,std::abs(v))*n/40.;int i=std::min(n-1,int(x));double a=tables.data[d][k][i],b=tables.data[d][k][i+1];return std::copysign(a+(b-a)*(x-i),v);
+          }
+          inline double auditAsym(double v){bool high=(v>=0.)!=bool(auditOrientation);return high?auditLookup(v,24.,.0105,25.,750.):auditLookup(v,15.,.017,14.,700.);}
+          inline int auditDiode=0;
+          '''
+          s=s.replace('enum class JoseEra',helper+'enum class JoseEra',1)
+          s=s.replace('return mode==JoseEra::Open?0.:auditDiode&&mode==JoseEra::Asymmetric?auditAsym(v):(knee(v-pos)-knee(-v-neg))/rd;', 'return mode==JoseEra::Open?0.:auditDiode&&mode==JoseEra::Zener20?auditLookup(v,24.,.0105,25.,750.):auditDiode&&mode==JoseEra::Zener12?auditLookup(v,15.,.017,14.,700.):auditDiode&&mode==JoseEra::Asymmetric?auditAsym(v):(knee(v-pos)-knee(-v-neg))/rd;')
+          Path('JoseClipAudit.h').write_text(s)
+          s=Path('Preamp.h').read_text().replace('"JoseClip.h"','"JoseClipAudit.h"')
+          a='afterPot,feelLoad);'
+          assert a in s
+          s=s.replace(a,a+'auditPlate=v; auditStagePlate[i]=v; auditStageGrid[i]=stages[i].gridHistory; auditStageCath[i]=stages[i].cath; auditStageRail[i]=(i<2?hbeRail:hbeDriverRail);')
+          a='if(modernJose){\n  constexpr double portR'
+          assert a in s
+          s=s.replace(a,'if((modernJose&&!auditSwap)||(stockMarshall&&auditSwap)){\n  constexpr double portR')
+          a='if(modernJose||stockMarshall)hbeFollowerCurrent=follower/100000.;'
+          assert a in s
+          s=s.replace(a,'auditFollower=follower;'+a)
+          a='if(clipping&&postEQ)v=modernJose?kongEra.process(v,dt,era,volume):jose.process(v,dt,era,volume);return v*wiper;'
+          assert a in s
+          s=s.replace(a,'if(clipping&&postEQ)v=modernJose?kongEra.process(v,dt,era,volume):jose.process(v,dt,era,volume);auditEra=0.;auditWiper=v*wiper;return v*wiper;')
+          Path('PreampAudit.h').write_text(s)
+          PY
+      - name: Coherent response and gain interaction
+        run: |
+          cat > gainfeel.cpp <<'CPP'
+          #include "PreampAudit.h"
+          #include <iostream>
+          #include <cmath>
+          using namespace uhg;
+          int main(){
+          constexpr int fs=48000; constexpr double pi=3.141592653589793,dt=1./fs;
+          std::cout<<"g1,g2,feel,bright1,bright2,input,freq,node,dc,fund,rms,peak,thd\n";
+          for(double g1:{.1,.3,.5,.75,1.})for(double g2:{.1,.3,.5,.75,1.})for(int feel:{0,1})for(int b1:{0,8,5})for(int b2:{0,8,5})for(double amp:{.0001,.2})for(int f:{40,60,82,100,150,250,500,1000,2000,4000,8000}){
+          Preamp p;
+          auto run=[&](double x){return p.process(x,300.,dt,PreampModel::Jose,g1,.5,.5,.5,JoseEra::Open,false,g2,JoseArchitecture::HBE,ColdBias::Native,CathodeBypass::Native,RectoVoice::EarlyRed,EVHVoice::Blue,false,1.,false,b1,.5,true,false,false,false,false,false,2,1.,feel!=0,255,.67,b2);};
+          for(int n=0;n<fs/2;n++)run(0.);
+          for(int n=0;n<fs/2;n++)run(amp*sqrt(2.)*sin(2*pi*f*n/fs));
+          double sum[10]={},sq[10]={},re[10]={},im[10]={},lo[10],hi[10];for(int j=0;j<10;j++){lo[j]=1e9;hi[j]=-1e9;}
+          const int N=fs/2;
+          for(int n=0;n<N;n++){double a=2*pi*f*n/fs,y=run(amp*sqrt(2.)*sin(a));double v[10]={auditStageGrid[0],auditStagePlate[0],auditStageCath[0],auditStageGrid[1],auditStagePlate[1],auditStageCath[1],auditStageGrid[2],auditStagePlate[2],auditStageCath[2],y};for(int j=0;j<10;j++){sum[j]+=v[j];sq[j]+=v[j]*v[j];re[j]+=v[j]*cos(a);im[j]+=v[j]*sin(a);lo[j]=std::min(lo[j],v[j]);hi[j]=std::max(hi[j],v[j]);}}
+          for(int j=0;j<10;j++){double dc=sum[j]/N,rms=sqrt(std::max(0.,sq[j]/N-dc*dc)),fund=sqrt(2.)*hypot(re[j],im[j])/N;std::cout<<g1<<','<<g2<<','<<feel<<','<<b1<<','<<b2<<','<<amp<<','<<f<<','<<j<<','<<dc<<','<<fund<<','<<rms<<','<<hi[j]-lo[j]<<','<<sqrt(std::max(0.,rms*rms-fund*fund))/std::max(1e-15,fund)<<'\n';}
+          }}
+          CPP
+          g++ -O3 -std=c++17 gainfeel.cpp -o gainfeel
+          ./gainfeel > gainfeel.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kong-gain-feel-bright
+          path: gainfeel.csv
