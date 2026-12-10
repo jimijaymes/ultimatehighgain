@@ -1,0 +1,16 @@
+name: Godzilla front boost trial
+on:
+  push:
+    branches: [audit/godzilla-front-boost]
+    paths: ['godzilla_front.cpp','Preamp.h','.github/workflows/godzilla-front.yml']
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread godzilla_front.cpp -o godzilla_front
+      - run: ./godzilla_front > front.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godzilla-front
+          path: front.csv
