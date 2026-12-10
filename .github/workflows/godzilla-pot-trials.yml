@@ -1,0 +1,16 @@
+name: Godzilla pot trials
+on:
+  push:
+    branches: [audit/godzilla-front-boost]
+    paths: ['godzilla_pot_trials.cpp','.github/workflows/godzilla-pot-trials.yml']
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread godzilla_pot_trials.cpp -o pots
+      - run: ./pots > stages.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godzilla-pot-trials
+          path: stages.csv
