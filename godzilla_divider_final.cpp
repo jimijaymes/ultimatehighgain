@@ -6,7 +6,7 @@ using namespace uhg;
 int main(){
 std::cout<<"series,grid,cap,cold,extra,g1,g2,hz,drive,stage,rms,fund,thd,h2,h3,h4,h5,gridRms,cathMean\n";
 for(bool cold:{false,true})for(bool extra:{false,true})for(double series:{470e3,680e3,1e6,400e3,350e3,300e3,250e3})for(double grid:{213e3,100e3,150e3,220e3,470e3,1e6})for(double cap:{1e-9,2.2e-9,4.7e-9}){
-if(cold||!extra){if(series!=1e6||grid!=1e6||cap!=2.2e-9)continue;}else if(!((series==470e3&&(grid==213e3||grid==100e3||grid==150e3))||(series==680e3&&grid==220e3)||(series==1e6&&grid==1e6)||(series<=400e3&&grid==220e3* (500e3-series)/(220e3+500e3-series)))){if(!(series<=400e3&&grid==150e3))continue;}
+if(!extra){if(series!=1e6||grid!=1e6||cap!=2.2e-9)continue;}else if(!((series==470e3&&(grid==213e3||grid==100e3||grid==150e3))||(series==680e3&&grid==220e3)||(series==1e6&&grid==1e6)||(series<=400e3&&grid==220e3* (500e3-series)/(220e3+500e3-series)))){if(!(series<=400e3&&grid==150e3))continue;}
 trialSeries=series;trialGrid=grid;trialCap=cap;
 for(int a:{3,5,10})for(int b:{1,3,5,7,10})for(double hz:{100.,400.,1000.,3000.})for(double drive:{.035,.12}){
 Controls c;c.preamp=PreampModel::Jose;c.joseArchitecture=JoseArchitecture::HBE;c.joseEra=static_cast<JoseEra>(0);c.joseStageMode=extra?1:0;c.joseExtraStage=false;c.joseAdd=cold;c.joseSAT=true;c.kongTrim=.6;c.kongBright2=0;c.kongSmooth=false;c.kongTight=false;c.brightMode=10;c.master=.4;c.bass=c.mid=c.treble=c.presence=.5;c.gain=a/10.;c.joseGain2=b/10.;
