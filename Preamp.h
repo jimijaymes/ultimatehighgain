@@ -408,7 +408,7 @@ struct Preamp {
  const bool boostRequested=godzilla&&(stageMode==1||(stageMode==2&&extraStage));
  const bool redesign=godzilla&&godzillaPositionTrial; const bool inserted=redesign&&boostRequested; const bool earlyGain=redesign&&godzillaEarlyGain2; const bool front=boostRequested&&!redesign;
  auto p=model==PreampModel::Jose?joseSpec(arch,bias,bypass,joseAdd,godzilla?false:extraStage,godzilla?0:stageMode,kongLowHT):(evhFamily?evhSpec(evh,bias,bypass):modifiedSpec(model,bias,bypass)); double v=input;
- if(inserted){if(godzillaBoostPlateTrial>0.)p.stages[0].rp=godzillaBoostPlateTrial;p.stages[3]=p.stages[2];p.stages[2]=p.stages[1];p.stages[1]=StageSpec{100e3,2700.,godzillaExtraCk,godzillaExtraCc,1e6,1.,0.};p.stages[1].stopR=68000.;p.stages[2].seriesR=470e3;p.stages[2].peakC=470e-12;if(earlyGain&&!joseAdd){if(warmBoostCk>0)p.stages[2].ck=warmBoostCk;if(warmBoostCc>0)p.stages[2].cc=warmBoostCc;if(warmBoostRk>0)p.stages[2].rk=warmBoostRk;if(warmBoostPeaker>0)p.stages[2].peakC=warmBoostPeaker;}p.count=4;}
+ if(inserted){if(godzillaBoostPlateTrial>0.)p.stages[0].rp=godzillaBoostPlateTrial;p.stages[3]=p.stages[2];p.stages[2]=p.stages[1];p.stages[1]=StageSpec{100e3,2700.,godzillaExtraCk,godzillaExtraCc,1e6,1.,0.};p.stages[1].stopR=68000.;p.stages[1].seriesR=470e3;p.stages[1].peakC=470e-12;p.stages[2].seriesR=470e3;p.stages[2].peakC=0.;if(earlyGain&&!joseAdd){if(warmBoostCk>0)p.stages[2].ck=warmBoostCk;if(warmBoostCc>0)p.stages[2].cc=warmBoostCc;if(warmBoostRk>0)p.stages[2].rk=warmBoostRk;if(warmBoostPeaker>0)p.stages[1].peakC=warmBoostPeaker;}p.count=4;}
  // Original 5150 switched input: two 22k jack resistors form the normal pad.
  // Preserve existing high-input calibration; digital source is ideal.
  if(model==PreampModel::Peavey5150&&lowInput){v*=.5;}
@@ -522,7 +522,7 @@ struct Preamp {
   const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
   const bool kongFinal=modernJose&&i==p.count-1;
   if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=(joseAdd&&!(arch==JoseArchitecture::HBE&&(p.count==3||inserted)&&stageMode!=-1))?1./(1./trim+1./470000.):trim;}
-  const bool afterPot=(modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first);
+  const bool afterPot=!(inserted&&first)&&((modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first));
  v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?2:((stageMode==-1?1:2)+(inserted?1:0)))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:molecular&&i==1&&!low?1./500000.:0.);
  }
 
