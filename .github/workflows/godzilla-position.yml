@@ -1,0 +1,15 @@
+name: Godzilla gain position audit
+on:
+  push:
+    branches: [audit/godzilla-gain-position]
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread godzilla_position.cpp -o position_bench
+      - run: ./position_bench > position.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: position-results
+          path: position.csv
