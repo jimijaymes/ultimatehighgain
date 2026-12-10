@@ -1,0 +1,98 @@
+name: Godzilla Standard versus Chupa harmonic isolation
+on:
+  push:
+    branches: [audit/godzilla-chupa-harmonics-0401]
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [0, 1, 2, 3, 4, 5]
+        rate: [48000, 192000]
+        cold: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - <<'PY'
+          p='Preamp.h'
+          s=open(p).read()
+          def edit(a,b):
+              global s
+              assert s.count(a)==1,(a,s.count(a))
+              s=s.replace(a,b,1)
+          edit('inline PreampSpec joseSpec(', 'inline int chupaAudit=0;\ninline PreampSpec joseSpec(')
+          edit('if(chupa){a.rp=470e3;a.rk=820.;b.rk=820.;}', 'if(chupaAudit==1||chupaAudit==3||chupaAudit==5)a.rp=470e3;if(chupaAudit==2||chupaAudit==3||chupaAudit==5){a.rk=820.;b.rk=820.;}')
+          edit('struct PreampStage { AuditAA aa;', 'struct PreampStage { AuditAA aa; double auditGrid=0.,auditPlate=0.,auditIg=0.;')
+          edit('gridHistory=vg;', 'gridHistory=vg;auditGrid=vg;auditIg=std::max(0.,vg-threshold)*gd;')
+          edit('double plate=supply-i*s.rp;const double plateTau=', 'double plate=supply-i*s.rp;auditPlate=plate;const double plateTau=')
+          edit('return plateFiltered;}return plate;', 'auditPlate=plateFiltered;return plateFiltered;}return plate;')
+          open(p,'w').write(s)
+          PY
+          cat > harmonics.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <cmath>
+          using namespace uhg;
+          int main(int argc,char**argv){
+            int variant=atoi(argv[1]),fs=atoi(argv[2]),cold=atoi(argv[3]),smooth=atoi(argv[4]),bright=atoi(argv[5]),mode=atoi(argv[6]),path=atoi(argv[7]),feel=atoi(argv[8]);
+            double level=atof(argv[9]),g2=atof(argv[10]),trim=atof(argv[11]),gain=atof(argv[12]),master=atof(argv[13]);
+            chupaAudit=variant;Engine e;e.oversampling=1;e.controls.linkPower=true;e.controls.preamp=PreampModel::Jose;e.controls.joseArchitecture=JoseArchitecture::HBE;
+            e.controls.kongLowHT=variant>=4;e.controls.joseAdd=cold;e.controls.joseExtraStage=false;e.controls.joseStageMode=0;e.controls.joseEra=JoseEra::Open;
+            e.controls.kongSmooth=smooth;e.controls.kongTight=feel;e.controls.brightMode=0;e.controls.kongBright2=bright;e.controls.gain=gain;e.controls.joseGain2=g2;e.controls.kongTrim=trim;e.controls.master=master;
+            e.prepare(fs);int N=fs/10;
+            // Separate startup and settled analysis windows; preserve live supply dynamics.
+            auto process=[&](double x){return path==0?e.processPreampOnly(x/5.493063):e.process(x/5.493063);};
+            for(int i=0;i<fs*2;i++)process(0.);
+            constexpr double k=6.283185307179586;
+            std::cout<<std::setprecision(12)<<"v1a_grid,v1a_plate,v1b_grid,v1b_plate,final_grid,final_plate,output,grid_current,early_rail,driver_rail\n";
+            for(int i=0;i<5*N;i++){
+              double t=double(i%N)/fs;
+              double x=level*(mode==0?sqrt(2.)*sin(k*110*t):mode==1?sqrt(2.)*sin(k*1000*t):(sin(k*110*t)+.55*sin(k*1000*t))/sqrt((1.+.55*.55)/2.));
+              double out=process(x);
+              if(i>=4*N){auto&a=e.preamp.stages[0];auto&b=e.preamp.stages[1];auto&c=e.preamp.stages[2];std::cout<<a.auditGrid<<","<<a.auditPlate<<","<<b.auditGrid<<","<<b.auditPlate<<","<<c.auditGrid<<","<<c.auditPlate<<","<<out<<","<<c.auditIg<<","<<e.preamp.hbeRail<<","<<e.preamp.hbeDriverRail<<"\n";}
+            }
+          }
+          CPP
+          g++ -O3 -std=c++17 harmonics.cpp -o /tmp/harmonics
+          python3 -m pip install numpy
+      - run: |
+          cat > analyze.py <<'PY'
+          import numpy as np,subprocess,sys,io,csv
+          variant,fs,cold=map(int,sys.argv[1:]);N=fs//10
+          header=['variant','rate','cold','smooth','bright','mode','path','feel','level','gain2','trim','gain','master','node','dc']+['H'+str(i) for i in range(1,16)]+['H2_H1_dB','H3_H1_dB','H5_H15_rms','THD','IMD_rms','IMD_relative_dB','grid_peak','early_rail','driver_rail']
+          def db(a,b):return 20*np.log10(max(a,1e-15)/max(b,1e-15))
+          with open('harmonics.csv','w') as f:
+            w=csv.writer(f);w.writerow(header);print(','.join(header),flush=True)
+            cases=[]
+            for smooth in [0,1]:
+              for level in [.005,.05,.2,.8]:
+                for mode in [0,1,2]:
+                  cases.append((smooth,10,mode,0,0,level,.4,.79,1.,.25))
+              for bright in [0,9,8]:
+                for mode in [1,2]:cases.append((smooth,bright,mode,0,0,.2,.4,.79,1.,.25))
+              for gain2 in [.1,.75,1.]:cases.append((smooth,10,1,0,0,.2,gain2,.79,1.,.25))
+              cases += [(smooth,10,1,0,1,.2,.4,.79,1.,.25),(smooth,10,1,0,0,.2,.4,.45,1.,.25),(smooth,10,1,0,0,.2,.4,.79,.65,.25)]
+              if variant in [0,5] and fs==48000:
+                for mode in [0,1,2]:cases.append((smooth,10,mode,1,0,.2,.4,.79,.65,.25))
+            for case in cases:
+              smooth,bright,mode,path,feel,level,g2,trim,gain,master=case
+              d=np.genfromtxt(io.StringIO(subprocess.check_output(['/tmp/harmonics',*map(str,[variant,fs,cold,*case])],text=True)),delimiter=',',names=True)
+              assert len(d)==N and all(np.isfinite(d[n]).all() for n in d.dtype.names)
+              for node in ['v1a_grid','v1a_plate','v1b_grid','v1b_plate','final_grid','final_plate','output']:
+                x=d[node];h=np.abs(np.fft.rfft(x-x.mean()))*np.sqrt(2)/N;k=11 if mode==0 else 100
+                harmonics=[h[j*k] for j in range(1,16)]
+                mask=np.ones(len(h),bool);mask[:2]=False;mask[::11]=False;mask[::100]=False;mask[1001:]=False
+                fund=np.hypot(h[11],h[100]) if mode==2 else h[k]
+                imd=np.linalg.norm(h[mask]) if mode==2 else 0.
+                thd=np.sqrt(max(0.,np.sum(h[1:]**2)-h[k]**2))/max(h[k],1e-15) if mode!=2 else 0.
+                row=[variant,fs,cold,*case,node,x.mean(),*harmonics,db(harmonics[1],harmonics[0]),db(harmonics[2],harmonics[0]),np.linalg.norm(harmonics[4:]),thd,imd,db(imd,fund) if mode==2 else 0.,d['grid_current'].max(),d['early_rail'].mean(),d['driver_rail'].mean()]
+                w.writerow(row)
+                if node in ['v1a_plate','v1b_plate','final_plate','output']:print(','.join(map(str,row)),flush=True)
+          PY
+          python3 analyze.py ${{ matrix.variant }} ${{ matrix.rate }} ${{ matrix.cold }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harmonics-${{ matrix.variant }}-${{ matrix.rate }}-${{ matrix.cold }}
+          path: harmonics.csv
