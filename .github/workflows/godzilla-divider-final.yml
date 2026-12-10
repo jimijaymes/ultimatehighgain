@@ -1,0 +1,16 @@
+name: Godzilla warm divider comparison
+on:
+  push:
+    branches: [audit/godzilla-divider-final]
+    paths: ['godzilla_divider_final.cpp', 'Preamp.h', '.github/workflows/godzilla-divider-final.yml']
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread godzilla_divider_final.cpp -o divider_bench
+      - run: ./divider_bench > divider.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: divider-results
+          path: divider.csv
