@@ -1,0 +1,16 @@
+name: Godzilla extra stage trial
+on:
+  push:
+    branches: [audit/godzilla-800-controls]
+    paths: ['godzilla_extra.cpp','Preamp.h','.github/workflows/godzilla-extra.yml']
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread godzilla_extra.cpp -o godzilla_extra
+      - run: ./godzilla_extra | tee extra.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godzilla-extra
+          path: extra.csv
