@@ -17,7 +17,7 @@ jobs:
       - run: |
           git worktree add --detach /tmp/baseline 000ceca44a2e298fb0aa54a44008af3b16cec4f3
           cat > chemistry.cpp <<'CPP'
-          #include "Amp.h"
+          #include <Amp.h>
           #include <iostream>
           #include <iomanip>
           #include <cmath>
