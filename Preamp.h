@@ -384,6 +384,8 @@ inline thread_local int godzillaDualPad=0;
 inline thread_local double godzillaSecondPad=1.;
 inline thread_local int godzillaPhysicalGang=0;
 inline thread_local double godzillaPhysicalSeries=0.;
+inline thread_local int godzillaPotTrial=0;
+inline thread_local double godzillaRecoveryStop=0.;
 struct Preamp {
  double frontAudit[5]{}; double frontGrid[4]{},frontCath[4]{};
  PreampStage frontBoost;
@@ -520,8 +522,9 @@ struct Preamp {
   const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
   const bool kongFinal=modernJose&&i==p.count-1;
   if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=(joseAdd&&!(arch==JoseArchitecture::HBE&&p.count==3&&stageMode!=-1&&!kongLowHT))?1./(1./trim+1./470000.):trim;}
-  const bool afterPot=(modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first);
- v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:molecular&&i==1&&!low?1./500000.:0.);
+  if(frontTrial&&second&&godzillaRecoveryStop>0.)p.stages[i].stopR=std::max(1.,p.stages[i].stopR)+godzillaRecoveryStop;
+ const bool afterPot=(modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first);
+ v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:(frontTrial&&((first&&(godzillaPotTrial==1||godzillaPotTrial==4))||(second&&(godzillaPotTrial==1||godzillaPotTrial==5)))?500000.:1000000.),(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:molecular&&i==1&&!low?1./500000.:frontTrial&&((first&&(godzillaPotTrial==2||godzillaPotTrial==3||godzillaPotTrial==6))||(second&&(godzillaPotTrial==2||godzillaPotTrial==6)))?1./1000000.:0.);
  if(modernJose&&i<3){frontAudit[i+1]=v;frontGrid[i+1]=stages[i].gridHistory;frontCath[i+1]=stages[i].cath;}
  }
 
