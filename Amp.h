@@ -173,7 +173,7 @@ template<bool LightSolver> struct EngineImpl {
  const bool supplyChanged=modelChanged||rectChanged||coeff.spongy!=controls.spongy;
  if(modelChanged){
  coeff.invRatio=std::sqrt(q.load/q.primary);coeff.invFlux=1/q.fluxLimit;coeff.rs=q.load*.12;
- coeff.outputDen=std::sqrt(2.*q.load*100.);coeff.screenDrop=q.B-q.screen;coeff.ps=inverterSpec(m);coeff.feedbackScale=std::sqrt(q.feedbackTap/q.load);
+ coeff.outputDen=std::sqrt(2.*q.load*100.);coeff.screenDrop=q.B-q.screen;coeff.ps=inverterSpec(m);if(activeMolecular)coeff.ps.gridStop=10000.;coeff.feedbackScale=std::sqrt(q.feedbackTap/q.load);
  }
  if(modelChanged||rateChanged){
  coeff.magStep=dt/q.transformerL;coeff.magDen=1+100*coeff.magStep;
