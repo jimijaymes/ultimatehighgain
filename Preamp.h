@@ -420,7 +420,18 @@ struct Preamp {
  if(model==PreampModel::RectoMulti){const bool road=recto==RectoVoice::RoadKing3Vintage||recto==RectoVoice::RoadKing3Modern||recto==RectoVoice::RoadKing4Vintage||recto==RectoVoice::RoadKing4Modern;p.ct=road?500e-12:(rectoModern(recto)?680e-12:500e-12);
  // Restore historical provisional channel differentiation without reverting shared circuit corrections.
  p.stages[1].cc=road?22e-9:10e-9;
- // Retain shared Rev F fourth-stage attenuation for both Road King channels.
+ // RKII RK8/RK9 sheets 5/6 (2006): high-gain peaker, 250k gain pot,
+ // 475k stopper and 20pF grid shunt. Multi-Watt uses this reference provisionally.
+ // Preserve the existing Raw mode network until its relay state is traced.
+ if(!rectoRaw(recto)){
+  p.stages[1].seriesR=1./(1./2200000.+1./680000.);
+  p.stages[1].peakC=82e-12+2.2e-9;
+  p.stages[1].rg=1e12; // DC return through the gain pot, not a separate 475k grid leak
+  p.stages[1].stopR=475000.;p.stages[1].gridC=20e-12;
+  p.stages[2].seriesR=475000.;p.stages[2].stopR=1.;
+  p.stages[2].plateC=1e-9;
+  p.stages[3].seriesR=1.;p.stages[3].stopR=220000.;
+ }
  }
  const bool traditional=model==PreampModel::Jose&&(arch==JoseArchitecture::Classic||arch==JoseArchitecture::JosePostEQ);
  const bool stockMarshall=model==PreampModel::Marshall||(model==PreampModel::Jose&&arch==JoseArchitecture::Stock);
@@ -470,7 +481,7 @@ struct Preamp {
  double bright=first&&(model==PreampModel::Marshall||model==PreampModel::Jose)?(brightMode==9?270e-12:brightMode==8?native:caps[std::clamp(brightMode,0,7)]):0.;
  const bool revF=isRecto(model)&&(model==PreampModel::RectoOrange||model==PreampModel::RectoRed);
  if(rectoRaw(recto)&&first){p.stages[i].seriesR=1100000.;p.stages[i].peakC=82e-12;}
- if((revF||rectoRaw(recto)||model==PreampModel::Peavey5150)&&first)bright=1e-9;
+ if((revF||model==PreampModel::RectoMulti||rectoRaw(recto)||model==PreampModel::Peavey5150)&&first)bright=1e-9;
  if(modernJose&&(first||second)){const int selection=second?kongBright2:brightMode;bright=selection==10?750e-12:selection==9?270e-12:selection==8?1000e-12:selection==5?2700e-12:caps[std::clamp(selection,0,7)];}
  double sourceR=0.; if((model==PreampModel::Peavey5150||modernJose)&&i>0){const auto& prev=p.stages[i-1];sourceR=nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
@@ -480,7 +491,7 @@ struct Preamp {
   const bool kongFinal=modernJose&&i==p.count-1;
   if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=joseAdd?1./(1./trim+1./470000.):trim;}
   const bool afterPot=modernJose&&(first||(second&&!(kongSmooth&&kongFinal)));
- v=stages[i].process(v,roadSupply?roadHT.voltage[i<2?3:2]:rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||rectoRaw(recto))&&first?250000.:1000000.,revF?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:0.);
+ v=stages[i].process(v,roadSupply?roadHT.voltage[i<2?3:2]:rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(modernJose||stockMarshall)?(i<(stockMarshall?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:0.);
  }
 
  // Kong-specific coupled follower, era node, loaded master and tone stack.
@@ -525,7 +536,7 @@ struct Preamp {
  }
  const bool revFStack=model==PreampModel::RectoOrange||model==PreampModel::RectoRed;
  // Rev F R215: approximate deselected stack by its nominal 100k AC input impedance in series with 1M. No second solver.
- v=tone.process(v,dt,(stockMarshall||traditional||modernJose||revFStack)?audioPot(bass):bass,mid,treble,p.slope,p.ct,p.cb,p.cm,model==PreampModel::Jose && arch==JoseArchitecture::Snorkler?38000.:600.,presenceR,25000.,revFStack?1100000.:0.,3e-9,termination);
+ v=tone.process(v,dt,(stockMarshall||traditional||modernJose||rectoFamily)?audioPot(bass):bass,mid,treble,p.slope,p.ct,p.cb,p.cm,model==PreampModel::Jose && arch==JoseArchitecture::Snorkler?38000.:600.,presenceR,25000.,revFStack?1100000.:0.,3e-9,termination);
  if(clipping&&postEQ)v=modernJose?kongEra.process(v,dt,era,volume):jose.process(v,dt,era,volume);return v*wiper;
  }
 };
