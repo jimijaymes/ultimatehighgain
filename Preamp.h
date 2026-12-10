@@ -381,6 +381,7 @@ struct AC50Preamp {
 inline thread_local double godzillaFrontR=0.,godzillaLaterR=0.;
 inline thread_local bool godzillaMovePad=false;
 inline thread_local int godzillaDualPad=0;
+inline thread_local double godzillaSecondPad=1.;
 struct Preamp {
  double frontAudit[5]{}; double frontGrid[4]{},frontCath[4]{};
  PreampStage frontBoost;
@@ -496,6 +497,7 @@ struct Preamp {
  if(molecular&&i==1){p.stages[i].gridC=kongTight?470e-12:1000e-12;if(low){p.stages[i].seriesR=1.;p.stages[i].peakC=0.;}}
  if(low&&i==1&&!molecular){p.stages[i].atten=1.;p.stages[i].peakC=0.;p.stages[i].rg=1e6;}
  if(frontTrial&&godzillaMovePad&&i==1)v*=220000./690000.;
+ if(frontTrial&&i==1)v*=godzillaSecondPad;
  bool first=modernJose?(stageMode!=-1&&i==1):i==p.gainAfter+1;
  bool second=model==PreampModel::Jose && arch!=JoseArchitecture::Stock && arch!=JoseArchitecture::Molecular && (modernJose?(i==(stageMode==-1?1:2)):i==2);
  // Approximate audio taper: 10% resistance at half rotation.
