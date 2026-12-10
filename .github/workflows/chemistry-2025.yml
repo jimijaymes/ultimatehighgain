@@ -71,7 +71,8 @@ jobs:
               for character in [.47,2.2,4.7,6.8]:
                 for freq in [80,1000]:
                   cases.add((2,0,0,0,0,freq,.5,.65,.25,nfb,depth,character))
-          if voice>=2:cases={c for c in cases if c[2]==0 and c[3]==0 and c[4]==0 and c[10]==.75}
+          if voice>=2:cases={c for c in cases if c[2]==0 and c[3]==0 and c[4]==0 and c[9]==.75}
+          assert cases, 'No comparison cases selected'
           with open('chemistry.csv','w') as f:
             w=csv.writer(f)
             fields=['rms','h1','thd','early','driver','p0','k0','p1','k1','p2','k2','B','screen','bias','plate_watts','pairs','primary']
