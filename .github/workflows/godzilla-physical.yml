@@ -1,0 +1,16 @@
+name: Godzilla physical network audit
+on:
+  push:
+    branches: [audit/godzilla-front-boost]
+    paths: ['godzilla_physical.cpp','.github/workflows/godzilla-physical.yml']
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread godzilla_physical.cpp -o physical
+      - run: ./physical > stages.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godzilla-physical
+          path: stages.csv
