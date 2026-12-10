@@ -380,6 +380,7 @@ struct AC50Preamp {
 };
 inline thread_local double godzillaFrontR=0.,godzillaLaterR=0.;
 inline thread_local bool godzillaMovePad=false;
+inline thread_local int godzillaDualPad=0;
 struct Preamp {
  double frontAudit[5]{}; double frontGrid[4]{},frontCath[4]{};
  PreampStage frontBoost;
@@ -490,7 +491,7 @@ struct Preamp {
   rectoPiRail=rectoHT.c;
  }
  const bool frontTrial=godzillaFrontR>0.&&model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&p.count==3&&stageMode!=-1&&!kongLowHT;
- if(frontTrial){StageSpec boost{100e3,2700.,680e-9,22e-9,1e6,1.,0.};boost.stopR=68000.;v=frontBoost.process(v,hbeRail,dt,boost,1.,0.,false,eco,1.,false,false,1e6,-1,-1,false,false,true);frontAudit[0]=v;frontGrid[0]=frontBoost.gridHistory;frontCath[0]=frontBoost.cath;p.stages[0].cc=2.2e-9;p.stages[0].seriesR=godzillaMovePad?1.:godzillaFrontR;if(!godzillaMovePad)p.stages[0].rg=1./(1./1e6+1./220e3);p.stages[1].stopR+=godzillaLaterR;}
+ if(frontTrial){StageSpec boost{100e3,2700.,680e-9,22e-9,1e6,1.,0.};boost.stopR=68000.;v=frontBoost.process(v,hbeRail,dt,boost,1.,0.,false,eco,1.,false,false,1e6,-1,-1,false,false,true);frontAudit[0]=v;frontGrid[0]=frontBoost.gridHistory;frontCath[0]=frontBoost.cath;p.stages[0].cc=2.2e-9;p.stages[0].seriesR=(godzillaMovePad||godzillaDualPad)?1.:godzillaFrontR;if(!godzillaMovePad&&!godzillaDualPad)p.stages[0].rg=1./(1./1e6+1./220e3);if(godzillaDualPad){const double lowDb[]={0.,-20.,-15.,-15.,-10.},highDb[]={0.,-10.,-6.,0.,0.};const int k=std::clamp(godzillaDualPad,1,4);const double a=std::pow(10.,lowDb[k]/20.),b=std::pow(10.,highDb[k]/20.);v*=a+(b-a)*audioPot(gain);}p.stages[1].stopR+=godzillaLaterR;}
  for(int i=low?1:0;i<p.count;++i){
  if(molecular&&i==1){p.stages[i].gridC=kongTight?470e-12:1000e-12;if(low){p.stages[i].seriesR=1.;p.stages[i].peakC=0.;}}
  if(low&&i==1&&!molecular){p.stages[i].atten=1.;p.stages[i].peakC=0.;p.stages[i].rg=1e6;}
