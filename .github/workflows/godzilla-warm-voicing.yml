@@ -1,0 +1,16 @@
+name: Godzilla warm voicing
+on:
+  push:
+    branches: [audit/godzilla-warm-voicing]
+    paths: [godzilla_warm_voicing.cpp, .github/workflows/godzilla-warm-voicing.yml]
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread godzilla_warm_voicing.cpp -o audit
+      - run: ./audit > stages.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warm-voicing
+          path: stages.csv
