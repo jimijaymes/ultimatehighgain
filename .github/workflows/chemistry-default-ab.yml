@@ -1,0 +1,58 @@
+name: Chemistry versus Godzilla actual defaults
+on:
+  push:
+    branches: [audit/chemistry-godzilla-default-ab]
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        voice: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cat > ab.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <cmath>
+          using namespace uhg;
+          int main(int argc,char**argv){
+            int voice=atoi(argv[1]),path=atoi(argv[2]),freq=atoi(argv[3]),era=atoi(argv[4]);double level=atof(argv[5]),gain=atof(argv[6]),master=atof(argv[7]);
+            Engine e;auto& c=e.controls;
+            c.preamp=PreampModel::Jose;c.joseArchitecture=voice==0?JoseArchitecture::Molecular:JoseArchitecture::HBE;
+            c.joseStageMode=0;c.joseAdd=voice==2;c.kongLowHT=false;c.joseEra=static_cast<JoseEra>(era);
+            c.gain=gain;c.joseGain2=.5;c.kongTrim=.67;c.brightMode=voice==0?0:10;c.kongBright2=10;c.kongTight=voice!=0;c.kongSmooth=false;
+            c.joseSAT=true;c.marshallModern=true;c.linkPower=true;c.modernNfb=.75;c.modernResonance=.3;c.modernResonanceC=4.7e-9;
+            c.bass=c.mid=c.treble=c.presence=.5;c.master=master;
+            e.prepare(48000);constexpr int N=4800,fs=48000;constexpr double pi=3.14159265358979323846;
+            double sum=0,sq=0,hc[15]{},hs[15]{};
+            for(int i=-fs*2;i<3*N;i++){
+              double t=2*pi*freq*i/fs,x=i<0?0.:sqrt(2.)*level*sin(t);
+              double y=path==0?e.processPreampOnly(x/5.493063)*30./.251188643150958:e.process(x/5.493063);
+              if(!std::isfinite(y))return 2;
+              if(i>=2*N){sum+=y;sq+=y*y;for(int h=1;h<=15;h++){hc[h-1]+=y*cos(h*t);hs[h-1]+=y*sin(h*t);}}
+            }
+            double rms=sqrt(std::max(0.,sq/N-pow(sum/N,2))),h1=sqrt(2.)*hypot(hc[0],hs[0])/N;
+            std::cout<<std::setprecision(12)<<rms<<","<<h1<<","<<sqrt(std::max(0.,rms*rms-h1*h1))/std::max(1e-15,h1);
+            for(int h=0;h<15;h++)std::cout<<","<<sqrt(2.)*hypot(hc[h],hs[h])/N;
+            std::cout<<"\n";
+          }
+          CPP
+          g++ -O3 -std=c++17 ab.cpp -o /tmp/ab
+          python3 - ${{ matrix.voice }} <<'PY'
+          import sys,subprocess,csv,itertools,math
+          voice=int(sys.argv[1])
+          cases=list(itertools.product([0,1],[110,1000],[0,1,2],[.005,.05,.2,.8],[.5,.65],[.25]))
+          with open('ab.csv','w') as f:
+            w=csv.writer(f);w.writerow(['voice','path','freq','era','level','gain','master','rms','h1','thd']+['H'+str(i) for i in range(1,16)])
+            for case in cases:
+              a=list(map(float,subprocess.check_output(['/tmp/ab',str(voice),*map(str,case)],text=True).strip().split(',')))
+              assert all(math.isfinite(x) for x in a)
+              row=[voice,*case,*a];w.writerow(row);print(','.join(map(str,row)),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: default-ab-${{ matrix.voice }}
+          path: ab.csv
