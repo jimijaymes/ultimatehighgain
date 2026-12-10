@@ -379,6 +379,7 @@ struct AC50Preamp {
  }
 };
 inline thread_local bool godzillaPositionTrial=false, godzillaEarlyGain2=false;
+inline thread_local double godzillaBoostPlateTrial=0.;
 struct Preamp {
  bool kongSmooth=false,kongLowHT=false,kongLowHTActive=false;
  ForkSupply roadHT; bool roadSupplyActive=false; double rectoPiRail=0.;
@@ -406,7 +407,7 @@ struct Preamp {
  const bool boostRequested=godzilla&&(stageMode==1||(stageMode==2&&extraStage));
  const bool redesign=godzilla&&godzillaPositionTrial; const bool inserted=redesign&&boostRequested; const bool earlyGain=redesign&&godzillaEarlyGain2; const bool front=boostRequested&&!redesign;
  auto p=model==PreampModel::Jose?joseSpec(arch,bias,bypass,joseAdd,godzilla?false:extraStage,godzilla?0:stageMode,kongLowHT):(evhFamily?evhSpec(evh,bias,bypass):modifiedSpec(model,bias,bypass)); double v=input;
- if(inserted){p.stages[3]=p.stages[2];p.stages[2]=p.stages[1];p.stages[1]=StageSpec{100e3,2700.,680e-9,2.2e-9,1e6,1.,0.};p.stages[1].stopR=68000.;p.stages[2].seriesR=470e3;p.stages[2].peakC=470e-12;p.count=4;}
+ if(inserted){if(godzillaBoostPlateTrial>0.)p.stages[0].rp=godzillaBoostPlateTrial;p.stages[3]=p.stages[2];p.stages[2]=p.stages[1];p.stages[1]=StageSpec{100e3,2700.,680e-9,2.2e-9,1e6,1.,0.};p.stages[1].stopR=68000.;p.stages[2].seriesR=470e3;p.stages[2].peakC=470e-12;p.count=4;}
  // Original 5150 switched input: two 22k jack resistors form the normal pad.
  // Preserve existing high-input calibration; digital source is ideal.
  if(model==PreampModel::Peavey5150&&lowInput){v*=.5;}
