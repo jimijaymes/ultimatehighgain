@@ -137,7 +137,7 @@ struct AuditAA {
 inline double aaInputFc(){return aaTrial==1?12000.:aaTrial==2?10000.:8000.;}
 inline double aaStageFc(){return aaTrial==1?18000.:aaTrial==2?14000.:12000.;}
 struct PreampStage { AuditAA aa;
- double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0; bool init=false;
+ double auditOut=0; double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0; bool init=false;
  std::array<double,8> coeffKey{};bool coeffReady=false;double gc=0,gp=0,gr=0,gl=0,link=0,den=0,effective=0;
  double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false,bool peaveyPot=false,bool koren=false,double sourceR=0.,double extraGridLoad=0.,bool unifiedCathode=true,bool peakerAfterPot=false,double wiperShunt=0.,double inputShunt=0.){
  in=aa.run(in,dt,aaStageFc());if(koren)eco=false;
@@ -378,6 +378,7 @@ struct AC50Preamp {
  return tone(0,driver(2,v),b1,t1);
  }
 };
+inline thread_local double trialSeries=470e3,trialGrid=213e3,trialCap=2.2e-9;
 struct Preamp {
  bool kongSmooth=false,kongLowHT=false,kongLowHTActive=false;
  ForkSupply roadHT; bool roadSupplyActive=false; double rectoPiRail=0.;
@@ -489,7 +490,7 @@ struct Preamp {
    stages[1].lastCurrent+stages[2].lastCurrent,stages[0].lastCurrent);
   rectoPiRail=rectoHT.c;
  }
- if(front){StageSpec boost{100e3,2700.,680e-9,22e-9,1e6,1.,0.};boost.stopR=68000.;v=frontBoost.process(v,hbeRail,dt,boost,1.,0.,false,eco,1.,false,false,1e6,-1,-1,false,false,true);p.stages[0].cc=2.2e-9;p.stages[0].seriesR=470e3;p.stages[0].rg=1./(1./1e6+1./270e3); /* switched grid leak shunt with Extra engaged */}
+ if(front){StageSpec boost{100e3,2700.,680e-9,22e-9,1e6,1.,0.};boost.stopR=68000.;v=frontBoost.process(v,hbeRail,dt,boost,1.,0.,false,eco,1.,false,false,1e6,-1,-1,false,false,true);p.stages[0].cc=joseAdd?2.2e-9:trialCap;p.stages[0].seriesR=joseAdd?1e6:trialSeries;p.stages[0].rg=joseAdd?1e6:trialGrid; /* switched grid leak shunt with Extra engaged */}
  for(int i=low?1:0;i<p.count;++i){
  if(molecular&&i==1){p.stages[i].gridC=kongTight?470e-12:1000e-12;if(low){p.stages[i].seriesR=1.;p.stages[i].peakC=0.;}}
  if(low&&i==1&&!molecular){p.stages[i].atten=1.;p.stages[i].peakC=0.;p.stages[i].rg=1e6;}
