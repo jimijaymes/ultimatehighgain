@@ -382,6 +382,8 @@ inline thread_local double godzillaFrontR=0.,godzillaLaterR=0.;
 inline thread_local bool godzillaMovePad=false;
 inline thread_local int godzillaDualPad=0;
 inline thread_local double godzillaSecondPad=1.;
+inline thread_local int godzillaPhysicalGang=0;
+inline thread_local double godzillaPhysicalSeries=0.;
 struct Preamp {
  double frontAudit[5]{}; double frontGrid[4]{},frontCath[4]{};
  PreampStage frontBoost;
@@ -492,7 +494,7 @@ struct Preamp {
   rectoPiRail=rectoHT.c;
  }
  const bool frontTrial=godzillaFrontR>0.&&model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&p.count==3&&stageMode!=-1&&!kongLowHT;
- if(frontTrial){StageSpec boost{100e3,2700.,680e-9,22e-9,1e6,1.,0.};boost.stopR=68000.;v=frontBoost.process(v,hbeRail,dt,boost,1.,0.,false,eco,1.,false,false,1e6,-1,-1,false,false,true);frontAudit[0]=v;frontGrid[0]=frontBoost.gridHistory;frontCath[0]=frontBoost.cath;p.stages[0].cc=2.2e-9;p.stages[0].seriesR=(godzillaMovePad||godzillaDualPad)?1.:godzillaFrontR;if(!godzillaMovePad&&!godzillaDualPad)p.stages[0].rg=1./(1./1e6+1./220e3);if(godzillaDualPad){const double lowDb[]={0.,-20.,-15.,-15.,-10.},highDb[]={0.,-10.,-6.,0.,0.};const int k=std::clamp(godzillaDualPad,1,4);const double a=std::pow(10.,lowDb[k]/20.),b=std::pow(10.,highDb[k]/20.);v*=a+(b-a)*audioPot(gain);}p.stages[1].stopR+=godzillaLaterR;}
+ if(frontTrial){StageSpec boost{100e3,2700.,680e-9,22e-9,1e6,1.,0.};boost.stopR=68000.;v=frontBoost.process(v,hbeRail,dt,boost,1.,0.,false,eco,1.,false,false,1e6,-1,-1,false,false,true);frontAudit[0]=v;frontGrid[0]=frontBoost.gridHistory;frontCath[0]=frontBoost.cath;p.stages[0].cc=2.2e-9;p.stages[0].seriesR=(godzillaMovePad||godzillaDualPad)?1.:godzillaFrontR;if(!godzillaMovePad&&!godzillaDualPad)p.stages[0].rg=1./(1./1e6+1./220e3);if(godzillaDualPad){const double lowDb[]={0.,-20.,-15.,-15.,-10.},highDb[]={0.,-10.,-6.,0.,0.};const int k=std::clamp(godzillaDualPad,1,4);const double a=std::pow(10.,lowDb[k]/20.),b=std::pow(10.,highDb[k]/20.);v*=a+(b-a)*audioPot(gain);}if(godzillaPhysicalGang){const double top[]={0.,1000000.,470000.,0.,0.},bottom[]={0.,220000.,220000.,220000.,470000.};int k=std::clamp(godzillaPhysicalGang,1,4);double x=audioPot(gain),u=top[k]+1e6*(1.-x),l=bottom[k]+1e6*x;v*=l/(u+l);p.stages[0].seriesR=std::max(1.,u*l/(u+l));p.stages[0].rg=1e6;}p.stages[1].stopR+=godzillaLaterR;if(godzillaPhysicalSeries>0.)p.stages[1].seriesR=std::max(1.,p.stages[1].seriesR)+godzillaPhysicalSeries;}
  for(int i=low?1:0;i<p.count;++i){
  if(molecular&&i==1){p.stages[i].gridC=kongTight?470e-12:1000e-12;if(low){p.stages[i].seriesR=1.;p.stages[i].peakC=0.;}}
  if(low&&i==1&&!molecular){p.stages[i].atten=1.;p.stages[i].peakC=0.;p.stages[i].rg=1e6;}
