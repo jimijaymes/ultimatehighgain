@@ -1,0 +1,77 @@
+name: Godzilla selectable low HT operating points and power isolation
+on:
+  push:
+    branches: [audit/godzilla-low-ht-0400]
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cold: [0, 1]
+        stages: [-1, 0, 1]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          git worktree add --detach /tmp/old 8ddfff4107b62b19a9c5fbd11fa0e2cc3886bb0e
+          cat > ht.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <cmath>
+          #include <iomanip>
+          using namespace uhg;
+          int main(int argc,char**argv){
+            int cold=atoi(argv[1]),stages=atoi(argv[2]),low=atoi(argv[3]),path=atoi(argv[4]),freq=atoi(argv[5]),smooth=atoi(argv[9]);
+            double level=atof(argv[6]),gain=atof(argv[7]),master=atof(argv[8]);
+            Engine e;e.controls.preamp=PreampModel::Jose;e.controls.joseArchitecture=JoseArchitecture::HBE;e.controls.joseAdd=cold;e.controls.joseStageMode=stages;
+            e.controls.joseEra=JoseEra::Open;e.controls.gain=gain;e.controls.joseGain2=.4;e.controls.kongBright2=10;e.controls.kongTrim=.79;e.controls.master=master;e.controls.kongSmooth=smooth;
+            e.controls.linkPower=false;e.controls.power=PowerModel::Marshall;e.controls.powerOnly=path==2;
+          #ifndef OLD
+            e.controls.kongLowHT=low;
+          #endif
+            constexpr int fs=48000,N=4800;constexpr double pi=3.14159265358979323846;e.prepare(fs);
+            double sq=0,sum=0,co=0,si=0;double idleEarly=0,idleDriver=0,plate[4]{},cath[4]{};
+            for(int i=-fs*2;i<3*N;i++){
+              double a=2*pi*freq*i/fs,v=i<0?0.:sqrt(2.)*level*sin(a);
+              double y=path==0?e.processPreampOnly(v/5.493063)*30./.251188643150958:path==2?e.step(v,true):e.process(v/5.493063);
+              if(!std::isfinite(y))return 2;
+              if(i==-1){idleEarly=e.preamp.hbeRail;idleDriver=e.preamp.hbeDriverRail;
+                auto spec=joseSpec(JoseArchitecture::HBE,ColdBias::Native,CathodeBypass::Native,cold,true,stages);
+                for(int j=0;j<spec.count;j++){plate[j]=(j<(stages==-1?1:2)?idleEarly:idleDriver)-spec.stages[j].rp*e.preamp.stages[j].lastCurrent;cath[j]=e.preamp.stages[j].cath;}}
+              if(i>=2*N){sq+=y*y;sum+=y;co+=y*cos(a);si+=y*sin(a);}
+            }
+            double rms=sqrt(std::max(0.,sq/N-pow(sum/N,2))),h1=sqrt(2.)*hypot(co,si)/N;
+            std::cout<<std::setprecision(12)<<idleEarly<<","<<idleDriver;
+            for(int j=0;j<4;j++)std::cout<<","<<plate[j]<<","<<cath[j];
+            std::cout<<","<<e.preamp.hbeRail<<","<<e.preamp.hbeDriverRail<<","<<rms<<","<<h1<<","<<sqrt(std::max(0.,rms*rms-h1*h1))/std::max(1e-15,h1)<<","<<e.piSupplyNode<<","<<e.supply<<","<<e.screen<<"\n";
+          }
+          CPP
+          g++ -O3 -std=c++17 -DOLD -I/tmp/old ht.cpp -o /tmp/oldht
+          g++ -O3 -std=c++17 -I. ht.cpp -o /tmp/new
+      - run: |
+          cat > audit.py <<'PY'
+          import subprocess,sys,math,csv
+          cold,stages=map(int,sys.argv[1:])
+          cases=[(0,f,l,g,.25,s) for f in [80,1000] for l in [.005,.2,.8] for g in [.25,.65,.95] for s in [0,1]]
+          cases += [(1,1000,l,.65,m,0) for l in [.005,.2] for m in [.15,.5]]
+          cases += [(2,f,l,.65,.25,0) for f in [80,1000] for l in [.1,1.]]
+          hdr=['cold','stages','version','path','freq','level','gain','master','smooth','idle_early','idle_driver']+[n for i in range(4) for n in ('plate'+str(i),'cath'+str(i))]+['end_early','end_driver','rms','h1','thd','pi_rail','B','screen']
+          with open('ht.csv','w') as f:
+            w=csv.writer(f);w.writerow(hdr);print(','.join(hdr),flush=True)
+            for case in cases:
+              values=[]
+              for ver,exe,low in [('old','/tmp/oldht',0),('standard','/tmp/new',0),('low','/tmp/new',1)]:
+                a=list(map(float,subprocess.check_output([exe,*map(str,[cold,stages,low,*case])],text=True).strip().split(',')))
+                values.append(a);row=[cold,stages,ver,*case,*a];w.writerow(row);print(','.join(map(str,row)),flush=True)
+              for a,b in zip(values[0],values[1]):assert abs(a-b)<=1e-6*max(1.,abs(a),abs(b)),(case,a,b)
+              if case[0]==2:
+                for a,b in zip(values[1][12:],values[2][12:]):assert abs(a-b)<=1e-9*max(1.,abs(a),abs(b)),(case,a,b)
+              if case[0]==0:assert values[2][0]<values[1][0] and values[2][1]<values[1][1],(case,values)
+          PY
+          python3 audit.py ${{ matrix.cold }} ${{ matrix.stages }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godzilla-ht-${{ matrix.cold }}-${{ matrix.stages }}
+          path: ht.csv
