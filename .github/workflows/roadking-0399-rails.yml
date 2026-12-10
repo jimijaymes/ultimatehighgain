@@ -1,0 +1,115 @@
+name: Road King corrected rails and preamp 0399 regression
+on:
+  push:
+    branches: [audit/roadking-0399-rails]
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        voice: [0, 1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          git worktree add --detach /tmp/old 4f1be8f3cde32e3c5034ebc3efff4ca527224ef4
+          git worktree add --detach /tmp/new 8ddfff4107b62b19a9c5fbd11fa0e2cc3886bb0e
+          git worktree add --detach /tmp/mid 1ad199b4c876e61190b29a26368b3bbcf8b08e58
+          cat > /tmp/recto_compare.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <cmath>
+          using namespace uhg;
+          int main(int argc,char**argv){
+            int voice=atoi(argv[1]),path=atoi(argv[2]),freq=atoi(argv[3]);
+            double level=atof(argv[4]),gain=atof(argv[5]),master=atof(argv[6]),bass=atof(argv[7]),pres=atof(argv[8]);
+            Engine e;e.oversampling=1;e.controls.preamp=PreampModel::DualRectifier;e.controls.rectoVoice=static_cast<RectoVoice>(voice);e.controls.linkPower=true;
+            e.controls.gain=gain;e.controls.master=master;e.controls.bass=bass;e.controls.mid=.5;e.controls.treble=.5;e.controls.presence=pres;
+            constexpr int fs=48000,N=4800;constexpr double pi=3.14159265358979323846;
+            e.prepare(fs);
+            double sum=0,sq=0,c=0,s=0,peak=0;
+            for(int i=-fs/4;i<3*N;i++){
+              double a=2*pi*freq*i/fs;
+              double x=i<0?0.:sqrt(2.)*level*sin(a)/5.493063;
+              double y=path==0?e.processPreampOnly(x)*30./.251188643150958:e.process(x);
+              if(!std::isfinite(y))return 2;
+              if(i>=2*N){sum+=y;sq+=y*y;c+=y*cos(a);s+=y*sin(a);peak=std::max(peak,std::abs(y));}
+            }
+            double rms=sqrt(std::max(0.,sq/N-pow(sum/N,2))),h1=sqrt(2.)*hypot(c,s)/N;
+            std::cout<<std::setprecision(10)<<rms<<","<<h1<<","<<sqrt(std::max(0.,rms*rms-h1*h1))/std::max(1e-15,h1)<<","<<peak<<"\n";
+          }
+          CPP
+          g++ -O3 -std=c++17 -I/tmp/old /tmp/recto_compare.cpp -o /tmp/oldrecto
+          g++ -O3 -std=c++17 -I/tmp/new /tmp/recto_compare.cpp -o /tmp/newrecto
+          cat > /tmp/rail.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          using namespace uhg;
+          int main(int argc,char**argv){
+            Engine e;e.controls.preamp=PreampModel::DualRectifier;e.controls.rectoVoice=static_cast<RectoVoice>(atoi(argv[1]));
+            e.controls.spongy=atoi(argv[2]);e.controls.tubeRect=atoi(argv[3]);e.controls.linkPower=true;
+            e.controls.master=.25;e.controls.gain=.65;e.prepare(48000);
+            for(int i=0;i<96000;i++)e.processPreampOnly(0.);
+            auto &p=e.preamp;double r[4];
+            if(p.roadSupplyActive){
+            #ifdef OLD_ROAD
+              r[0]=p.roadHT.voltage[3];r[1]=r[0];r[2]=p.roadHT.voltage[2];r[3]=r[2];
+            #else
+              r[0]=p.roadHT.e;r[1]=p.roadHT.d;r[2]=r[1];r[3]=p.roadHT.c;
+            #endif
+            }else{r[0]=p.rectoHT.e;r[1]=p.rectoHT.d;r[2]=r[1];r[3]=p.rectoHT.c;}
+            double rp[]={220000.,100000.,100000.,220000.};
+            std::cout<<std::setprecision(10)<<e.preampSupply()<<","<<p.rectoPiRail;
+            for(int i=0;i<4;i++)std::cout<<","<<r[i]<<","<<r[i]-rp[i]*p.stages[i].lastCurrent<<","<<p.stages[i].cath<<","<<p.stages[i].lastCurrent;
+            std::cout<<","<<p.rectoFollowerCurrent*100000.<<"\n";
+          }
+          CPP
+          g++ -O3 -std=c++17 -DOLD_ROAD -I/tmp/old /tmp/rail.cpp -o /tmp/oldrail
+          g++ -O3 -std=c++17 -DOLD_ROAD -I/tmp/mid /tmp/rail.cpp -o /tmp/midrail
+          g++ -O3 -std=c++17 -I/tmp/new /tmp/rail.cpp -o /tmp/newrail
+          for version in old mid new; do
+            for spongy in 0 1; do
+              for tube in 0 1; do
+                echo "RAIL,$version,${{ matrix.voice }},$spongy,$tube,$(/tmp/${version}rail ${{ matrix.voice }} $spongy $tube)"
+              done
+            done
+          done
+      - run: |
+          cat > /tmp/compare.py <<'PY'
+          import subprocess,sys,math,csv
+          voice=int(sys.argv[1])
+          cases=set()
+          for level in [.005,.05,.2,.8]:
+            for freq in [80,120,250,1000,3000]:
+              cases.add((0,freq,level,.65,.25,.5,.5))
+          for bass in [0,.15,.3,.5,.8,1]:
+            for freq in [80,120,250,1000,3000]:
+              cases.add((0,freq,.2,.65,.25,bass,.5))
+          for gain in [.25,.9]:
+            for freq in [80,1000]:
+              cases.add((0,freq,.2,gain,.25,.5,.5))
+          for pres in [.1,.9]:
+            for freq in [80,1000,3000]:
+              cases.add((0,freq,.2,.65,.25,.5,pres))
+          for master in [.15,.4,.7]:
+            for bass in [.15,.5,.8]:
+              for freq in [80,1000]:
+                cases.add((1,freq,.2,.65,master,bass,.5))
+          hdr=['voice','path','freq','level','gain','master','bass','presence','old_rms','old_h1','old_thd','old_peak','new_rms','new_h1','new_thd','new_peak','rms_delta_db']
+          with open('compare.csv','w') as f:
+            w=csv.writer(f);w.writerow(hdr);print(','.join(hdr),flush=True)
+            for case in sorted(cases):
+              old,new=[list(map(float,subprocess.check_output([exe,str(voice),*map(str,case)],text=True).strip().split(','))) for exe in ['/tmp/oldrecto','/tmp/newrecto']]
+              row=[voice,*case,*old,*new,20*math.log10(max(new[0],1e-15)/max(old[0],1e-15))]
+              if voice in (0,1):assert abs(row[-1])<1e-6,row
+              w.writerow(row);f.flush();print(','.join(map(str,row)),flush=True)
+          PY
+          python3 /tmp/compare.py ${{ matrix.voice }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recto-compare-${{ matrix.voice }}
+          path: compare.csv
