@@ -378,7 +378,9 @@ struct AC50Preamp {
  return tone(0,driver(2,v),b1,t1);
  }
 };
+inline thread_local double warmTrialCk=0.,warmTrialCc=0.;
 struct Preamp {
+ double auditPlate[4]{},auditGrid[4]{};
  bool kongSmooth=false,kongLowHT=false,kongLowHTActive=false;
  ForkSupply roadHT; bool roadSupplyActive=false; double rectoPiRail=0.;
  ForkSupply rectoHT; double rectoFollowerCurrent=.00216;
@@ -490,6 +492,7 @@ struct Preamp {
   rectoPiRail=rectoHT.c;
  }
  if(front){StageSpec boost{100e3,2700.,680e-9,22e-9,1e6,1.,0.};boost.stopR=68000.;v=frontBoost.process(v,hbeRail,dt,boost,1.,0.,false,eco,1.,false,false,1e6,-1,-1,false,false,true);p.stages[0].cc=2.2e-9;p.stages[0].seriesR=1e6;}
+ if(front){auditPlate[0]=v;auditGrid[0]=frontBoost.gridHistory;}
  for(int i=low?1:0;i<p.count;++i){
  if(molecular&&i==1){p.stages[i].gridC=kongTight?470e-12:1000e-12;if(low){p.stages[i].seriesR=1.;p.stages[i].peakC=0.;}}
  if(low&&i==1&&!molecular){p.stages[i].atten=1.;p.stages[i].peakC=0.;p.stages[i].rg=1e6;}
@@ -507,6 +510,7 @@ struct Preamp {
  if(molecular&&first)bright=brightMode==4?1e-9:brightMode==5?2.2e-9:0.;
  if(modernJose&&(first||second)){const int selection=second?kongBright2:brightMode;bright=selection==10?750e-12:selection==9?270e-12:selection==8?1000e-12:selection==5?2700e-12:caps[std::clamp(selection,0,7)];}
  double sourceR=front&&i==0?nominalTriodeSource(100e3,2700.,680e-9):0.; if((model==PreampModel::Peavey5150||coupledJose)&&i>0&&!(molecular&&low&&i==1)){const auto& prev=p.stages[i-1];sourceR=nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
+ if(godzilla&&!joseAdd&&first){if(warmTrialCk>0.)p.stages[i].ck=warmTrialCk;if(warmTrialCc>0.)p.stages[i].cc=warmTrialCc;}
  if(front&&first)sourceR+=1e6; // one 1M series resistor before Gain 1
  if(godzilla&&second)sourceR+=joseAdd?235000.:470000.;
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
@@ -517,6 +521,7 @@ struct Preamp {
   if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=(joseAdd&&!(arch==JoseArchitecture::HBE&&p.count==3&&stageMode!=-1))?1./(1./trim+1./470000.):trim;}
   const bool afterPot=(modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first);
  v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:molecular&&i==1&&!low?1./500000.:0.);
+ if(godzilla&&i<3){auditPlate[i+1]=v;auditGrid[i+1]=stages[i].gridHistory;}
  }
 
  // Kong-specific coupled follower, era node, loaded master and tone stack.
