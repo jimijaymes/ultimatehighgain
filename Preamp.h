@@ -379,6 +379,7 @@ struct AC50Preamp {
  }
 };
 inline thread_local double godzillaFrontR=0.,godzillaLaterR=0.;
+inline thread_local bool godzillaMovePad=false;
 struct Preamp {
  double frontAudit[5]{}; double frontGrid[4]{},frontCath[4]{};
  PreampStage frontBoost;
@@ -489,10 +490,11 @@ struct Preamp {
   rectoPiRail=rectoHT.c;
  }
  const bool frontTrial=godzillaFrontR>0.&&model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&p.count==3&&stageMode!=-1&&!kongLowHT;
- if(frontTrial){StageSpec boost{100e3,2700.,680e-9,22e-9,1e6,1.,0.};boost.stopR=68000.;v=frontBoost.process(v,hbeRail,dt,boost,1.,0.,false,eco,1.,false,false,1e6,-1,-1,false,false,true);frontAudit[0]=v;frontGrid[0]=frontBoost.gridHistory;frontCath[0]=frontBoost.cath;p.stages[0].cc=2.2e-9;p.stages[0].seriesR=godzillaFrontR;p.stages[0].rg=1./(1./1e6+1./220e3);p.stages[1].stopR+=godzillaLaterR;}
+ if(frontTrial){StageSpec boost{100e3,2700.,680e-9,22e-9,1e6,1.,0.};boost.stopR=68000.;v=frontBoost.process(v,hbeRail,dt,boost,1.,0.,false,eco,1.,false,false,1e6,-1,-1,false,false,true);frontAudit[0]=v;frontGrid[0]=frontBoost.gridHistory;frontCath[0]=frontBoost.cath;p.stages[0].cc=2.2e-9;p.stages[0].seriesR=godzillaMovePad?1.:godzillaFrontR;if(!godzillaMovePad)p.stages[0].rg=1./(1./1e6+1./220e3);p.stages[1].stopR+=godzillaLaterR;}
  for(int i=low?1:0;i<p.count;++i){
  if(molecular&&i==1){p.stages[i].gridC=kongTight?470e-12:1000e-12;if(low){p.stages[i].seriesR=1.;p.stages[i].peakC=0.;}}
  if(low&&i==1&&!molecular){p.stages[i].atten=1.;p.stages[i].peakC=0.;p.stages[i].rg=1e6;}
+ if(frontTrial&&godzillaMovePad&&i==1)v*=220000./690000.;
  bool first=modernJose?(stageMode!=-1&&i==1):i==p.gainAfter+1;
  bool second=model==PreampModel::Jose && arch!=JoseArchitecture::Stock && arch!=JoseArchitecture::Molecular && (modernJose?(i==(stageMode==-1?1:2)):i==2);
  // Approximate audio taper: 10% resistance at half rotation.
