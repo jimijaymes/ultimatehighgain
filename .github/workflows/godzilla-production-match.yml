@@ -1,0 +1,20 @@
+name: Godzilla 800 control match
+on:
+  push:
+    branches: [audit/godzilla-production-800]
+    paths: ['godzilla_production_match.cpp', '.github/workflows/godzilla-production-match.yml']
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        trim: [1,2,3,4,5,6,7,8,9,10]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread godzilla_production_match.cpp -o godzilla_production_match
+      - run: ./godzilla_production_match ${{ matrix.trim }} > godzilla_production_match.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godzilla-match-${{ matrix.trim }}
+          path: godzilla_production_match.csv
