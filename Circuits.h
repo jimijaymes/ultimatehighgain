@@ -6,8 +6,8 @@ namespace uhg {
 // Backward Euler nodal passive tone stack: slope resistor, three capacitors,
 // bass rheostat, mid rheostat, treble potentiometer and master input load.
 struct ToneStack {
- double history[3]{}; double presenceCharge=0; double inverse[6][6]{}; double key[15]{}; bool cached=false;
- double process(double in,double dt,double bass,double mid,double treble,double slope=33000,double ct=470e-12,double cb=22e-9,double cm=22e-9,double sourceR=0,double presenceResistance=0,double midR=25000.,double inputShunt=0.,double presenceCap=3e-9,double outputLoad=1e6,bool inputRC=false,double* portCurrent=nullptr){
+ double history[3]{}; double presenceCharge=0; double inverse[6][6]{}; double key[19]{}; bool cached=false; double trebleBranchCharge=0.,reverbCharge=0.;
+ double process(double in,double dt,double bass,double mid,double treble,double slope=33000,double ct=470e-12,double cb=22e-9,double cm=22e-9,double sourceR=0,double presenceResistance=0,double midR=25000.,double inputShunt=0.,double presenceCap=3e-9,double outputLoad=1e6,bool inputRC=false,double* portCurrent=nullptr,double trebleBranchR=0.,double trebleBranchC=0.,double reverbR=0.,double reverbC=0.){
  double a[6][7]{}; // slope, treble top, bass top, lower stack, wiper
  auto stamp=[&](int i,int j,double g,double h=0.){if(i>=0){a[i][i]+=g;a[i][6]+=h;}if(j>=0){a[j][j]+=g;a[j][6]-=h;}if(i>=0&&j>=0){a[i][j]-=g;a[j][i]-=g;}};
  auto cap=[&](int i,int j,double c,int k,double source=0.){double g=c/dt;stamp(i,j,g,g*(history[k]+source));};
@@ -18,18 +18,20 @@ struct ToneStack {
  // Series RC shunt at treble wiper, eliminated analytically using backward Euler.
  const double pg=presenceResistance>0?1./(presenceResistance+dt/presenceCap):0.;
  const int rcNode=inputRC?5:4;stamp(rcNode,-1,pg,pg*presenceCharge);
- double nextKey[]={dt,bass,mid,treble,slope,ct,cb,cm,sourceR,presenceResistance,midR,inputShunt,presenceCap,outputLoad,double(inputRC)};
- if(!cached||!std::equal(key,key+15,nextKey)){
+ const double tg=trebleBranchC>0.?1./(trebleBranchR+dt/trebleBranchC):0.;stamp(1,5,tg,tg*trebleBranchCharge);
+ const double rg=reverbC>0.?1./(reverbR+dt/reverbC):0.;stamp(4,-1,rg,rg*reverbCharge);
+ double nextKey[]={dt,bass,mid,treble,slope,ct,cb,cm,sourceR,presenceResistance,midR,inputShunt,presenceCap,outputLoad,double(inputRC),trebleBranchR,trebleBranchC,reverbR,reverbC};
+ if(!cached||!std::equal(key,key+19,nextKey)){
  double m[6][12]{};
  for(int i=0;i<6;++i){for(int j=0;j<6;++j)m[i][j]=a[i][j];m[i][i+6]=1.;}
  for(int k=0;k<6;++k){double d=m[k][k];for(int j=0;j<12;++j)m[k][j]/=d;for(int i=0;i<6;++i)if(i!=k){double f=m[i][k];for(int j=0;j<12;++j)m[i][j]-=f*m[k][j];}}
  for(int i=0;i<6;++i)for(int j=0;j<6;++j)inverse[i][j]=m[i][j+6];
- std::copy(nextKey,nextKey+15,key);cached=true;
+ std::copy(nextKey,nextKey+19,key);cached=true;
  }
  double result[6]{};for(int i=0;i<6;++i)for(int j=0;j<6;++j)result[i]+=inverse[i][j]*a[j][6];
  for(int i=0;i<6;++i)a[i][6]=result[i];
  if(portCurrent)*portCurrent=(in-a[5][6])/std::max(1.,sourceR);
- history[0]=a[1][6]-a[5][6];history[1]=a[0][6]-a[2][6];history[2]=a[0][6]-a[3][6];if(pg>0)presenceCharge+=dt/presenceCap*pg*(a[rcNode][6]-presenceCharge);else presenceCharge=0;return a[4][6];
+ history[0]=a[1][6]-a[5][6];history[1]=a[0][6]-a[2][6];history[2]=a[0][6]-a[3][6];if(pg>0)presenceCharge+=dt/presenceCap*pg*(a[rcNode][6]-presenceCharge);else presenceCharge=0;if(tg>0.)trebleBranchCharge+=dt/trebleBranchC*tg*(a[1][6]-a[5][6]-trebleBranchCharge);else trebleBranchCharge=0.;if(rg>0.)reverbCharge+=dt/reverbC*rg*(a[4][6]-reverbCharge);else reverbCharge=0.;return a[4][6];
  }
 };
 // Reduced-order shared-tail nonlinear LTP, DC operating point removed.
