@@ -1,0 +1,102 @@
+name: Chemistry vs Godzilla matched attenuation and transient response
+on:
+  push:
+    branches: [audit/chemistry-godzilla-matched-trims]
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [0, 1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cat > ab.cpp <<'CPP'
+          #include <Amp.h>
+          #include <iostream>
+          #include <iomanip>
+          #include <cmath>
+          using namespace uhg;
+          constexpr double pi=3.14159265358979323846, fs=48000.;
+          double inv(double x){return log1p(80.*x)/log(81.);}
+          void setup(Engine& e,int variant,double gain,double g2,int era){
+            auto& c=e.controls;c.preamp=PreampModel::Jose;c.joseArchitecture=variant==0?JoseArchitecture::Molecular:JoseArchitecture::HBE;
+            c.joseStageMode=0;c.joseAdd=false;c.kongLowHT=false;c.joseEra=static_cast<JoseEra>(era);c.gain=gain;c.joseGain2=g2;c.kongTrim=variant==1?.67:inv(.235);
+            c.brightMode=(variant==0||variant==5)?0:10;c.kongBright2=variant==1?10:0;c.kongTight=variant!=0;c.kongSmooth=variant==6;
+            c.joseSAT=true;c.marshallModern=true;c.linkPower=true;c.modernNfb=.75;c.modernResonance=.3;c.modernResonanceC=4.7e-9;c.bass=c.mid=c.treble=c.presence=.5;c.master=.25;e.prepare(fs);
+          }
+          double grid(int v,double gain,double g2,int freq){
+            Engine e;setup(e,v,gain,g2,0);double co=0,si=0;constexpr int N=4800;
+            for(int i=-48000;i<2*N;i++){double t=2*pi*freq*i/fs,x=i<0?0.:sqrt(2.)*.001*sin(t);e.processPreampOnly(x/5.493063);
+              if(i>=N){double z=e.preamp.stages[2].gridHistory;co+=z*cos(t);si+=z*sin(t);}}
+            return sqrt(2.)*hypot(co,si)/N;
+          }
+          double match(int v,double gain,int freq){
+            const double target=grid(0,gain,gain,freq);double lo=0,hi=1;
+            for(int i=0;i<15;i++){double m=(lo+hi)*.5;if(grid(v,gain,m,freq)<target)lo=m;else hi=m;}return (lo+hi)*.5;
+          }
+          int main(int argc,char**argv){
+            int v=atoi(argv[1]),path=atoi(argv[2]),mode=atoi(argv[3]),freq=atoi(argv[4]),era=atoi(argv[5]);
+            double level=atof(argv[6]),gain=atof(argv[7]),g2=atof(argv[8]);
+            if(mode==9){double x=match(v,gain,freq);std::cout<<std::setprecision(12)<<x<<","<<grid(v,gain,x,freq)<<","<<grid(0,gain,gain,freq)<<"\n";return 0;}
+            Engine e;setup(e,v,gain,g2,era);constexpr int N=4800;
+            double sum=0,sq=0,hc[15]{},hs[15]{},gc[3]{},gs[3]{},pc[3]{},ps[3]{},peak=0,firstSq=0,firstPeak=0,steadySq=0,afterSq=0,afterPeak=0;
+            int count=0,firstN=0,steadyN=0,afterN=0;
+            const int end=mode==1?int(.6*fs):3*N;
+            for(int i=-48000;i<end;i++){
+              double t=2*pi*freq*i/fs,tm=i/fs;
+              double x=i<0?0.:sqrt(2.)*level*sin(t);
+              if(mode==1){if(tm>=.1&&tm<.3)x*=4.;}
+              if(mode==2)x=i<0?0.:level*(sin(2*pi*110*tm)+sin(2*pi*1000*tm));
+              double y=path==0?e.processPreampOnly(x/5.493063)*30./.251188643150958:e.process(x/5.493063);
+              if(!std::isfinite(y))return 2;
+              if(mode==1&&i>=0){
+                if(tm>=.1&&tm<.12){firstSq+=y*y;firstN++;firstPeak=std::max(firstPeak,std::abs(y));}
+                if(tm>=.25&&tm<.3){steadySq+=y*y;steadyN++;}
+                if(tm>=.3&&tm<.32){afterSq+=y*y;afterN++;afterPeak=std::max(afterPeak,std::abs(y));}
+              }
+              if(i>=2*N&&mode!=1){count++;sum+=y;sq+=y*y;peak=std::max(peak,std::abs(y));for(int h=1;h<=15;h++){hc[h-1]+=y*cos(h*t);hs[h-1]+=y*sin(h*t);}
+                for(int j=0;j<3;j++){double z=e.preamp.stages[j].gridHistory;double plate=-(j==0?330e3:100e3)*e.preamp.stages[j].lastCurrent;gc[j]+=z*cos(t);gs[j]+=z*sin(t);pc[j]+=plate*cos(t);ps[j]+=plate*sin(t);}}
+            }
+            std::cout<<std::setprecision(12);
+            if(mode==1){std::cout<<sqrt(firstSq/firstN)<<","<<sqrt(steadySq/steadyN)<<","<<sqrt(afterSq/afterN)<<","<<firstPeak<<","<<afterPeak<<"\n";return 0;}
+            double rms=sqrt(std::max(0.,sq/count-pow(sum/count,2))),h1=sqrt(2.)*hypot(hc[0],hs[0])/count;
+            std::cout<<rms<<","<<h1<<","<<sqrt(std::max(0.,rms*rms-h1*h1))/std::max(1e-15,h1)<<","<<peak;
+            for(int h=0;h<15;h++)std::cout<<","<<sqrt(2.)*hypot(hc[h],hs[h])/count;
+            for(int j=0;j<3;j++)std::cout<<","<<sqrt(2.)*hypot(gc[j],gs[j])/count<<","<<sqrt(2.)*hypot(pc[j],ps[j])/count;
+            std::cout<<"\n";
+          }
+          CPP
+          g++ -std=c++17 -O3 -I. ab.cpp -o /tmp/ab
+          python3 - ${{ matrix.variant }} <<'PY'
+          import sys,subprocess,csv,itertools,math
+          v=int(sys.argv[1])
+          def run(*args):
+            a=list(map(float,subprocess.check_output(['/tmp/ab',str(v),*map(str,args)],text=True).strip().split(',')))
+            assert all(math.isfinite(x) for x in a)
+            return a
+          with open('ab.csv','w') as f,open('transient.csv','w') as t,open('match.csv','w') as m:
+            w=csv.writer(f);tw=csv.writer(t);mw=csv.writer(m)
+            w.writerow(['variant','path','freq','era','level','gain','gain2','rms','h1','thd','peak']+['H'+str(i) for i in range(1,16)]+[n+str(i) for i in range(3) for n in ['grid','plate']])
+            tw.writerow(['variant','path','freq','era','level','gain','gain2','attack_rms','sustain_rms','recovery_rms','attack_peak','recovery_peak'])
+            mw.writerow(['variant','gain','gain2','actual_grid','target_grid'])
+            for gain in [.5,.65]:
+              if v in [4,5,6]:
+                g2,actual,target=run(0,9,1000,0,.001,gain,.5)
+                mw.writerow([v,gain,g2,actual,target]);print('MATCH',v,gain,g2,actual,target,flush=True)
+              elif v==3:g2=math.log(41)/math.log(81)
+              elif v in [0,2]:g2=gain
+              else:g2=.5
+              for path,freq,era,level in itertools.product([0,1],[110,1000],[0,1,2],[.005,.05,.2,.8]):
+                a=run(path,0,freq,era,level,gain,g2);row=[v,path,freq,era,level,gain,g2,*a];w.writerow(row);print('AB',','.join(map(str,row)),flush=True)
+              for path,freq,era in itertools.product([0,1],[110,1000],[0,1]):
+                a=run(path,1,freq,era,.2,gain,g2);row=[v,path,freq,era,.2,gain,g2,*a];tw.writerow(row);print('BURST',','.join(map(str,row)),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matched-${{ matrix.variant }}
+          path: |
+            ab.csv
+            transient.csv
+            match.csv
