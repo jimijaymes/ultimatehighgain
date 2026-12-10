@@ -380,6 +380,7 @@ struct AC50Preamp {
 };
 inline thread_local double godzillaFrontR=0.,godzillaLaterR=0.;
 struct Preamp {
+ double frontAudit[5]{}; double frontGrid[4]{},frontCath[4]{};
  PreampStage frontBoost;
  bool kongSmooth=false,kongLowHT=false,kongLowHTActive=false;
  ForkSupply roadHT; bool roadSupplyActive=false; double rectoPiRail=0.;
@@ -488,7 +489,7 @@ struct Preamp {
   rectoPiRail=rectoHT.c;
  }
  const bool frontTrial=godzillaFrontR>0.&&model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&p.count==3&&stageMode!=-1&&!kongLowHT;
- if(frontTrial){StageSpec boost{100e3,2700.,680e-9,22e-9,1e6,1.,0.};boost.stopR=68000.;v=frontBoost.process(v,hbeRail,dt,boost,1.,0.,false,eco,1.,false,false,1e6,-1,-1,false,false,true);p.stages[0].cc=2.2e-9;p.stages[0].seriesR=godzillaFrontR;p.stages[0].rg=1./(1./1e6+1./220e3);p.stages[1].stopR+=godzillaLaterR;}
+ if(frontTrial){StageSpec boost{100e3,2700.,680e-9,22e-9,1e6,1.,0.};boost.stopR=68000.;v=frontBoost.process(v,hbeRail,dt,boost,1.,0.,false,eco,1.,false,false,1e6,-1,-1,false,false,true);frontAudit[0]=v;frontGrid[0]=frontBoost.gridHistory;frontCath[0]=frontBoost.cath;p.stages[0].cc=2.2e-9;p.stages[0].seriesR=godzillaFrontR;p.stages[0].rg=1./(1./1e6+1./220e3);p.stages[1].stopR+=godzillaLaterR;}
  for(int i=low?1:0;i<p.count;++i){
  if(molecular&&i==1){p.stages[i].gridC=kongTight?470e-12:1000e-12;if(low){p.stages[i].seriesR=1.;p.stages[i].peakC=0.;}}
  if(low&&i==1&&!molecular){p.stages[i].atten=1.;p.stages[i].peakC=0.;p.stages[i].rg=1e6;}
@@ -514,6 +515,7 @@ struct Preamp {
   if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=(joseAdd&&!(arch==JoseArchitecture::HBE&&p.count==3&&stageMode!=-1&&!kongLowHT))?1./(1./trim+1./470000.):trim;}
   const bool afterPot=(modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first);
  v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:molecular&&i==1&&!low?1./500000.:0.);
+ if(modernJose&&i<3){frontAudit[i+1]=v;frontGrid[i+1]=stages[i].gridHistory;frontCath[i+1]=stages[i].cath;}
  }
 
  // Kong-specific coupled follower, era node, loaded master and tone stack.
@@ -527,6 +529,7 @@ struct Preamp {
   if(!tone.cached||!std::equal(tone.key,tone.key+15,probe.key)){std::copy(probe.key,probe.key+15,tone.key);for(int k=0;k<6;++k)std::copy(probe.inverse[k],probe.inverse[k]+6,tone.inverse[k]);tone.cached=true;}
   double follower=0.;const double position=masterPosition>=0.?masterPosition:1.;
   const double w=kongEra.loaded(v,hbeDriverRail,dt,era,position,eqG,i0,[&](double vp,double vg){return eco?marshallKoren(vp,vg):triodeCurrent(vp,vg);},follower,hbeFollowerCurrent);
+  frontAudit[4]=follower;
   return tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,1e6);
  }
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
