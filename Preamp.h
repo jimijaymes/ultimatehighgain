@@ -63,10 +63,10 @@ inline PreampSpec joseSpec(JoseArchitecture arch, ColdBias bias, CathodeBypass b
  }
  if(arch==JoseArchitecture::Classic||arch==JoseArchitecture::JosePostEQ||arch==JoseArchitecture::Stock||arch==JoseArchitecture::Molecular){p=preampSpec(PreampModel::Marshall);cold=1;}
  if(arch==JoseArchitecture::Snorkler){p.stages[2].rk=1500;p.stages[2].ck=1e-6;p.stages[3].rk=1500;p.stages[3].ck=1e-6;p.slope=100000;for(int i=1;i<4;++i)p.stages[i].cc=47e-9;}
- if(arch==JoseArchitecture::Molecular){ // Ceriatone Molecular 50, 28 Jan 2021 layout.
+ if(arch==JoseArchitecture::Molecular){ // Ceriatone Molecular 100W, revised 01 November 2025 layout.
   p.count=3;p.gainAfter=1;
   p.stages[0]={330e3,2700,.68e-6,22e-9,1e6,1.,0.};p.stages[0].stopR=68000.;
-  p.stages[1]={100e3,2700,.68e-6,22e-9,100000.,1.,2.2e-9};p.stages[1].seriesR=470000.;p.stages[1].stopR=68000.; // 2021 layout 100k Feel/Bleed return, fixed reference
+  p.stages[1]={100e3,2700,.68e-6,22e-9,100000.,1.,2.2e-9};p.stages[1].seriesR=470000.;p.stages[1].stopR=68000.; // 2025 layout 100k Feel/Bleed return, fixed reference
   p.stages[2]={100e3,820,.68e-6,2.2e-9,470000.,1.,470e-12};p.stages[2].seriesR=470000.;p.stages[2].stopR=1.;
   p.slope=33000.;p.ct=500e-12;p.cb=p.cm=22e-9;return p;
  }
@@ -507,7 +507,7 @@ struct Preamp {
   const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
   const bool kongFinal=modernJose&&i==p.count-1;
   if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=joseAdd?1./(1./trim+1./470000.):trim;}
-  const bool afterPot=modernJose&&(first||(second&&!(kongSmooth&&kongFinal)));
+  const bool afterPot=(modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first);
  v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:molecular&&i==1&&!low?1./500000.:0.);
  }
 
