@@ -2,6 +2,7 @@ name: Godzilla 800 control match
 on:
   push:
     branches: [audit/godzilla-800-controls]
+    paths: ['godzilla_match.cpp']
 jobs:
   sweep:
     runs-on: ubuntu-latest
