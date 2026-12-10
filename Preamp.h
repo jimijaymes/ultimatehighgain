@@ -40,7 +40,8 @@ inline PreampSpec preampSpec(PreampModel m){
  case PreampModel::EVHRed:p.count=5;p.stages={a,warm,cold,hot,warm};p.stages[1].cc=10e-9;p.stages[3].atten=.18;break;}
  return p;
 }
-inline thread_local int godzillaColdTrial=0;
+inline thread_local int godzillaColdTrial=0, godzillaExtraTrial=0;
+inline thread_local double godzillaDriveTrial=1.;
 inline PreampSpec joseSpec(JoseArchitecture arch, ColdBias bias, CathodeBypass bypass,bool add=false,bool warmExtra=false,int stageMode=2,bool chupa=false){
  auto p=preampSpec(PreampModel::Jose); int cold=2;
  if(arch==JoseArchitecture::HBE){ // King Kong/Yeti-derived prototype; BE mode replaces a stage, never inserts one.
@@ -58,7 +59,7 @@ inline PreampSpec joseSpec(JoseArchitecture arch, ColdBias bias, CathodeBypass b
   if(extra)p.stages[n++]=w;
   cold=n;
   p.stages[n++]=add?d:c;
-  if(add && godzillaColdTrial && !extra && stageMode!=-1){p.stages[1].rk=10000.;p.stages[1].ck=0.;p.stages[2]=c;if(godzillaColdTrial==2)p.stages[2].ck=0.; if(godzillaColdTrial>=3){int mask=godzillaColdTrial-2;if(mask&1)p.stages[1].cc=22e-9;if(mask&2)p.stages[1].gridC=0.;if(mask&4)p.stages[1].stopR=1.;}p.count=n;p.slope=39000.;p.ct=560e-12;return p;}
+  if(add && godzillaColdTrial && !extra && stageMode!=-1){p.stages[1].rk=10000.;p.stages[1].ck=0.;p.stages[2]=c;if(godzillaColdTrial==2)p.stages[2].ck=0.; if(godzillaColdTrial>=3){int mask=godzillaColdTrial-2;if(mask&1)p.stages[1].cc=22e-9;if(mask&2)p.stages[1].gridC=0.;if(mask&4)p.stages[1].stopR=1.;}if(godzillaExtraTrial){int at=godzillaExtraTrial==3?2:1;for(int j=n;j>at;--j)p.stages[j]=p.stages[j-1];p.stages[at]=w;++n;}p.count=n;p.slope=39000.;p.ct=560e-12;return p;}
   p.count=n;
   if(extra&&!add)p.stages[n-1].cc=4.7e-9;
   p.slope=39000.;p.ct=560e-12; if(!add)return p;
@@ -492,7 +493,10 @@ struct Preamp {
  bool first=modernJose?(stageMode!=-1&&i==1):i==p.gainAfter+1;
  bool second=model==PreampModel::Jose && arch!=JoseArchitecture::Stock && arch!=JoseArchitecture::Molecular && (modernJose?(i==(stageMode==-1?1:2)):i==2);
  // Approximate audio taper: 10% resistance at half rotation.
- double pos=first?audioPot(gain):second?audioPot(gain2):1.;
+ const bool extraTrial=modernJose&&joseAdd&&godzillaColdTrial&&godzillaExtraTrial&&p.count==4&&stageMode!=-1;
+ if(extraTrial){first=i==(godzillaExtraTrial==1?2:1);second=i==(godzillaExtraTrial==3?2:3);}
+ const bool driveTrial=extraTrial&&godzillaExtraTrial==1&&i==1;
+ double pos=first?audioPot(gain):second?audioPot(gain2):driveTrial?audioPot(godzillaDriveTrial):1.;
  // Ascending capacitance order; additional values are generic modification options.
  const double caps[]={0.,100e-12,220e-12,470e-12,1e-9,2.2e-9,4.7e-9,5e-9};
  const double native=(model==PreampModel::Marshall||arch==JoseArchitecture::Stock)?470e-12:0.; // provisional until individual layouts are traced
@@ -508,9 +512,9 @@ struct Preamp {
   if(modernJose&&kongSmooth&&stageMode!=-1&&i==0)p.stages[i].plateC=470e-12;
   const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
   const bool kongFinal=modernJose&&i==p.count-1;
-  if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=(joseAdd && !(arch==JoseArchitecture::HBE && godzillaColdTrial!=0 && p.count==3 && stageMode!=-1))?1./(1./trim+1./470000.):trim;}
+  if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=(joseAdd && !(arch==JoseArchitecture::HBE && godzillaColdTrial!=0 && (p.count==3||extraTrial) && stageMode!=-1))?1./(1./trim+1./470000.):trim;}
   const bool afterPot=(modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first);
- v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:molecular&&i==1&&!low?1./500000.:0.);
+ v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?2:(stageMode==-1?1:2))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second||driveTrial,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:molecular&&i==1&&!low?1./500000.:0.);
  }
 
  // Kong-specific coupled follower, era node, loaded master and tone stack.
