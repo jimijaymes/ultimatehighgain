@@ -1,0 +1,16 @@
+name: Godzilla stage overload audit
+on:
+  push:
+    branches: [audit/godzilla-front-boost]
+    paths: ['godzilla_stage_audit.cpp','.github/workflows/godzilla-stage.yml']
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread godzilla_stage_audit.cpp -o stage_audit
+      - run: ./stage_audit > stages.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godzilla-stage-audit
+          path: stages.csv
