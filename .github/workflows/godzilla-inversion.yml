@@ -1,0 +1,16 @@
+name: Godzilla voltage inversion audit
+on:
+  push:
+    branches: [audit/godzilla-voltage-inversion]
+    paths: ['godzilla_inversion.cpp', 'Preamp.h', '.github/workflows/godzilla-inversion.yml']
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread godzilla_inversion.cpp -o inversion_bench
+      - run: ./inversion_bench > inversion.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inversion-results
+          path: inversion.csv
