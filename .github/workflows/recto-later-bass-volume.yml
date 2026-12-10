@@ -1,0 +1,116 @@
+name: Rectifier later-channel bass and Modern Vintage level isolation
+on:
+  push:
+    branches: [audit/recto-later-bass-volume-0397]
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        voice: [0, 1, 2, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - <<'PY'
+          p='Preamp.h'
+          s=open(p).read()
+          def edit(a,b):
+              global s
+              assert s.count(a)==1,(a,s.count(a))
+              s=s.replace(a,b,1)
+          edit('struct StageSpec {','inline int rectoAuditTrial=0;\nstruct StageSpec {')
+          edit('p.stages[1].cc=road?22e-9:10e-9;', '''p.stages[1].cc=road?22e-9:10e-9;
+          if(rectoAuditTrial>=1){
+            // Road King II CH3/4 reference; Multi-Watt is a hypothesis pending exact schematic.
+            p.stages[1].seriesR=1./(1./2200000.+1./680000.);
+            p.stages[1].peakC=2.282e-9;
+            p.stages[1].rg=475000.;
+            p.stages[1].stopR=1.;
+            p.stages[1].gridC=20e-12;
+          }
+          if(rectoAuditTrial>=2){
+            p.stages[2].seriesR=475000.;p.stages[2].stopR=1.;
+            p.stages[2].plateC=1e-9;
+            p.stages[3].seriesR=1.;p.stages[3].stopR=220000.;
+          }''')
+          edit('if((revF||rectoRaw(recto)||model==PreampModel::Peavey5150)&&first)bright=1e-9;', 'if((revF||rectoRaw(recto)||model==PreampModel::Peavey5150||(rectoAuditTrial>=1&&model==PreampModel::RectoMulti))&&first)bright=1e-9;')
+          edit('(revF||rectoRaw(recto))&&first?250000.:1000000.,revF?i:-1', '(revF||rectoRaw(recto)||(rectoAuditTrial>=1&&model==PreampModel::RectoMulti))&&first?250000.:1000000.,(revF||(rectoAuditTrial>=2&&model==PreampModel::RectoMulti&&i==3))?i:-1')
+          edit('double process(double in,double supply,double dt,const StageSpec& s,','double auditGrid=0.,auditPlate=0.;\n  double process(double in,double supply,double dt,const StageSpec& s,')
+          edit('gridHistory=vg;', 'gridHistory=vg; auditGrid=vg;')
+          edit('double plate=supply-i*s.rp;', 'double plate=supply-i*s.rp;auditPlate=plate;')
+          edit('return plateFiltered;}return plate;', 'auditPlate=plateFiltered;return plateFiltered;}return plate;')
+          open(p,'w').write(s)
+          PY
+          cat > recto_audit.cpp <<'CPP'
+          #define UHG_ISOLATION
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <cmath>
+          #include <array>
+          using namespace uhg;
+          struct Stat{
+            double sum=0,sq=0,co=0,si=0,mx=0;int n=0;
+            void add(double y,double a){sum+=y;sq+=y*y;co+=y*cos(a);si+=y*sin(a);mx=std::max(mx,std::abs(y));++n;}
+            double rms()const{return sqrt(std::max(0.,sq/n-(sum/n)*(sum/n)));}
+            double h1()const{return sqrt(2.)*hypot(co,si)/n;}
+          };
+          int main(int argc,char**argv){
+            int voice=atoi(argv[1]),trial=atoi(argv[2]),path=atoi(argv[3]),freq=atoi(argv[4]);
+            double amp=atof(argv[5]),gain=atof(argv[6]),master=atof(argv[7]),presence=atof(argv[8]),bass=atof(argv[9]);int load=atoi(argv[10]),nfb=atoi(argv[11]);
+            rectoAuditTrial=trial;Engine e;e.oversampling=1;e.controls.preamp=PreampModel::DualRectifier;e.controls.rectoVoice=static_cast<RectoVoice>(voice);e.controls.linkPower=true;
+            e.controls.gain=gain;e.controls.master=master;e.controls.presence=presence;e.controls.bass=bass;e.controls.mid=.5;e.controls.treble=.5;
+            e.controls.benchResistive=load;e.controls.disableFeedback=nfb;e.controls.powerOnly=path==2;e.controls.autoTube=true;
+            constexpr int fs=48000,N=4800;constexpr double pi=3.14159265358979323846;
+            e.prepare(fs);std::array<Stat,12> a;
+            for(int i=-fs/4;i<3*N;i++){
+              double angle=2*pi*freq*i/fs;double v=i<0?0.:sqrt(2.)*amp*sin(angle);
+              double out=path==0?e.processPreampOnly(v/5.493063)*30./.251188643150958:path==2?e.step(v,true):e.process(v/5.493063);
+              if(i>=2*N){double val[]={e.preamp.stages[0].auditGrid,e.preamp.stages[0].auditPlate,e.preamp.stages[1].auditGrid,e.preamp.stages[1].auditPlate,e.preamp.stages[2].auditGrid,e.preamp.stages[2].auditPlate,e.preamp.stages[3].auditGrid,e.preamp.stages[3].auditPlate,path==0?out:e.auditPreampVolts,e.auditPiInput,e.auditPiA-e.auditPiB,out};for(int j=0;j<12;j++)a[j].add(val[j],angle);}
+            }
+            std::cout<<std::setprecision(10)<<voice<<","<<trial<<","<<path<<","<<freq<<","<<amp<<","<<gain<<","<<master<<","<<presence<<","<<bass<<","<<load<<","<<nfb;
+            for(auto &s:a)std::cout<<","<<s.rms()<<","<<s.h1()<<","<<s.sum/s.n<<","<<sqrt(std::max(0.,s.rms()*s.rms()-s.h1()*s.h1()))/std::max(1e-15,s.h1());
+            std::cout<<","<<e.preamp.rectoPiRail<<","<<e.piSupplyNode<<","<<e.supply<<","<<e.screen<<"\n";
+          }
+          CPP
+          g++ -O3 -std=c++17 recto_audit.cpp -o /tmp/recto
+      - run: |
+          cat > run.py <<'PY'
+          import subprocess,sys,csv
+          voice=int(sys.argv[1]);later=voice not in (0,1)
+          nodes=['v1a_g','v1a_p','v1b_g','v1b_p','cold_g','cold_p','driver_g','driver_p','preamp_volts','pi_input','pi_diff','output']
+          header=['voice','trial','path','freq','level','gain','master','presence','bass','resistive','nfb_off']+[n+'_'+m for n in nodes for m in ['rms','h1','dc','thd']]+['preamp_pi_rail','pi_rail','B','screen']
+          with open('recto.csv','w') as f:
+            f.write(','.join(header)+'\n')
+            print(','.join(header),flush=True)
+            def test(trial,path,freq,amp,gain=.65,master=.25,pres=.5,bass=.5,load=0,nfb=0):
+              row=subprocess.check_output(['/tmp/recto',*map(str,[voice,trial,path,freq,amp,gain,master,pres,bass,load,nfb])],text=True)
+              assert len(row.strip().split(','))==len(header)
+              f.write(row);f.flush();print(row.strip(),flush=True)
+            for trial in range(3 if later else 1):
+              for amp in [.005,.2]:
+                for freq in [80,120,250,1000,3000]:
+                  test(trial,0,freq,amp)
+              for gain in [.25,.9]:
+                for freq in [80,1000]:test(trial,0,freq,.2,gain=gain)
+              for bass in [.15,.8]:
+                for freq in [80,1000]:test(trial,0,freq,.2,bass=bass)
+              for pres in [.1,.9]:
+                for freq in [80,1000,3000]:test(trial,0,freq,.2,pres=pres)
+              if trial!=1:
+                for master in [.15,.4,.7]:
+                  for freq in [80,1000]:test(trial,1,freq,.2,master=master)
+                for freq in [80,1000]:test(trial,1,freq,.005)
+            for load in [0,1]:
+              for amp in [.1,1.,5.]:
+                for freq in [80,120,1000]:
+                  test(0,2,freq,amp,load=load)
+              if voice in [0,5,7,8,10]:
+                for freq in [80,1000]:test(0,2,freq,.1,load=load,nfb=1)
+          PY
+          python3 run.py ${{ matrix.voice }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recto-voice-${{ matrix.voice }}
+          path: recto.csv
