@@ -8,8 +8,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: g++ -O3 -std=c++17 -pthread godzilla_warm_voicing.cpp -o audit
-      - run: ./audit > stages.csv
+      - run: g++ -O3 -std=c++17 -pthread godzilla_warm_voicing.cpp -o warm_voicing_bench
+      - run: ./warm_voicing_bench > stages.csv
       - uses: actions/upload-artifact@v4
         with:
           name: warm-voicing
