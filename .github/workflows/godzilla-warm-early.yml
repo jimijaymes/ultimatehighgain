@@ -1,0 +1,16 @@
+name: Godzilla Warm Early voicing
+on:
+  push:
+    branches: [audit/godzilla-gain-position]
+    paths: ['godzilla_warm_early.cpp', '.github/workflows/godzilla-warm-early.yml']
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread godzilla_warm_early.cpp -o warm_bench
+      - run: ./warm_bench > warm.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warm-early-results
+          path: warm.csv
