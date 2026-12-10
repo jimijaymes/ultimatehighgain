@@ -378,7 +378,7 @@ struct AC50Preamp {
  return tone(0,driver(2,v),b1,t1);
  }
 };
-inline thread_local double godzillaFrontR=0.;
+inline thread_local double godzillaFrontR=0.,godzillaLaterR=0.;
 struct Preamp {
  PreampStage frontBoost;
  bool kongSmooth=false,kongLowHT=false,kongLowHTActive=false;
@@ -488,7 +488,7 @@ struct Preamp {
   rectoPiRail=rectoHT.c;
  }
  const bool frontTrial=godzillaFrontR>0.&&model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&p.count==3&&stageMode!=-1&&!kongLowHT;
- if(frontTrial){StageSpec boost{100e3,2700.,680e-9,22e-9,1e6,1.,0.};boost.stopR=68000.;v=frontBoost.process(v,hbeRail,dt,boost,1.,0.,false,eco,1.,false,false,1e6,-1,-1,false,false,true);p.stages[0].cc=2.2e-9;p.stages[0].seriesR=godzillaFrontR;}
+ if(frontTrial){StageSpec boost{100e3,2700.,680e-9,22e-9,1e6,1.,0.};boost.stopR=68000.;v=frontBoost.process(v,hbeRail,dt,boost,1.,0.,false,eco,1.,false,false,1e6,-1,-1,false,false,true);p.stages[0].cc=2.2e-9;p.stages[0].seriesR=godzillaFrontR;p.stages[0].rg=1./(1./1e6+1./220e3);p.stages[1].stopR+=godzillaLaterR;}
  for(int i=low?1:0;i<p.count;++i){
  if(molecular&&i==1){p.stages[i].gridC=kongTight?470e-12:1000e-12;if(low){p.stages[i].seriesR=1.;p.stages[i].peakC=0.;}}
  if(low&&i==1&&!molecular){p.stages[i].atten=1.;p.stages[i].peakC=0.;p.stages[i].rg=1e6;}
