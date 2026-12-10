@@ -1,0 +1,77 @@
+name: Mini Rectifier mode switching and Multi-Watt channel comparison
+on:
+  push:
+    branches: [audit/mini-recto-voicing-0404]
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        power: [6, 2, 3]
+        cpu: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          git worktree add --detach /tmp/baseline 000ceca44a2e298fb0aa54a44008af3b16cec4f3
+          cat > mini.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <cmath>
+          using namespace uhg;
+          template<class E> int run(int argc,char**argv){
+            int power=atoi(argv[1]),cpu=atoi(argv[2]),voice=atoi(argv[3]),path=atoi(argv[4]),freq=atoi(argv[5]),resistive=atoi(argv[6]),off=atoi(argv[7]);
+            double level=atof(argv[8]),gain=atof(argv[9]),master=atof(argv[10]),presence=atof(argv[11]);
+            E e;e.controls.preamp=PreampModel::DualRectifier;e.controls.rectoVoice=static_cast<RectoVoice>(voice);e.controls.linkPower=false;e.controls.power=static_cast<PowerModel>(power);e.controls.powerOnly=path==2;e.controls.eco=cpu==1;e.controls.light=cpu==2;e.controls.benchResistive=resistive;e.controls.disableFeedback=off;e.controls.gain=gain;e.controls.master=master;e.controls.presence=presence;
+            e.prepare(48000);constexpr int N=4800,fs=48000;constexpr double pi=3.14159265358979323846;
+            double sq=0,sum=0,co=0,si=0,feedback=0,peak=0,b=0,s=0,bias=0;
+            for(int i=-fs;i<3*N;i++){
+              double t=2*pi*freq*i/fs,x=i<0?0.:sqrt(2.)*level*sin(t);
+              double y=path==0?e.processPreampOnly(x/5.493063)*30./.251188643150958:path==2?e.step(x,true):e.process(x/5.493063);
+              if(!std::isfinite(y))return 2;
+              if(i==-1){b=e.supply;s=e.screen;bias=e.bias;}
+              if(i>=2*N){sq+=y*y;sum+=y;co+=y*cos(t);si+=y*sin(t);feedback+=e.fb*e.fb;peak=std::max(peak,std::abs(y));}
+            }
+            double rms=sqrt(std::max(0.,sq/N-pow(sum/N,2))),h1=sqrt(2.)*hypot(co,si)/N;
+            std::cout<<std::setprecision(12)<<rms<<","<<h1<<","<<sqrt(std::max(0.,rms*rms-h1*h1))/std::max(1e-15,h1)<<","<<sqrt(feedback/N)<<","<<peak<<","<<b<<","<<s<<","<<bias<<"\n";return 0;
+          }
+          int main(int argc,char**argv){return atoi(argv[2])==2?run<LightEngine>(argc,argv):run<Engine>(argc,argv);}
+          CPP
+          g++ -std=c++17 -O3 -I/tmp/baseline mini.cpp -o /tmp/miniold
+          g++ -std=c++17 -O3 -I. mini.cpp -o /tmp/mininew
+      - run: |
+          cat > audit.py <<'PY'
+          import sys,subprocess,math,csv
+          power,cpu=map(int,sys.argv[1:]);cases=set()
+          for voice in [0,1,2,3,4,5,6,7,8,9,10,11,12,13]:
+            for path in [0,1,2]:
+              for freq in [80,1000,3000]:
+                cases.add((voice,path,freq,0,0,.1 if path==2 else .2,.65,.25,.5))
+            if power==6:
+              for freq in [80,1000,3000]:
+                for load in [0,1]:
+                  for level in [.1,1.,5.]:
+                    cases.add((voice,2,freq,load,0,level,.65,.25,.5))
+              for path in [0,1]:
+                for pres in [0,.5,1.]:
+                  cases.add((voice,path,3000,0,0,.2,.65,.25,pres))
+              for freq in [80,1000]:
+                cases.add((voice,2,freq,0,1,.1,.65,.25,.5))
+          with open('mini.csv','w') as f:
+            w=csv.writer(f);hdr=['power','cpu','voice','path','freq','resistive','noFB','level','gain','master','presence']+[v+'_'+k for v in ['old','new'] for k in ['rms','h1','thd','fb','peak','B','screen','bias']]
+            w.writerow(hdr);print(','.join(hdr),flush=True)
+            for c in sorted(cases):
+              old,new=[list(map(float,subprocess.check_output([exe,str(power),str(cpu),*map(str,c)],text=True).strip().split(','))) for exe in ['/tmp/miniold','/tmp/mininew']]
+              assert all(math.isfinite(x) for x in old+new)
+              if power!=6 or (c[1]==2 and (c[0] not in [1,2,3,6,9,11] or c[4]==1)):
+                for a,b in zip(old,new):assert abs(a-b)<=1e-6*max(1.,abs(a),abs(b)),(c,a,b)
+              row=[power,cpu,*c,*old,*new];w.writerow(row);print(','.join(map(str,row)),flush=True)
+          PY
+          python3 audit.py ${{ matrix.power }} ${{ matrix.cpu }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mini-recto-${{ matrix.power }}-${{ matrix.cpu }}
+          path: mini.csv
