@@ -1,0 +1,20 @@
+name: Godzilla full pot sweep
+on:
+  push:
+    branches: [audit/godzilla-front-boost]
+    paths: ['godzilla_pot_sweep.cpp','.github/workflows/godzilla-pot-sweep.yml']
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [-1, 0, 1, 2, 3, 4, 5, 6]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread godzilla_pot_sweep.cpp -o sweep
+      - run: ./sweep ${{ matrix.trial }} > stages.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pot-sweep-${{ matrix.trial }}
+          path: stages.csv
