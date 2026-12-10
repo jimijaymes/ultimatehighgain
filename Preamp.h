@@ -387,6 +387,7 @@ inline thread_local double godzillaPhysicalSeries=0.;
 inline thread_local int godzillaPotTrial=0;
 inline thread_local double godzillaColdSeries=0.;
 inline thread_local double godzillaWarmPrePot=0.,godzillaBoostCoupling=0.;
+inline thread_local double godzillaPermanentPrePot=0.;
 inline thread_local double godzillaRecoveryStop=0.;
 struct Preamp {
  double frontAudit[5]{}; double frontGrid[4]{},frontCath[4]{};
@@ -518,6 +519,7 @@ struct Preamp {
  if(molecular&&first)bright=brightMode==4?1e-9:brightMode==5?2.2e-9:0.;
  if(modernJose&&(first||second)){const int selection=second?kongBright2:brightMode;bright=selection==10?750e-12:selection==9?270e-12:selection==8?1000e-12:selection==5?2700e-12:caps[std::clamp(selection,0,7)];}
  double sourceR=frontTrial&&i==0?nominalTriodeSource(100e3,2700.,680e-9):0.; if((model==PreampModel::Peavey5150||coupledJose)&&i>0&&!(molecular&&low&&i==1)){const auto& prev=p.stages[i-1];sourceR=nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
+ if(modernJose&&arch==JoseArchitecture::HBE&&p.count==3&&stageMode!=-1&&!kongLowHT&&second)sourceR+=godzillaPermanentPrePot;
  if(frontTrial&&second){if(!joseAdd)sourceR+=godzillaWarmPrePot;if(godzillaBoostCoupling>0.)p.stages[i].cc=godzillaBoostCoupling;}
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
   // Gain 2 normally precedes the peaker; Smooth moves it ahead of Gain 2 when they share an interstage network.
