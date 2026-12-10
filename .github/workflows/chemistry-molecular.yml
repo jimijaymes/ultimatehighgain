@@ -1,0 +1,94 @@
+name: Chemistry Molecular layout architecture and regression
+on:
+  push:
+    branches: [audit/chemistry-molecular-0402]
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        voice: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          git worktree add --detach /tmp/baseline 000ceca44a2e298fb0aa54a44008af3b16cec4f3
+          cat > chemistry.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <cmath>
+          using namespace uhg;
+          int main(int argc,char**argv){
+            int voice=atoi(argv[1]),path=atoi(argv[2]),era=atoi(argv[3]),edge=atoi(argv[4]),feel=atoi(argv[5]),low=atoi(argv[6]),freq=atoi(argv[7]);
+            double level=atof(argv[8]),gain=atof(argv[9]),master=atof(argv[10]),nfb=atof(argv[11]),depth=atof(argv[12]),character=atof(argv[13]);
+            Engine e;e.controls.preamp=PreampModel::Jose;e.controls.joseArchitecture=voice<=1?JoseArchitecture::Molecular:voice<=3?JoseArchitecture::HBE:voice==4?JoseArchitecture::Stock:JoseArchitecture::Classic;
+            e.controls.joseAdd=voice==3;e.controls.joseStageMode=0;e.controls.kongLowHT=voice==3;e.controls.joseEra=static_cast<JoseEra>(era);e.controls.brightMode=edge;e.controls.kongTight=feel;e.controls.marshallLow=low;
+            e.controls.gain=gain;e.controls.master=master;e.controls.bass=.5;e.controls.mid=.5;e.controls.treble=.5;e.controls.presence=.5;
+            e.controls.modernNfb=nfb;e.controls.modernResonance=depth;e.controls.modernResonanceC=character*1e-9;e.controls.linkPower=voice!=1;e.controls.power=PowerModel::Marshall;
+            e.controls.powerOnly=path==2;e.oversampling=1;e.prepare(48000);
+            constexpr int N=4800,fs=48000;constexpr double pi=3.14159265358979323846;
+            double sq=0,sum=0,co=0,si=0;double early=0,driver=0,plates[3]{},cath[3]{},b=0,s=0,bias=0,watts=0;
+            auto spec=joseSpec(e.controls.joseArchitecture,ColdBias::Native,CathodeBypass::Native,e.controls.joseAdd,true,0,e.controls.kongLowHT);
+            for(int i=-fs*2;i<3*N;i++){
+              double t=2*pi*freq*i/fs,x=i<0?0.:sqrt(2.)*level*sin(t);
+              double y=path==0?e.processPreampOnly(x/5.493063)*30./.251188643150958:path==2?e.step(x,true):e.process(x/5.493063);
+              if(!std::isfinite(y))return 2;
+              if(i==-1){early=e.preamp.hbeRail;driver=e.preamp.hbeDriverRail;b=e.supply;s=e.screen;bias=e.bias;watts=e.measuredPlate1*b;
+                for(int j=0;j<3;j++){plates[j]=(j<2?early:driver)-spec.stages[j].rp*e.preamp.stages[j].lastCurrent;cath[j]=e.preamp.stages[j].cath;}}
+              if(i>=2*N){sq+=y*y;sum+=y;co+=y*cos(t);si+=y*sin(t);}
+            }
+            double rms=sqrt(std::max(0.,sq/N-pow(sum/N,2))),h1=sqrt(2.)*hypot(co,si)/N;
+            std::cout<<std::setprecision(12)<<rms<<","<<h1<<","<<sqrt(std::max(0.,rms*rms-h1*h1))/std::max(1e-15,h1)<<","<<early<<","<<driver;
+            for(int j=0;j<3;j++)std::cout<<","<<plates[j]<<","<<cath[j];
+            std::cout<<","<<b<<","<<s<<","<<bias<<","<<watts<<","<<e.circuit.pairs<<","<<e.circuit.primary<<"\n";
+          }
+          CPP
+          g++ -std=c++17 -O3 -I/tmp/baseline chemistry.cpp -o /tmp/chemold
+          g++ -std=c++17 -O3 -I. chemistry.cpp -o /tmp/chemnew
+      - run: |
+          cat > audit.py <<'PY'
+          import sys,subprocess,math,csv
+          voice=int(sys.argv[1]);cases=set()
+          for era in [0,1,2]:
+            for level in [.005,.05,.2,.8]:
+              for freq in [110,1000,3000]:
+                cases.add((0,era,0,0,0,freq,level,.65,.25,.75,.3,2.2))
+          for low in [0,1]:
+            for edge in [0,4,5]:
+              for feel in [0,1]:
+                for gain in [.2,.65,1.]:
+                  cases.add((0,0,edge,feel,low,1000,.2,gain,.25,.75,.3,2.2))
+          for era in [0,1,2]:
+            for master in [.15,.4,.8]:
+              for freq in [110,1000]:
+                cases.add((1,era,0,0,0,freq,.2,.65,master,.75,.3,2.2))
+          for nfb in [0,.5,1.]:
+            for depth in [0,.5,1.]:
+              for character in [2.2,4.4,9.]:
+                for freq in [80,1000]:
+                  cases.add((2,0,0,0,0,freq,.5,.65,.25,nfb,depth,character))
+          if voice>=2:cases={c for c in cases if c[2]==0 and c[3]==0 and c[4]==0 and c[10]==.75}
+          with open('chemistry.csv','w') as f:
+            w=csv.writer(f)
+            fields=['rms','h1','thd','early','driver','p0','k0','p1','k1','p2','k2','B','screen','bias','plate_watts','pairs','primary']
+            hdr=['voice','path','era','edge','feel','low','freq','level','gain','master','nfb','depth','character']+[v+'_'+k for v in ['old','new'] for k in fields]
+            w.writerow(hdr);print(','.join(hdr),flush=True)
+            for c in sorted(cases):
+              old,new=[list(map(float,subprocess.check_output([exe,str(voice),*map(str,c)],text=True).strip().split(','))) for exe in ['/tmp/chemold','/tmp/chemnew']]
+              assert all(math.isfinite(x) for x in old+new)
+              if voice>=2:
+                for a,b in zip(old,new):assert abs(a-b)<=1e-6*max(1.,abs(a),abs(b)),(voice,c,a,b)
+              if voice==1 and c[0]==2:
+                for a,b in zip(old,new):assert abs(a-b)<=1e-6*max(1.,abs(a),abs(b)),(voice,c,a,b)
+              if voice==0 and c[0] in [1,2]:assert new[-2]==1 and new[-1]==3400.,new
+              if voice==0 and c[0]==0:assert new[3]>50 and new[4]>50,new
+              row=[voice,*c,*old,*new];w.writerow(row);print(','.join(map(str,row)),flush=True)
+          PY
+          python3 audit.py ${{ matrix.voice }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chemistry-${{ matrix.voice }}
+          path: chemistry.csv
