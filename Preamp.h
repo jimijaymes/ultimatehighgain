@@ -137,7 +137,7 @@ struct AuditAA {
 inline double aaInputFc(){return aaTrial==1?12000.:aaTrial==2?10000.:8000.;}
 inline double aaStageFc(){return aaTrial==1?18000.:aaTrial==2?14000.:12000.;}
 struct PreampStage { AuditAA aa;
- double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0; bool init=false;
+ double auditWiper=0,auditInput=0,auditSupply=0; double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0; bool init=false;
  std::array<double,8> coeffKey{};bool coeffReady=false;double gc=0,gp=0,gr=0,gl=0,link=0,den=0,effective=0;
  double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false,bool peaveyPot=false,bool koren=false,double sourceR=0.,double extraGridLoad=0.,bool unifiedCathode=true,bool peakerAfterPot=false,double wiperShunt=0.,double inputShunt=0.){
  in=aa.run(in,dt,aaStageFc());if(koren)eco=false;
@@ -199,7 +199,7 @@ struct PreampStage { AuditAA aa;
  const double current=upstream*(e0-n);
  coupling+=current*zc;
  peak=((peakerAfterPot?gstop*(w-vg-postHistory):current)+cp*peak)*zp;
- brightHistory=n-w;
+ auditWiper=w;auditInput=in;auditSupply=supply;brightHistory=n-w;
  gridHistory=vg;
  double i=solve(vg,cath,s.ck>0);
  if(s.ck>0 && eco){
@@ -378,6 +378,7 @@ struct AC50Preamp {
  return tone(0,driver(2,v),b1,t1);
  }
 };
+inline thread_local int inversionPad=0;
 struct Preamp {
  bool kongSmooth=false,kongLowHT=false,kongLowHTActive=false;
  ForkSupply roadHT; bool roadSupplyActive=false; double rectoPiRail=0.;
@@ -489,7 +490,7 @@ struct Preamp {
    stages[1].lastCurrent+stages[2].lastCurrent,stages[0].lastCurrent);
   rectoPiRail=rectoHT.c;
  }
- if(front){StageSpec boost{100e3,2700.,680e-9,22e-9,1e6,1.,0.};boost.stopR=68000.;v=frontBoost.process(v,hbeRail,dt,boost,1.,0.,false,eco,1.,false,false,1e6,-1,-1,false,false,true);p.stages[0].cc=2.2e-9;p.stages[0].seriesR=470e3;p.stages[0].rg=1./(1./1e6+1./270e3); /* switched grid leak shunt with Extra engaged */}
+ if(front){StageSpec boost{100e3,2700.,680e-9,22e-9,1e6,1.,0.};boost.stopR=68000.;v=frontBoost.process(v,hbeRail,dt,boost,1.,0.,false,eco,1.,false,false,1e6,-1,-1,false,false,true);p.stages[0].cc=2.2e-9;p.stages[0].seriesR=inversionPad==0?470e3:inversionPad==1?1e6:2e6;p.stages[0].rg=inversionPad==0?1./(1./1e6+1./270e3):1e6; /* switched grid leak shunt with Extra engaged */}
  for(int i=low?1:0;i<p.count;++i){
  if(molecular&&i==1){p.stages[i].gridC=kongTight?470e-12:1000e-12;if(low){p.stages[i].seriesR=1.;p.stages[i].peakC=0.;}}
  if(low&&i==1&&!molecular){p.stages[i].atten=1.;p.stages[i].peakC=0.;p.stages[i].rg=1e6;}
@@ -507,7 +508,7 @@ struct Preamp {
  if(molecular&&first)bright=brightMode==4?1e-9:brightMode==5?2.2e-9:0.;
  if(modernJose&&(first||second)){const int selection=second?kongBright2:brightMode;bright=selection==10?750e-12:selection==9?270e-12:selection==8?1000e-12:selection==5?2700e-12:caps[std::clamp(selection,0,7)];}
  double sourceR=front&&i==0?nominalTriodeSource(100e3,2700.,680e-9):0.; if((model==PreampModel::Peavey5150||coupledJose)&&i>0&&!(molecular&&low&&i==1)){const auto& prev=p.stages[i-1];sourceR=nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
- if(front&&first)sourceR+=1e6; // one 1M series resistor before Gain 1
+ if(front&&first)sourceR+=inversionPad==2?2e6:1e6; // one 1M series resistor before Gain 1
  if(godzilla&&second)sourceR+=joseAdd?235000.:470000.;
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
   // Gain 2 normally precedes the peaker; Smooth moves it ahead of Gain 2 when they share an interstage network.
