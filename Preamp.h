@@ -387,7 +387,7 @@ inline thread_local double godzillaPhysicalSeries=0.;
 inline thread_local int godzillaPotTrial=0;
 inline thread_local double godzillaColdSeries=0.;
 inline thread_local double godzillaWarmPrePot=0.,godzillaBoostCoupling=0.;
-inline thread_local double godzillaPermanentPrePot=0.;
+inline thread_local double godzillaPermanentPrePot=0.,godzillaColdTrimLift=0.;
 inline thread_local double godzillaRecoveryStop=0.;
 struct Preamp {
  double frontAudit[5]{}; double frontGrid[4]{},frontCath[4]{};
@@ -526,7 +526,7 @@ struct Preamp {
   if(modernJose&&kongSmooth&&stageMode!=-1&&i==0)p.stages[i].plateC=470e-12;
   const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
   const bool kongFinal=modernJose&&i==p.count-1;
-  if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=(joseAdd&&!(arch==JoseArchitecture::HBE&&p.count==3&&stageMode!=-1&&!kongLowHT))?1./(1./trim+1./470000.):trim;}
+  if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim))+(arch==JoseArchitecture::HBE&&joseAdd&&p.count==3&&stageMode!=-1&&!kongLowHT?godzillaColdTrimLift:0.);p.stages[i].rg=(joseAdd&&!(arch==JoseArchitecture::HBE&&p.count==3&&stageMode!=-1&&!kongLowHT))?1./(1./trim+1./470000.):trim;}
   if(frontTrial&&second&&godzillaRecoveryStop>0.)p.stages[i].stopR=std::max(1.,p.stages[i].stopR)+godzillaRecoveryStop;
  if(modernJose&&arch==JoseArchitecture::HBE&&p.count==3&&joseAdd&&!kongLowHT&&second&&godzillaColdSeries>0.)p.stages[i].seriesR=godzillaColdSeries;
  const bool afterPot=(modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first);
