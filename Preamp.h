@@ -40,6 +40,7 @@ inline PreampSpec preampSpec(PreampModel m){
  case PreampModel::EVHRed:p.count=5;p.stages={a,warm,cold,hot,warm};p.stages[1].cc=10e-9;p.stages[3].atten=.18;break;}
  return p;
 }
+inline thread_local int godzillaColdTrial=0;
 inline PreampSpec joseSpec(JoseArchitecture arch, ColdBias bias, CathodeBypass bypass,bool add=false,bool warmExtra=false,int stageMode=2,bool chupa=false){
  auto p=preampSpec(PreampModel::Jose); int cold=2;
  if(arch==JoseArchitecture::HBE){ // King Kong/Yeti-derived prototype; BE mode replaces a stage, never inserts one.
@@ -57,6 +58,7 @@ inline PreampSpec joseSpec(JoseArchitecture arch, ColdBias bias, CathodeBypass b
   if(extra)p.stages[n++]=w;
   cold=n;
   p.stages[n++]=add?d:c;
+  if(add && godzillaColdTrial && !extra && stageMode!=-1){p.stages[1].rk=10000.;p.stages[1].ck=0.;p.stages[2]=c;if(godzillaColdTrial==2)p.stages[2].ck=0.;p.count=n;p.slope=39000.;p.ct=560e-12;return p;}
   p.count=n;
   if(extra&&!add)p.stages[n-1].cc=4.7e-9;
   p.slope=39000.;p.ct=560e-12; if(!add)return p;
