@@ -5,11 +5,15 @@ on:
 jobs:
   sweep:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        trim: [1,2,3,4,5,6,7,8,9,10]
     steps:
       - uses: actions/checkout@v4
       - run: g++ -O3 -std=c++17 -pthread godzilla_match.cpp -o godzilla_match
-      - run: ./godzilla_match > godzilla_match.csv
+      - run: ./godzilla_match ${{ matrix.trim }} > godzilla_match.csv
       - uses: actions/upload-artifact@v4
         with:
-          name: godzilla-match
+          name: godzilla-match-${{ matrix.trim }}
           path: godzilla_match.csv
