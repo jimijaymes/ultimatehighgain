@@ -1,0 +1,16 @@
+name: Godzilla cold clipper compensation
+on:
+  push:
+    branches: [audit/godzilla-front-boost]
+    paths: ['godzilla_cold_series.cpp','.github/workflows/godzilla-cold-series.yml']
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread godzilla_cold_series.cpp -o cold
+      - run: ./cold > stages.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cold-series
+          path: stages.csv
