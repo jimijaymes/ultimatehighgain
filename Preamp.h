@@ -58,7 +58,7 @@ inline PreampSpec joseSpec(JoseArchitecture arch, ColdBias bias, CathodeBypass b
   if(extra)p.stages[n++]=w;
   cold=n;
   p.stages[n++]=add?d:c;
-  if(add && godzillaColdTrial && !extra && stageMode!=-1){p.stages[1].rk=10000.;p.stages[1].ck=0.;p.stages[2]=c;if(godzillaColdTrial==2)p.stages[2].ck=0.;p.count=n;p.slope=39000.;p.ct=560e-12;return p;}
+  if(add && godzillaColdTrial && !extra && stageMode!=-1){p.stages[1].rk=10000.;p.stages[1].ck=0.;p.stages[2]=c;if(godzillaColdTrial==2)p.stages[2].ck=0.; if(godzillaColdTrial>=3){int mask=godzillaColdTrial-2;if(mask&1)p.stages[1].cc=22e-9;if(mask&2)p.stages[1].gridC=0.;if(mask&4)p.stages[1].stopR=1.;}p.count=n;p.slope=39000.;p.ct=560e-12;return p;}
   p.count=n;
   if(extra&&!add)p.stages[n-1].cc=4.7e-9;
   p.slope=39000.;p.ct=560e-12; if(!add)return p;
