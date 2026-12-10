@@ -66,7 +66,7 @@ inline PreampSpec joseSpec(JoseArchitecture arch, ColdBias bias, CathodeBypass b
  if(arch==JoseArchitecture::Molecular){ // Ceriatone Molecular 50, 28 Jan 2021 layout.
   p.count=3;p.gainAfter=1;
   p.stages[0]={330e3,2700,.68e-6,22e-9,1e6,1.,0.};p.stages[0].stopR=68000.;
-  p.stages[1]={100e3,2700,.68e-6,22e-9,82000.,1.,2.2e-9};p.stages[1].seriesR=470000.;p.stages[1].stopR=68000.; // Fixed 82k post-68k Feel/Bleed return, provisional setting
+  p.stages[1]={100e3,2700,.68e-6,22e-9,100000.,1.,2.2e-9};p.stages[1].seriesR=470000.;p.stages[1].stopR=68000.; // 2021 layout 100k Feel/Bleed return, fixed reference
   p.stages[2]={100e3,820,.68e-6,2.2e-9,470000.,1.,470e-12};p.stages[2].seriesR=470000.;p.stages[2].stopR=1.;
   p.slope=33000.;p.ct=500e-12;p.cb=p.cm=22e-9;return p;
  }
