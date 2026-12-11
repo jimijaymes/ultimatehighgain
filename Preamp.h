@@ -167,12 +167,15 @@ inline PeakAuditNodes peakAuditMNA(double in,double sourceR,double zc,double fix
  peakAuditMaxKCL=std::max(peakAuditMaxKCL,r);
  return {x[n],x[w],x[4],ic,x[pa]-x[pb]};
 }
-inline thread_local bool bilateral=false,bilateralAudit=false;
+inline thread_local bool bilateral=false,bilateralAudit=false,dynamicGrid=false;
+inline thread_local double dynamicResidual=0.;
+inline thread_local long long dynamicFailures=0;
+inline thread_local int dynamicIterations=0;
 inline thread_local double bilateralResidual=0.;
 inline thread_local long long bilateralFailures=0,bilateralSamples=0;
 inline thread_local int bilateralIterations=0;
 struct PreampStage { AuditAA aa;
- double loadG=0.,loadB=0.,portG=0.,portB=0.,portI=0.;
+ double loadG=0.,loadB=0.,portG=0.,portB=0.,portI=0.,plateHistory=0.,plateDisplacement=0.;
  double auditIn=0.,auditTop=0.,auditW=0.,auditGrid=0.,auditPeakCurrent=0.,auditGridCurrent=0.,auditPlate=0.;
  double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0; bool init=false;
  std::array<double,8> coeffKey{};bool coeffReady=false;double gc=0,gp=0,gr=0,gl=0,link=0,den=0,effective=0;
@@ -192,7 +195,9 @@ struct PreampStage { AuditAA aa;
  // Unbypassed cathode degeneration reduces effective voltage gain.
  const double av=nominalTriodeGain(s.rp,s.rk,s.ck);
  // Revised 12AX7 intrinsic capacitances; retain 0.7 pF grid stray and circuit-specific additions.
- const double cm=(s.gridC+1.6e-12+.7e-12+1.7e-12*(1.+av)+(rectoGain?20e-12:0.))/dt;
+ const bool dyn=dynamicGrid&&bilateralAudit&&koren;
+ const double cgk=dyn?1.6e-12/dt:0.,cgp=dyn?1.7e-12/dt:0.;
+ const double cm=(s.gridC+1.6e-12+.7e-12+1.7e-12*(1.+(dyn?0.:av))+(rectoGain?20e-12:0.))/dt;
  if(!init){coupling=in;peak=0;brightHistory=0;gridHistory=0;}
  const double physicalSupply=supply;
  if(bilateral&&init){const double g=1./s.rp+loadG;supply=(physicalSupply/s.rp-loadB)/g;s.rp=1./g;}
@@ -217,7 +222,7 @@ struct PreampStage { AuditAA aa;
  double next=cur+f/(1+slope);if(koren){double eps=1e-8;double d=(residual(cur+eps)-f)/eps;next=d<0.?cur-f/d:(lo+hi)*.5;}cur=(next>lo&&next<hi)?next:(lo+hi)*.5;
  }
  lastCurrent=cur;return cur;};
- if(!init){cath=solve(0,0,false)*s.rk;init=true;}
+ if(!init){cath=solve(0,0,false)*s.rk;plateHistory=supply-lastCurrent*s.rp;init=true;}
  const double gd=1./68000., threshold=cath+.5;
  // Separate pot wiper and grid; eliminate upstream series companions.
  const double shunt=inputShunt+(peaveyPot?1e-6:rectoStage==3?1./330000.:rectoGain?1./2200000.:0.);
@@ -233,6 +238,37 @@ struct PreampStage { AuditAA aa;
  const double rhsG=cm*gridHistory+gstop*rhsW/dw-gstop*postHistory;
  double vg=rhsG/gg;
  if(vg>threshold)vg=(rhsG+gd*threshold)/(gg+gd);
+ double pk=plateHistory,kk=cath,ip=lastCurrent,ig=0.,localResidual=0.;
+ plateDisplacement=0.;
+ if(dyn){
+  const double oldK=cath,oldP=plateHistory,oldG=gridHistory,gk=s.ck/dt;
+  // Solve nonlinear plate and cathode KCL. The grid and upstream RC network
+  // are eliminated exactly for each Newton candidate, including Cgp and Cgk.
+  struct Eval{double p,k,g,ip,ig,fp,fk;};
+  auto evaluate=[&](double p,double k){
+   double rhs=rhsG+cgp*(p-oldP)+cgk*(k-oldK),th=k+.5;
+   double g=rhs/gg;if(g>th)g=(rhs+gd*th)/(gg+gd);
+   double i=marshallKoren(p-k,g-k),j=gd*std::max(0.,g-th);
+   double fp=(supply-p)/s.rp-i-cgp*((p-oldP)-(g-oldG));
+   double fk=i+j-k/s.rk-gk*(k-oldK)+cgk*((g-oldG)-(k-oldK));
+   return Eval{p,k,g,i,j,fp,fk};
+  };
+  auto norm=[](const Eval& e){return std::max(std::abs(e.fp),std::abs(e.fk));};
+  Eval e=evaluate(pk,kk);
+  int it=0;for(;it<32&&norm(e)>1e-11;++it){
+   double hp=1e-4*std::max(1.,std::abs(e.p)),hk=1e-5*std::max(1.,std::abs(e.k));
+   auto a=evaluate(e.p+hp,e.k),b=evaluate(e.p,e.k+hk);
+   double A=(a.fp-e.fp)/hp,B=(b.fp-e.fp)/hk,C=(a.fk-e.fk)/hp,D=(b.fk-e.fk)/hk,det=A*D-B*C;
+   if(!std::isfinite(det)||std::abs(det)<1e-22)break;
+   double dp=(-D*e.fp+B*e.fk)/det,dk=(C*e.fp-A*e.fk)/det;
+   bool accepted=false;
+   for(double step=1.;step>=1./1024.;step*=.5){auto q=evaluate(e.p+step*dp,e.k+step*dk);if(std::isfinite(norm(q))&&norm(q)<norm(e)){e=q;accepted=true;break;}}
+   if(!accepted)break;
+  }
+  pk=e.p;kk=e.k;vg=e.g;ip=e.ip;ig=e.ig;localResidual=norm(e);
+  dynamicResidual=std::max(dynamicResidual,localResidual);dynamicIterations=std::max(dynamicIterations,it);if(localResidual>1e-8)++dynamicFailures;
+  plateDisplacement=cgp*((pk-oldP)-(vg-oldG));
+ }
  double w=(rhsW+gstop*vg)/dw;
  double n=(upstream*e0+upper*w+cb*brightHistory)/d0;
  double current=upstream*(e0-n);
@@ -244,15 +280,16 @@ struct PreampStage { AuditAA aa;
   if(peakAuditFull){n=full.top;w=full.w;vg=full.g;current=full.ic;nextPeak=full.vpeak;}
  }
  const double dW=upper*upstream/d0;
- const double dG=gstop*dW/dw/(gg+(vg>threshold?gd:0.));
+ const double dG=gstop*dW/dw/(gg+(vg>(dyn?kk+.5:threshold)?gd:0.));
  const double dVw=(dW+gstop*dG)/dw;
  const double dVn=(upstream+upper*dVw)/d0;
  portG=std::max(0.,upstream*(1.-dVn));portI=current;portB=current-portG*in;
- auditIn=in;auditTop=n;auditW=w;auditGrid=vg;auditPeakCurrent=cp*(nextPeak-peak);auditGridCurrent=gd*std::max(0.,vg-threshold);
+ auditIn=in;auditTop=n;auditW=w;auditGrid=vg;auditPeakCurrent=cp*(nextPeak-peak);auditGridCurrent=dyn?ig:gd*std::max(0.,vg-threshold);
  coupling+=current*zc;
  peak=nextPeak;
  brightHistory=n-w;
  gridHistory=vg;
+ if(dyn){cath=kk;lastCurrent=ip;plateHistory=pk;auditPlate=pk;return pk;}
  double i=solve(vg,cath,s.ck>0);
  if(s.ck>0 && eco){
  // Eliminate the implicit capacitor unknown analytically: cath = base + effectiveR * current.
@@ -311,7 +348,7 @@ struct PreampStage { AuditAA aa;
  }
  cath=next;i=solve(vg,cath,true);
  }else cath=i*s.rk;
- double plate=supply-i*s.rp;const double plateTau=s.plateC>0.? (s.rp*62000./(s.rp+62000.))*s.plateC : (s.rk==39000&&s.rp==100000?100000*1e-9:0.);if(plateTau>0.){if(plateFiltered==0)plateFiltered=plate;plateFiltered+=(dt/(dt+plateTau))*(plate-plateFiltered);auditPlate=plateFiltered;return plateFiltered;}auditPlate=plate;return plate;
+ double plate=supply-i*s.rp;plateHistory=plate;const double plateTau=s.plateC>0.? (s.rp*62000./(s.rp+62000.))*s.plateC : (s.rk==39000&&s.rp==100000?100000*1e-9:0.);if(plateTau>0.){if(plateFiltered==0)plateFiltered=plate;plateFiltered+=(dt/(dt+plateTau))*(plate-plateFiltered);auditPlate=plateFiltered;return plateFiltered;}auditPlate=plate;return plate;
  }
 };
 // AC50 OS/072-inspired circuit, independent implementation. Custom/Hot are provisional modifications.
@@ -588,7 +625,7 @@ struct Preamp {
    auto& next=stages[j+1];auto& prev=stages[j];
    // Direct plate KCL residual, including the actual interstage coupling current.
    double rail=j<2?hbeRail:hbeDriverRail;
-   err=std::max(err,std::abs((rail-prev.auditPlate)/p.stages[j].rp-prev.lastCurrent-next.portI));
+   err=std::max(err,std::abs((rail-prev.auditPlate)/p.stages[j].rp-prev.lastCurrent-prev.plateDisplacement-next.portI));
    loadGs[j]=next.portG;loadBs[j]=next.portB;
   }
   if(err<1e-10||pass==23){bilateralResidual=std::max(bilateralResidual,err);bilateralIterations=std::max(bilateralIterations,pass+1);++bilateralSamples;if(err>1e-8)++bilateralFailures;break;}
