@@ -1,3 +1,6 @@
+#ifndef UHG_SMOOTH_MODE
+#define UHG_SMOOTH_MODE 0
+#endif
 #pragma once
 #include "Circuits.h"
 #include "SupplyNetwork.h"
@@ -395,12 +398,12 @@ struct Preamp {
   double p=(lo+hi)*.5,g=grid(p);peaveyInCap+=(input-peaveyInCap-g)*gi*dt/ci;peaveyFbCap+=(p-peaveyFbCap-g)*gf*dt/cf;peaveyCath+=(dt/(.01+dt))*(rk*((peaveyKorenMask&64)?marshallKoren(p-peaveyCath,g-peaveyCath):triodeCurrent(p-peaveyCath,g-peaveyCath))-peaveyCath);return p;
  }
  PreampStage frontBoost;
- std::array<PreampStage,5> stages{}; ToneStack tone; JoseClip jose; KongEraClip kongEra; PreampModel active=PreampModel::Marshall; EVHVoice evhActive=EVHVoice::Blue; bool initialized=false; int stageModeActive=2; bool extraActive=true,addActive=false,lowActive=false,gain2Ready=false; double gain1DC=0; bool gain1Ready=false; double gain2DC=0; double outputDC=0, followerDC=0; double hbeRail=0.,hbeDriverRail=0.,hbeFollowerCurrent=.001; JoseArchitecture archActive=JoseArchitecture::Legacy; ColdBias biasActive=ColdBias::Native; CathodeBypass bypassActive=CathodeBypass::Native;
+ double auditPlate[5]{},auditSeries[5]{},auditCap[5]{}; std::array<PreampStage,5> stages{}; ToneStack tone; JoseClip jose; KongEraClip kongEra; PreampModel active=PreampModel::Marshall; EVHVoice evhActive=EVHVoice::Blue; bool initialized=false; int stageModeActive=2; bool extraActive=true,addActive=false,lowActive=false,gain2Ready=false; double gain1DC=0; bool gain1Ready=false; double gain2DC=0; double outputDC=0, followerDC=0; double hbeRail=0.,hbeDriverRail=0.,hbeFollowerCurrent=.001; JoseArchitecture archActive=JoseArchitecture::Legacy; ColdBias biasActive=ColdBias::Native; CathodeBypass bypassActive=CathodeBypass::Native;
  double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,JoseArchitecture arch=JoseArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,RectoVoice recto=RectoVoice::EarlyRed,EVHVoice evh=EVHVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false,bool joseAdd=false,bool lowInput=false,int stageMode=2,double masterPosition=-1.,bool kongTight=false,int peaveyKorenMask=255,double kongTrim=.67,int kongBright2=8,int rectoPresenceMode=-1){
  bool evhFamily=model==PreampModel::EVH5150III; if(!evhFamily)evh=model==PreampModel::EVHRed?EVHVoice::Red:EVHVoice::Blue; model=resolveEVH(model,evh);
  model=resolveRecto(model,recto);
  if(arch==JoseArchitecture::Legacy)arch=extraStage?JoseArchitecture::HBE:JoseArchitecture::Classic;
- if(!initialized||kongLowHTActive!=(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&kongLowHT)||stageModeActive!=stageMode||(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&extraActive!=extraStage)||addActive!=joseAdd||lowActive!=lowInput||active!=model||evhActive!=evh||(biasActive!=bias||bypassActive!=bypass||(model==PreampModel::Jose && archActive!=arch))){const bool lowHT=kongLowHT, smooth=kongSmooth;*this=Preamp{};kongLowHT=lowHT;kongLowHTActive=model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&lowHT;if(lowHT)kongSmooth=smooth;active=model;evhActive=evh;extraActive=extraStage;stageModeActive=stageMode;addActive=joseAdd;lowActive=lowInput;archActive=arch;biasActive=bias;bypassActive=bypass;initialized=true;}
+ if(!initialized||kongLowHTActive!=(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&kongLowHT)||stageModeActive!=stageMode||(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&extraActive!=extraStage)||addActive!=joseAdd||lowActive!=lowInput||active!=model||evhActive!=evh||(biasActive!=bias||bypassActive!=bypass||(model==PreampModel::Jose && archActive!=arch))){const bool lowHT=kongLowHT, smooth=kongSmooth;*this=Preamp{};kongLowHT=lowHT;kongLowHTActive=model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&lowHT;kongSmooth=smooth;active=model;evhActive=evh;extraActive=extraStage;stageModeActive=stageMode;addActive=joseAdd;lowActive=lowInput;archActive=arch;biasActive=bias;bypassActive=bypass;initialized=true;}
  const bool godzilla=model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&stageMode!=-1;
  const bool boostRequested=godzilla&&(stageMode==1||(stageMode==2&&extraStage));
  const bool inserted=boostRequested, redesign=inserted, earlyGain=inserted, front=false;
@@ -425,6 +428,7 @@ struct Preamp {
  p.stages[1].plateC=0.;
  ++p.count;
  }
+ if(godzilla&&UHG_SMOOTH_MODE>0){int last=p.count-1,target=inserted?2:1;double cap=p.stages[last].peakC;double resistor=p.stages[last].seriesR;p.stages[last].peakC=0.;if(UHG_SMOOTH_MODE==1){p.stages[last].seriesR=1.;p.stages[target].seriesR=resistor;p.stages[target].peakC=cap;}}
  const bool low=lowInput&&(model==PreampModel::Marshall||(model==PreampModel::Jose&&(arch==JoseArchitecture::Stock||arch==JoseArchitecture::Molecular)));
  if(model==PreampModel::VHT){if(!pittHi){p.stages[2]=p.stages[3];p.count=3;}if(pittBoost)p.stages[1].atten*=1.7;if(pittEdge)p.stages[1].peakC=470e-12;if(pittShift){p.ct*=1.5;p.cb*=1.5;p.cm*=1.5;}}
  // Shared gain stages: avoid artificial channel gain differences. Treble capacitor values are secondary schematic reports; Multi-Watt follows mode.
@@ -519,8 +523,8 @@ struct Preamp {
   const bool kongFinal=modernJose&&i==p.count-1;
   if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=(joseAdd&&!(arch==JoseArchitecture::HBE&&(p.count==3||inserted)&&stageMode!=-1))?1./(1./trim+1./470000.):trim;}
   const bool fixedRecoveryPot=inserted&&kongFinal, fixedEarlyPot=false;
-  const bool afterPot=fixedEarlyPot?true:fixedRecoveryPot?!kongSmooth:(!(inserted&&first)&&((modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first)));
- v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?2:((stageMode==-1?1:2)+(inserted?1:0)))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second||fixedRecoveryPot||fixedEarlyPot,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:molecular&&i==1&&!low?1./500000.:0.);
+  const bool afterPot=godzilla&&UHG_SMOOTH_MODE>0?(UHG_SMOOTH_MODE==1&&i==(inserted?2:1))||(inserted&&first?false:fixedRecoveryPot||first||second):fixedEarlyPot?true:fixedRecoveryPot?!kongSmooth:(!(inserted&&first)&&((modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first)));
+ v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?2:((stageMode==-1?1:2)+(inserted?1:0)))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second||fixedRecoveryPot||fixedEarlyPot,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:molecular&&i==1&&!low?1./500000.:0.);auditPlate[i]=v;auditSeries[i]=p.stages[i].seriesR;auditCap[i]=p.stages[i].peakC;
  }
 
  // Kong-specific coupled follower, era node, loaded master and tone stack.
