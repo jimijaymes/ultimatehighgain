@@ -1,0 +1,30 @@
+name: Godzilla Dookie Crunch matched comparison
+on:
+  push:
+    branches: [audit/godzilla-dookie-crunch-dec12]
+    paths: ['dookie_compare.cpp','.github/workflows/dookie-compare.yml']
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [0,1,2]
+        mask: [0,1,2,3,4,5,6,7]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 dookie_compare.cpp -o compare
+      - run: ./compare ${{ matrix.mode }} ${{ matrix.mask }} > comparison.csv
+      - run: |
+          python - <<'PY'
+          import csv,math
+          r=[x for x in csv.DictReader(open('comparison.csv')) if x['window']=='0']
+          for x in r:
+            if x['gain1']=='10' and x['gain2'] in ('2','5','10') and x['hz'] in ('100','400','800','1000') and float(x['input_peak']) in (.11,1.1):
+              print('RESULT',*[x[k] for k in ['mode','mask','gain1','gain2','hz','input_peak','fund','thd','h2','h3','h5','h7','h9']])
+          print('THD ABOVE FUND',sum(float(x['thd'])>1 for x in r),'of',len(r))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dookie-${{ matrix.mode }}-${{ matrix.mask }}
+          path: comparison.csv
