@@ -1,0 +1,37 @@
+name: Godzilla clank full Gain 1 audit
+on:
+  push:
+    branches: [audit/godzilla-clank-full-gain1-dec12]
+    paths: ['clank_full.cpp','.github/workflows/clank-full.yml']
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rate: [96000,192000]
+        chupa: [0,1]
+        before: [0,1]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -DAUDIT_RATE=${{ matrix.rate }} clank_full.cpp -o compare
+      - run: ./compare ${{ matrix.chupa }} ${{ matrix.before }} > results.csv
+      - run: |
+          python - <<'PY'
+          import csv,math
+          r=list(csv.DictReader(open('results.csv')))
+          db=lambda a,b:20*math.log10(max(1e-18,float(a))/max(1e-18,float(b)))
+          for s in ['0','1','2']:
+            for n in ['output','first_plate','previous_plate','grid','plate']:
+              a=[x for x in r if x['solver']==s and x['node']==n]
+              a.sort(key=lambda x:db(x['H3'],x['F']),reverse=True)
+              print('CLANK',s,n,'count',sum(float(x['H3'])>float(x['F']) for x in a),'of',len(a))
+              for x in a[:8]:
+                print('TOP',s,n,*[x[k] for k in ['tight','cap','gain2','amp','hz','F','H3']],round(db(x['H3'],x['F']),3))
+          for c in ['plate_KCL_A','failed_samples','local_KCL_A','local_failures','local_iterations']:
+            print('MAX',c,max(float(x[c]) for x in r))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clank-${{ matrix.rate }}-${{ matrix.chupa }}-${{ matrix.before }}
+          path: results.csv
