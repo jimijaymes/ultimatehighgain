@@ -1,0 +1,36 @@
+name: Godzilla peaker position full nodal audit
+on:
+  push:
+    branches: [audit/godzilla-peak-position-mna-dec12]
+    paths: ['Preamp.h','peak_position_mna.cpp','.github/workflows/peak-position-mna.yml']
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rate: [96000, 192000]
+        chupa: [0, 1]
+        before: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -DAUDIT_RATE=${{ matrix.rate }} peak_position_mna.cpp -o compare
+      - run: ./compare ${{ matrix.chupa }} ${{ matrix.before }} > results.csv
+      - run: |
+          python - <<'PY'
+          import csv,math
+          r=list(csv.DictReader(open('results.csv')))
+          for c in ['max_node_error_V','max_state_error_V','max_KCL_A','pair_max_output_V']:
+            print('MAX',c,max(float(x[c]) for x in r))
+          key=lambda x:tuple(x[c] for c in ['tight','cap','gain2','amp','hz','solver','node'])
+          d={key(x):x for x in r}
+          db=lambda a,b:20*math.log10(max(1e-18,float(a))/max(1e-18,float(b)))
+          for x in r:
+            if x['solver']=='0' and x['node']=='grid' and float(x['gain2']) in (.2,.5) and float(x['amp']) in (.0002,.2) and float(x['hz']) in (100,1000,4000):
+              a=key(x);src=d[a[:-1]+('network_in',)];off=d[(a[0],'0')+a[2:]]
+              print('GRID',x['tight'],x['cap'],x['gain2'],x['amp'],x['hz'],'absolute_dB',round(db(x['F'],src['F']),3),'relative_off_dB',round(db(x['F'],off['F']),3),'H3_dBc',round(db(x['H3'],x['F']),3),'H5_dBc',round(db(x['H5'],x['F']),3))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: peak-position-${{ matrix.rate }}-${{ matrix.chupa }}-${{ matrix.before }}
+          path: results.csv

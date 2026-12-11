@@ -137,7 +137,38 @@ struct AuditAA {
 };
 inline double aaInputFc(){return aaTrial==1?12000.:aaTrial==2?10000.:8000.;}
 inline double aaStageFc(){return aaTrial==1?18000.:aaTrial==2?14000.:12000.;}
+// Audit only: direct component stamps, independent of the production Schur complement.
+inline thread_local bool peakAuditFull=false,peakAuditBefore=false;
+inline thread_local double peakAuditMaxV=0.,peakAuditMaxState=0.,peakAuditMaxKCL=0.;
+struct PeakAuditNodes {double top=0,w=0,g=0,ic=0,vpeak=0;};
+inline PeakAuditNodes peakAuditMNA(double in,double sourceR,double zc,double fixed,double cp,double oldC,double oldP,double topG,double cb,double oldB,double bottomG,double shunt,double stopper,double gridG,double cm,double oldGrid,double gd,double threshold,bool post){
+ // A after source resistor; B after coupling capacitor; C,D vary with peaker position; E grid.
+ const int n=post?1:2,w=post?2:3,pa=post?2:1,pb=post?3:2,gs=3;
+ auto solve=[&](bool conducting){
+  double a[5][6]{};
+  auto stamp=[&](int i,int j,double g,double h){a[i][i]+=g;a[j][j]+=g;a[i][j]-=g;a[j][i]-=g;a[i][5]+=h;a[j][5]-=h;};
+  if(sourceR>0.){a[0][0]+=1./sourceR;a[0][5]+=in/sourceR;}
+  stamp(0,1,1./zc,oldC/zc);
+  stamp(pa,pb,1./fixed+cp,cp*oldP);
+  stamp(n,w,topG,cb*oldB);
+  a[n][n]+=shunt;a[w][w]+=bottomG;
+  stamp(gs,4,1./stopper,0.);
+  a[4][4]+=gridG+cm+(conducting?gd:0.);
+  a[4][5]+=cm*oldGrid+(conducting?gd*threshold:0.);
+  if(sourceR<=0.){for(int j=0;j<6;++j)a[0][j]=0.;a[0][0]=1.;a[0][5]=in;}
+  // Row scaling and partial pivoting preserve conditioning over the entire pot travel.
+  for(int i=0;i<5;++i){double scale=0.;for(int j=0;j<5;++j)scale=std::max(scale,std::abs(a[i][j]));for(int j=0;j<6;++j)a[i][j]/=scale;}
+  for(int j=0;j<5;++j){int p=j;for(int i=j+1;i<5;++i)if(std::abs(a[i][j])>std::abs(a[p][j]))p=i;for(int k=j;k<6;++k)std::swap(a[j][k],a[p][k]);double d=a[j][j];for(int k=j;k<6;++k)a[j][k]/=d;for(int i=0;i<5;++i)if(i!=j){double f=a[i][j];for(int k=j;k<6;++k)a[i][k]-=f*a[j][k];}}
+  std::array<double,5> x{};for(int i=0;i<5;++i)x[i]=a[i][5];return x;
+ };
+ auto x=solve(false);if(x[4]>threshold)x=solve(true);
+ double ic=(x[0]-x[1]-oldC)/zc,ip=(1./fixed+cp)*(x[pa]-x[pb])-cp*oldP,ib=topG*(x[n]-x[w])-cb*oldB,is=(x[gs]-x[4])/stopper;
+ double r=std::max({std::abs(ic-(post?ib+shunt*x[n]:ip)),std::abs(ib-(post?ip:is)-bottomG*x[w]),std::abs(is-(gridG*x[4]+cm*(x[4]-oldGrid)+gd*std::max(0.,x[4]-threshold)))});
+ peakAuditMaxKCL=std::max(peakAuditMaxKCL,r);
+ return {x[n],x[w],x[4],ic,x[pa]-x[pb]};
+}
 struct PreampStage { AuditAA aa;
+ double auditIn=0.,auditTop=0.,auditW=0.,auditGrid=0.,auditPeakCurrent=0.,auditGridCurrent=0.,auditPlate=0.;
  double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0; bool init=false;
  std::array<double,8> coeffKey{};bool coeffReady=false;double gc=0,gp=0,gr=0,gl=0,link=0,den=0,effective=0;
  double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false,bool peaveyPot=false,bool koren=false,double sourceR=0.,double extraGridLoad=0.,bool unifiedCathode=true,bool peakerAfterPot=false,double wiperShunt=0.,double inputShunt=0.){
@@ -195,11 +226,19 @@ struct PreampStage { AuditAA aa;
  const double rhsG=cm*gridHistory+gstop*rhsW/dw-gstop*postHistory;
  double vg=rhsG/gg;
  if(vg>threshold)vg=(rhsG+gd*threshold)/(gg+gd);
- const double w=(rhsW+gstop*vg)/dw;
- const double n=(upstream*e0+upper*w+cb*brightHistory)/d0;
- const double current=upstream*(e0-n);
+ double w=(rhsW+gstop*vg)/dw;
+ double n=(upstream*e0+upper*w+cb*brightHistory)/d0;
+ double current=upstream*(e0-n);
+ double nextPeak=((peakerAfterPot?gstop*(w-vg-postHistory):current)+cp*peak)*zp;
+ if(usePot){
+  const auto full=peakAuditMNA(in,sourceR,zc,fixed,cp,coupling,peak,upper,cb,brightHistory,1./bottom+wiperShunt,shunt,stopper,extraGridLoad+(rectoStage==3||marshallStage==1?0.:1./s.rg),cm,gridHistory,gd,threshold,peakerAfterPot);
+  peakAuditMaxV=std::max({peakAuditMaxV,std::abs(full.top-n),std::abs(full.w-w),std::abs(full.g-vg)});
+  peakAuditMaxState=std::max({peakAuditMaxState,std::abs(full.vpeak-nextPeak),std::abs((full.ic-current)*zc)});
+  if(peakAuditFull){n=full.top;w=full.w;vg=full.g;current=full.ic;nextPeak=full.vpeak;}
+ }
+ auditIn=in;auditTop=n;auditW=w;auditGrid=vg;auditPeakCurrent=cp*(nextPeak-peak);auditGridCurrent=gd*std::max(0.,vg-threshold);
  coupling+=current*zc;
- peak=((peakerAfterPot?gstop*(w-vg-postHistory):current)+cp*peak)*zp;
+ peak=nextPeak;
  brightHistory=n-w;
  gridHistory=vg;
  double i=solve(vg,cath,s.ck>0);
@@ -260,7 +299,7 @@ struct PreampStage { AuditAA aa;
  }
  cath=next;i=solve(vg,cath,true);
  }else cath=i*s.rk;
- double plate=supply-i*s.rp;const double plateTau=s.plateC>0.? (s.rp*62000./(s.rp+62000.))*s.plateC : (s.rk==39000&&s.rp==100000?100000*1e-9:0.);if(plateTau>0.){if(plateFiltered==0)plateFiltered=plate;plateFiltered+=(dt/(dt+plateTau))*(plate-plateFiltered);return plateFiltered;}return plate;
+ double plate=supply-i*s.rp;const double plateTau=s.plateC>0.? (s.rp*62000./(s.rp+62000.))*s.plateC : (s.rk==39000&&s.rp==100000?100000*1e-9:0.);if(plateTau>0.){if(plateFiltered==0)plateFiltered=plate;plateFiltered+=(dt/(dt+plateTau))*(plate-plateFiltered);auditPlate=plateFiltered;return plateFiltered;}auditPlate=plate;return plate;
  }
 };
 // AC50 OS/072-inspired circuit, independent implementation. Custom/Hot are provisional modifications.
@@ -522,7 +561,7 @@ struct Preamp {
   if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=(joseAdd&&!(arch==JoseArchitecture::HBE&&(p.count==3||inserted)&&stageMode!=-1))?1./(1./trim+1./470000.):trim;}
   const bool fixedRecoveryPot=inserted&&kongFinal, fixedEarlyPot=false;
   const bool afterPot=godzilla&&(inserted||kongSmooth>0)?((kongSmooth==1||(inserted&&kongSmooth==0))&&i==(inserted?2:1))||(inserted&&first?false:fixedRecoveryPot||first||second):fixedEarlyPot?true:fixedRecoveryPot?!kongSmooth:(!(inserted&&first)&&((modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first)));
- v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?2:((stageMode==-1?1:2)+(inserted?1:0)))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second||fixedRecoveryPot||fixedEarlyPot,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:molecular&&i==1&&!low?1./500000.:0.);
+ v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?2:((stageMode==-1?1:2)+(inserted?1:0)))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second||fixedRecoveryPot||fixedEarlyPot,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?i:-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,(peakAuditBefore&&godzilla&&second?false:afterPot),feelLoad,modernJose&&first&&kongSmooth?1./470000.:molecular&&i==1&&!low?1./500000.:0.);
  }
 
  if(godzilla)p.slope=kongSlope==1?56000.:kongSlope==2?18000.:39000.;
