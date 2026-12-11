@@ -9,12 +9,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        smooth: [0, 1, 2]
+        smooth: [2]
+        remove: [0, 1]
     steps:
       - uses: actions/checkout@v4
-      - run: g++ -O3 -std=c++17 -pthread -DUHG_SMOOTH_MODE=${{ matrix.smooth }} smooth_corrected.cpp -o bench
+      - run: g++ -O3 -std=c++17 -pthread -DUHG_SMOOTH_MODE=${{ matrix.smooth }} -DUHG_REMOVE_NETWORK=${{ matrix.remove }} smooth_corrected.cpp -o bench
       - run: ./bench > smooth.csv
       - uses: actions/upload-artifact@v4
         with:
-          name: smooth-corrected-${{ matrix.smooth }}
+          name: smooth-network-${{ matrix.remove }}
           path: smooth.csv
