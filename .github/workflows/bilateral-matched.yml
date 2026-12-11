@@ -1,0 +1,36 @@
+name: Godzilla bilateral matched parameter audit
+on:
+  push:
+    branches: [audit/godzilla-bilateral-matched-dec12]
+    paths: ['Preamp.h','bilateral_matched.cpp','.github/workflows/bilateral-matched.yml']
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rate: [96000, 192000]
+        chupa: [0, 1]
+        before: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -DAUDIT_RATE=${{ matrix.rate }} bilateral_matched.cpp -o compare
+      - run: ./compare ${{ matrix.chupa }} ${{ matrix.before }} > results.csv
+      - run: |
+          python - <<'PY'
+          import csv,math
+          r=list(csv.DictReader(open('results.csv')))
+          for c in ['plate_KCL_A','failed_samples','max_iterations','samples']:
+            print('MAX',c,max(float(x[c]) for x in r))
+          key=lambda x:tuple(x[c] for c in ['tight','cap','gain2','amp','hz','solver','node'])
+          d={key(x):x for x in r}
+          db=lambda a,b:20*math.log10(max(1e-18,float(a))/max(1e-18,float(b)))
+          for x in r:
+            if x['solver']=='1' and x['node'] in ('output','grid','previous_plate','plate') and float(x['gain2']) in (.2,.5) and float(x['amp']) in (.02,.2) and float(x['hz']) in (100,1000,8100):
+              a=key(x);old=d[a[:-2]+('0',a[-1])]
+              print('DELTA',x['node'],x['tight'],x['cap'],x['gain2'],x['amp'],x['hz'],*[round(db(x[c],old[c]),4) for c in ['F','H2','H3','H5','H7','HF','IMDlow','IMDhigh']])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bilateral-${{ matrix.rate }}-${{ matrix.chupa }}-${{ matrix.before }}
+          path: results.csv
