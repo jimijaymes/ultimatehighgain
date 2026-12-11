@@ -10,14 +10,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shunt: [0, 100000, 220000, 470000]
+        include:
+          - {shunt: 0, rk: 100000, ht: 0}
+          - {shunt: 100000, rk: 100000, ht: 0}
+          - {shunt: 0, rk: 82000, ht: 0}
+          - {shunt: 0, rk: 68000, ht: 0}
+          - {shunt: 100000, rk: 82000, ht: 0}
+          - {shunt: 100000, rk: 68000, ht: 0}
+          - {shunt: 0, rk: 100000, ht: 20}
+          - {shunt: 100000, rk: 100000, ht: 20}
+          - {shunt: 100000, rk: 82000, ht: 20}
     steps:
       - uses: actions/checkout@v4
       - run: g++ -O3 -std=c++17 -pthread -DUHG_POST=0 -DUHG_SERIES=10000 -DUHG_ISO=0 -DUHG_SHUNT=0 clipper_loading.cpp -o original && ./original > original.csv
-      - run: g++ -O3 -std=c++17 -pthread -DUHG_POST=1 -DUHG_SERIES=22000 -DUHG_ISO=22000 -DUHG_SHUNT=${{ matrix.shunt }} clipper_loading.cpp -o candidate && ./candidate > candidate.csv
+      - run: g++ -O3 -std=c++17 -pthread -DUHG_POST=1 -DUHG_SERIES=22000 -DUHG_ISO=22000 -DUHG_SHUNT=${{ matrix.shunt }} -DUHG_CF_R=${{ matrix.rk }} -DUHG_CF_HT=${{ matrix.ht }} clipper_loading.cpp -o candidate && ./candidate > candidate.csv
       - uses: actions/upload-artifact@v4
         with:
-          name: loading-${{ matrix.shunt }}
+          name: loading-${{ matrix.shunt }}-${{ matrix.rk }}-${{ matrix.ht }}
           path: |
             original.csv
             candidate.csv
