@@ -11,22 +11,27 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {shunt: 0, rk: 100000, ht: 0}
-          - {shunt: 100000, rk: 100000, ht: 0}
-          - {shunt: 0, rk: 82000, ht: 0}
-          - {shunt: 0, rk: 68000, ht: 0}
-          - {shunt: 100000, rk: 82000, ht: 0}
-          - {shunt: 100000, rk: 68000, ht: 0}
-          - {shunt: 0, rk: 100000, ht: 20}
-          - {shunt: 100000, rk: 100000, ht: 20}
-          - {shunt: 100000, rk: 82000, ht: 20}
+          - {id: 0, rk: 100000, cap: 0, iso: 22000, mr: 1000000, exp: 1}
+          - {id: 1, rk: 100000, cap: 0, iso: 470000, mr: 1000000, exp: 1}
+          - {id: 2, rk: 100000, cap: 0, iso: 820000, mr: 1000000, exp: 1}
+          - {id: 3, rk: 68000, cap: 0, iso: 22000, mr: 1000000, exp: 1}
+          - {id: 4, rk: 56000, cap: 0, iso: 22000, mr: 1000000, exp: 1}
+          - {id: 5, rk: 47000, cap: 0, iso: 22000, mr: 1000000, exp: 1}
+          - {id: 6, rk: 68000, cap: 1e-10, iso: 22000, mr: 1000000, exp: 1}
+          - {id: 7, rk: 68000, cap: 4.7e-10, iso: 22000, mr: 1000000, exp: 1}
+          - {id: 8, rk: 68000, cap: 1e-9, iso: 22000, mr: 1000000, exp: 1}
+          - {id: 9, rk: 100000, cap: 4.7e-10, iso: 470000, mr: 1000000, exp: 1}
+          - {id: 10, rk: 68000, cap: 0, iso: 22000, mr: 500000, exp: 1}
+          - {id: 11, rk: 68000, cap: 0, iso: 22000, mr: 250000, exp: 1}
+          - {id: 12, rk: 100000, cap: 0, iso: 470000, mr: 500000, exp: 0.7}
+          - {id: 13, rk: 68000, cap: 0, iso: 22000, mr: 1000000, exp: 0.7}
     steps:
       - uses: actions/checkout@v4
       - run: g++ -O3 -std=c++17 -pthread -DUHG_POST=0 -DUHG_SERIES=10000 -DUHG_ISO=0 -DUHG_SHUNT=0 clipper_loading.cpp -o original && ./original > original.csv
-      - run: g++ -O3 -std=c++17 -pthread -DUHG_POST=1 -DUHG_SERIES=22000 -DUHG_ISO=22000 -DUHG_SHUNT=${{ matrix.shunt }} -DUHG_CF_R=${{ matrix.rk }} -DUHG_CF_HT=${{ matrix.ht }} clipper_loading.cpp -o candidate && ./candidate > candidate.csv
+      - run: g++ -O3 -std=c++17 -pthread -DUHG_POST=1 -DUHG_SERIES=22000 -DUHG_ISO=22000 -DUHG_SHUNT=0 -DUHG_CF_R=${{ matrix.rk }} -DUHG_CF_CAP=${{ matrix.cap }} -DUHG_OPEN_ISO=${{ matrix.iso }} -DUHG_MASTER_R=${{ matrix.mr }} -DUHG_MASTER_EXP=${{ matrix.exp }} clipper_loading.cpp -o candidate && ./candidate > candidate.csv
       - uses: actions/upload-artifact@v4
         with:
-          name: loading-${{ matrix.shunt }}-${{ matrix.rk }}-${{ matrix.ht }}
+          name: character-${{ matrix.id }}
           path: |
             original.csv
             candidate.csv
