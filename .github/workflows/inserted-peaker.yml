@@ -1,0 +1,19 @@
+name: Godzilla inserted peaker isolation
+on:
+  push:
+    branches: [audit/godzilla-inserted-peaker]
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        pf: [0, 220, 470, 600, 1000]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -DUHG_EXTRA_PEAKER=${{ matrix.pf }}e-12 inserted_peaker.cpp -o bench
+      - run: ./bench > peaker.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: peaker-${{ matrix.pf }}
+          path: peaker.csv
