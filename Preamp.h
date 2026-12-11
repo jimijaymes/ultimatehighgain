@@ -1,3 +1,9 @@
+#ifndef UHG_POST
+#define UHG_POST 0
+#define UHG_SERIES 10000.
+#define UHG_ISO 0.
+#define UHG_SHUNT 0.
+#endif
 #pragma once
 #include "Circuits.h"
 #include "SupplyNetwork.h"
@@ -533,8 +539,8 @@ struct Preamp {
   // Reuse the cached matrix but retain the original capacitor histories.
   if(!tone.cached||!std::equal(tone.key,tone.key+15,probe.key)){std::copy(probe.key,probe.key+15,tone.key);for(int k=0;k<6;++k)std::copy(probe.inverse[k],probe.inverse[k]+6,tone.inverse[k]);tone.cached=true;}
   double follower=0.;const double position=masterPosition>=0.?masterPosition:1.;
-  const double w=kongEra.loaded(v,hbeDriverRail,dt,era,position,eqG,i0,[&](double vp,double vg){return eco?marshallKoren(vp,vg):triodeCurrent(vp,vg);},follower,hbeFollowerCurrent);
-  return tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,1e6);
+  const double w=kongEra.loaded(v,hbeDriverRail,dt,era,position,eqG,i0,[&](double vp,double vg){return eco?marshallKoren(vp,vg):triodeCurrent(vp,vg);},follower,hbeFollowerCurrent,UHG_POST?UHG_SERIES:10000.,UHG_POST?UHG_ISO:0.,UHG_POST&&era==JoseEra::Open?UHG_SHUNT:0.,UHG_POST);
+  return tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,1e6)*(UHG_POST?position:1.);
  }
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
  if(model==PreampModel::Peavey5150)v=peaveyCondition(v,supply,dt,peaveyKorenMask);
