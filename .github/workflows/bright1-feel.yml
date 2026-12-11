@@ -1,0 +1,32 @@
+name: Godzilla Bright 1 and Feel isolation
+on:
+  push:
+    branches: [audit/godzilla-bright1-feel-dec12]
+    paths: ['.github/workflows/bright1-feel.yml']
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rate: [96000, 192000]
+        bright: [0, 5]
+        chupa: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -DUHG_RATE=${{ matrix.rate }} bright1_feel.cpp -o compare
+      - run: ./compare ${{ matrix.bright }} ${{ matrix.chupa }} > results.csv
+      - run: |
+          python - <<'PY'
+          import csv,math
+          rows=list(csv.DictReader(open('results.csv')))
+          d={(r['tight'],r['gain'],r['input_peak_v'],r['hz'],r['two']):r for r in rows}
+          for r in rows:
+            if r['tight']=='1' and float(r['gain']) in (.5,.7) and float(r['input_peak_v']) in (.0002,.2) and r['two']=='0':
+              a=d[('0',r['gain'],r['input_peak_v'],r['hz'],r['two'])]
+              print('TIGHT_DELTA', r['gain'],r['input_peak_v'],r['hz'],round(20*math.log10(max(1e-15,float(r['fund']))/max(1e-15,float(a['fund']))),3), 'H5',a['H5'],r['H5'])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bright1-feel-${{ matrix.rate }}-${{ matrix.bright }}-${{ matrix.chupa }}
+          path: results.csv
