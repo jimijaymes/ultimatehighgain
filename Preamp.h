@@ -1,3 +1,9 @@
+#ifndef UHG_MASTER_R
+#define UHG_MASTER_R 1000000.
+#endif
+#ifndef UHG_MASTER_EXP
+#define UHG_MASTER_EXP 1.
+#endif
 #ifndef UHG_POST
 #define UHG_POST 0
 #define UHG_SERIES 10000.
@@ -534,13 +540,13 @@ struct Preamp {
  if(coupledJose){
   constexpr double portR=1.; double i0=0.; auto probe=tone;
   const double b=audioPot(bass);
-  probe.process(0.,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,1e6,false,&i0);
+  probe.process(0.,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,(UHG_POST?UHG_MASTER_R:1e6),false,&i0);
   const double eqG=std::max(0.,(1.-probe.inverse[5][5]/portR)/portR);
   // Reuse the cached matrix but retain the original capacitor histories.
   if(!tone.cached||!std::equal(tone.key,tone.key+15,probe.key)){std::copy(probe.key,probe.key+15,tone.key);for(int k=0;k<6;++k)std::copy(probe.inverse[k],probe.inverse[k]+6,tone.inverse[k]);tone.cached=true;}
   double follower=0.;const double position=masterPosition>=0.?masterPosition:1.;
   const double w=kongEra.loaded(v,hbeDriverRail,dt,era,position,eqG,i0,[&](double vp,double vg){return eco?marshallKoren(vp,vg):triodeCurrent(vp,vg);},follower,hbeFollowerCurrent,UHG_POST?UHG_SERIES:10000.,UHG_POST?UHG_ISO:0.,UHG_POST&&era==JoseEra::Open?UHG_SHUNT:0.,UHG_POST);
-  auditNodes[0]=v;auditNodes[1]=follower;auditNodes[2]=w;auditNodes[3]=tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,1e6);auditNodes[4]=auditNodes[3]*(UHG_POST?position:1.);return auditNodes[4];
+  auditNodes[0]=v;auditNodes[1]=follower;auditNodes[2]=w;auditNodes[3]=tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,(UHG_POST?UHG_MASTER_R:1e6));auditNodes[4]=auditNodes[3]*(UHG_POST?std::pow(position,UHG_MASTER_EXP):1.);return auditNodes[4];
  }
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
  if(model==PreampModel::Peavey5150)v=peaveyCondition(v,supply,dt,peaveyKorenMask);
