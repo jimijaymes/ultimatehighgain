@@ -1,0 +1,20 @@
+name: Chupa exact settings comparison
+on:
+  push:
+    branches: [audit/four-preamp-godzilla-power]
+    paths: [chupa_compare.cpp, .github/workflows/chupa-compare.yml]
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread chupa_compare.cpp -o compare
+      - run: ./compare ${{ matrix.model }} > comparison.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chupa-comparison-${{ matrix.model }}
+          path: comparison.csv
