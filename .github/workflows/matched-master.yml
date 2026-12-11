@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - run: g++ -O3 -std=c++17 -pthread -DUHG_POST=0 matched_master.cpp -o original
+      - run: g++ -O3 -std=c++17 -pthread -DUHG_POST=0 -DUHG_SERIES=10000 -DUHG_ISO=0 -DUHG_SHUNT=0 matched_master.cpp -o original
       - run: ./original > original.csv
       - run: g++ -O3 -std=c++17 -pthread -DUHG_POST=1 -DUHG_SERIES=22000 -DUHG_ISO=22000 -DUHG_SHUNT=100000 matched_master.cpp -o candidate
       - run: ./candidate > candidate.csv
