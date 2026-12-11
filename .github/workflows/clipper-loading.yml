@@ -23,3 +23,21 @@ jobs:
             original.csv
             candidate.csv
             targets.txt
+  spectrum:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: original-godzilla, post: 0, model: 0}
+          - {name: candidate-godzilla, post: 1, model: 0}
+          - {name: british-800, post: 0, model: 1}
+          - {name: ac50-high-gain, post: 0, model: 2}
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -DUHG_POST=${{ matrix.post }} -DUHG_SERIES=22000 -DUHG_ISO=22000 -DUHG_SHUNT=0 -DUHG_CF_R=56000 -DUHG_CF_CAP=4.7e-10 -DUHG_OPEN_ISO=33000 -DUHG_MASTER_R=1000000 -DUHG_MASTER_EXP=1 follower_spectrum.cpp -o spectrum
+      - run: ./spectrum ${{ matrix.model }} > spectrum.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spectrum-${{ matrix.name }}
+          path: spectrum.csv
