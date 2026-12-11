@@ -1,0 +1,38 @@
+name: Godzilla all character boost smooth era matched master full amp
+on:
+  push:
+    branches: [audit/godzilla-full-matched-era-matrix-049]
+    paths: ['godzilla_matched_era.cpp','.github/workflows/godzilla-matched-era.yml']
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      max-parallel: 24
+      matrix:
+        character: [0,1,2]
+        boost: [0,1,2]
+        smooth: [0,1,2]
+        cold: [0,1]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. godzilla_matched_era.cpp -o compare
+      - run: ./compare ${{ matrix.character }} ${{ matrix.boost }} ${{ matrix.smooth }} ${{ matrix.cold }} > matrix.csv 2> match.log
+      - run: |
+          python - <<'PY'
+          import csv,math,collections
+          r=list(csv.DictReader(open('matrix.csv')))
+          print('ROWS',len(r),'FINITE',sum(x['finite']=='1' for x in r),'MATCH_STATUSES',dict(collections.Counter(x['match_status'] for x in r)))
+          print('MAX_MATCH_ERROR',max(abs(float(x['match_error_db'])) for x in r))
+          for x in r:
+            if x['input_peak']=='0.2' and x['hz'] in ('100','400','1000','4000') and x['gain1'] in ('0.5','0.7','1'):
+              print('RESULT',*[x[k] for k in ('character','boost','smooth','cold','era','gain1','master','match_error_db','hz','pre_H1','pre_rms','out_H1','out_rms','out_THD','out_H2','out_H3','out_H5','out_H7','out_H9')])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: matrix-${{ matrix.character }}-${{ matrix.boost }}-${{ matrix.smooth }}-${{ matrix.cold }}
+          path: |
+            matrix.csv
+            match.log
