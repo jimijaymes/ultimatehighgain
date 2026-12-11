@@ -1,0 +1,33 @@
+name: Godzilla post EQ master comparison
+on:
+  push:
+    branches: [audit/godzilla-post-eq-master]
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {id: 0, post: 0, series: 10000, iso: 0, shunt: 0}
+          - {id: 1, post: 1, series: 10000, iso: 0, shunt: 0}
+          - {id: 2, post: 1, series: 22000, iso: 0, shunt: 0}
+          - {id: 3, post: 1, series: 47000, iso: 0, shunt: 0}
+          - {id: 4, post: 1, series: 100000, iso: 0, shunt: 0}
+          - {id: 5, post: 1, series: 10000, iso: 10000, shunt: 0}
+          - {id: 6, post: 1, series: 10000, iso: 22000, shunt: 0}
+          - {id: 7, post: 1, series: 10000, iso: 47000, shunt: 0}
+          - {id: 8, post: 1, series: 22000, iso: 22000, shunt: 47000}
+          - {id: 9, post: 1, series: 22000, iso: 22000, shunt: 100000}
+          - {id: 10, post: 1, series: 22000, iso: 22000, shunt: 220000}
+          - {id: 11, post: 1, series: 22000, iso: 22000, shunt: 470000}
+          - {id: 12, post: 1, series: 22000, iso: 22000, shunt: 1000000}
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -DUHG_POST=${{ matrix.post }} -DUHG_SERIES=${{ matrix.series }} -DUHG_ISO=${{ matrix.iso }} -DUHG_SHUNT=${{ matrix.shunt }} post_eq_master.cpp -o bench
+      - run: ./bench > master.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: master-${{ matrix.id }}
+          path: master.csv
