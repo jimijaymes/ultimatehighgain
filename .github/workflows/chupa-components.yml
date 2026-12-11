@@ -1,0 +1,21 @@
+name: Chupa component isolation
+on:
+  push:
+    branches: [audit/four-preamp-godzilla-power]
+    paths: [.github/workflows/chupa-components.yml]
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [0, 1, 2, 3, 4, 5, 6, 7, 8]
+        model: [0, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -DUHG_DIAG=${{ matrix.variant }} tight_compare.cpp -o compare
+      - run: ./compare ${{ matrix.model }} > comparison.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: component-${{ matrix.variant }}-tight-${{ matrix.model }}
+          path: comparison.csv
