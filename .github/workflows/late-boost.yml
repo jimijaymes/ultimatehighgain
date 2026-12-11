@@ -1,0 +1,31 @@
+name: Godzilla Boost II and unchanged mode regression
+on:
+  push:
+    branches: [audit/godzilla-late-boost-049]
+    paths: ['Preamp.h','late_boost_audit.cpp','.github/workflows/late-boost.yml']
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: [-1,0,1,3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: b1c56fda5962189086d5fc55f02f9e35b2fb3c49
+          path: baseline
+      - run: g++ -O3 -std=c++17 -pthread -I. late_boost_audit.cpp -o candidate
+      - run: ./candidate ${{ matrix.stage }} > candidate.csv
+      - if: matrix.stage != 3
+        run: |
+          g++ -O3 -std=c++17 -pthread -Ibaseline late_boost_audit.cpp -o original
+          ./original ${{ matrix.stage }} > baseline.csv
+          cmp baseline.csv candidate.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boost-stage-${{ matrix.stage }}
+          path: |
+            candidate.csv
+            baseline.csv
