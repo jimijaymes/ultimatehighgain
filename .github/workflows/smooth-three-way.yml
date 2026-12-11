@@ -1,0 +1,19 @@
+name: Godzilla three-way Smooth
+on:
+  push:
+    branches: [audit/godzilla-smooth-three-way]
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        smooth: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -DUHG_SMOOTH_MODE=${{ matrix.smooth }} smooth_three_way.cpp -o bench
+      - run: ./bench > smooth.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smooth-${{ matrix.smooth }}
+          path: smooth.csv
