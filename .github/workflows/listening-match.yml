@@ -1,0 +1,37 @@
+name: Godzilla 045 046 048 matched listening settings
+on:
+  push:
+    branches: [audit/godzilla-045-048-listening-match]
+    paths: ['listening_match.cpp','.github/workflows/listening-match.yml']
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        gain: [0.5,0.75]
+        boost: [0,1]
+        rate: [48000,96000]
+        version:
+          - {name: '045', sha: '2b896121b4aa46ab54bcb37d42ec6d4bda073d29'}
+          - {name: '046', sha: '86bc6a41f62f6b6809fe5b369f3393b53d456d37'}
+          - {name: '048', sha: 'b1c56fda5962189086d5fc55f02f9e35b2fb3c49'}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.version.sha }}
+          path: historical
+      - run: g++ -O3 -std=c++17 -pthread -Ihistorical listening_match.cpp -o compare
+      - run: ./compare ${{ matrix.gain }} ${{ matrix.boost }} ${{ matrix.rate }} > comparison.csv
+      - run: |
+          python - <<'PY'
+          import csv,math
+          for r in csv.DictReader(open('comparison.csv')):
+            if r['two']=='0' and r['input_peak']=='0.2':
+              print('RESULT',*[r[k] for k in ('gain','boost','rate','node','hz','rms','F','THD','H2','H3','H5','H7','H9')])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: listening-${{ matrix.version.name }}-${{ matrix.gain }}-${{ matrix.boost }}-${{ matrix.rate }}
+          path: comparison.csv
