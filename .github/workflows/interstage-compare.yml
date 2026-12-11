@@ -1,0 +1,22 @@
+name: Interstage Miller and rate isolation
+on:
+  push:
+    branches: [audit/four-preamp-godzilla-power]
+    paths: [.github/workflows/interstage-compare.yml]
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [0, 1]
+        rate: [96000, 192000, 384000]
+        bright: [0, 10, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -DUHG_INTERSTAGE=${{ matrix.variant }} -DUHG_RATE=${{ matrix.rate }} -DUHG_BRIGHT2=${{ matrix.bright }} interstage_compare.cpp -o compare
+      - run: ./compare 0 > tight-on.csv && ./compare 5 > tight-off.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: interstage-${{ matrix.variant }}-${{ matrix.rate }}-${{ matrix.bright }}
+          path: '*.csv'
