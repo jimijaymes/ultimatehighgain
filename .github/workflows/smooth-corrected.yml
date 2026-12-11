@@ -1,7 +1,7 @@
-name: Godzilla corrected Smooth routing
+name: Godzilla boost-specific Smooth routing
 on:
   push:
-    branches: [audit/godzilla-smooth-corrected]
+    branches: [audit/godzilla-smooth-boost-routing]
   workflow_dispatch:
 jobs:
   audit:
