@@ -431,7 +431,7 @@ struct Preamp {
  p.stages[1].plateC=0.;
  ++p.count;
  }
- if(godzilla&&(inserted||UHG_SMOOTH_MODE>0)){int last=p.count-1,target=inserted?2:1;double cap=p.stages[last].peakC;double resistor=p.stages[last].seriesR;p.stages[last].peakC=0.;if(UHG_SMOOTH_MODE==2&&UHG_REMOVE_NETWORK)p.stages[last].seriesR=1.;if(UHG_SMOOTH_MODE==1||(inserted&&UHG_SMOOTH_MODE==0)){p.stages[last].seriesR=1.;p.stages[target].seriesR=resistor;p.stages[target].peakC=cap;}if(inserted&&UHG_SMOOTH_MODE==1)p.stages[1].peakC=0.;}
+ if(godzilla&&(inserted||UHG_SMOOTH_MODE>0)){int last=p.count-1,target=inserted?2:1;double cap=p.stages[last].peakC;double resistor=p.stages[last].seriesR;p.stages[last].peakC=0.;if(UHG_SMOOTH_MODE==2&&UHG_REMOVE_NETWORK)p.stages[last].seriesR=1.;if(UHG_SMOOTH_MODE==1||(inserted&&UHG_SMOOTH_MODE==0)){p.stages[last].seriesR=1.;p.stages[target].seriesR=resistor;p.stages[target].peakC=cap;}if(inserted&&UHG_SMOOTH_MODE==1){p.stages[1].peakC=0.;p.stages[1].seriesR=1.;}}
  const bool low=lowInput&&(model==PreampModel::Marshall||(model==PreampModel::Jose&&(arch==JoseArchitecture::Stock||arch==JoseArchitecture::Molecular)));
  if(model==PreampModel::VHT){if(!pittHi){p.stages[2]=p.stages[3];p.count=3;}if(pittBoost)p.stages[1].atten*=1.7;if(pittEdge)p.stages[1].peakC=470e-12;if(pittShift){p.ct*=1.5;p.cb*=1.5;p.cm*=1.5;}}
  // Shared gain stages: avoid artificial channel gain differences. Treble capacitor values are secondary schematic reports; Multi-Watt follows mode.
