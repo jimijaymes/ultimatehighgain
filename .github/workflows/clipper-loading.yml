@@ -11,24 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {id: 0, rk: 56000, cap: 0, iso: 22000, mr: 1000000, exp: 1}
-          - {id: 1, rk: 51000, cap: 0, iso: 22000, mr: 1000000, exp: 1}
-          - {id: 2, rk: 53000, cap: 0, iso: 22000, mr: 1000000, exp: 1}
-          - {id: 3, rk: 59000, cap: 0, iso: 22000, mr: 1000000, exp: 1}
-          - {id: 4, rk: 62000, cap: 0, iso: 22000, mr: 1000000, exp: 1}
-          - {id: 5, rk: 56000, cap: 0, iso: 22000, mr: 1000000, exp: 1.04}
-          - {id: 6, rk: 56000, cap: 0, iso: 22000, mr: 1000000, exp: 1.08}
-          - {id: 7, rk: 56000, cap: 0, iso: 22000, mr: 820000, exp: 1}
-          - {id: 8, rk: 56000, cap: 0, iso: 22000, mr: 680000, exp: 1}
-          - {id: 9, rk: 56000, cap: 0, iso: 33000, mr: 1000000, exp: 1}
-          - {id: 10, rk: 56000, cap: 0, iso: 47000, mr: 1000000, exp: 1}
-          - {id: 11, rk: 56000, cap: 0, iso: 68000, mr: 1000000, exp: 1}
-          - {id: 12, rk: 56000, cap: 1e-10, iso: 22000, mr: 1000000, exp: 1}
-          - {id: 13, rk: 56000, cap: 4.7e-10, iso: 22000, mr: 1000000, exp: 1}
-          - {id: 14, rk: 56000, cap: 1e-9, iso: 22000, mr: 1000000, exp: 1}
-          - {id: 15, rk: 53000, cap: 0, iso: 33000, mr: 1000000, exp: 1.04}
-          - {id: 16, rk: 59000, cap: 0, iso: 47000, mr: 1000000, exp: 1.04}
-          - {id: 17, rk: 56000, cap: 0, iso: 47000, mr: 820000, exp: 1.04}
+          - {id: 18, rk: 56000, cap: 4.7e-10, iso: 33000, mr: 1000000, exp: 1}
     steps:
       - uses: actions/checkout@v4
       - run: g++ -O3 -std=c++17 -pthread -DUHG_POST=0 -DUHG_SERIES=10000 -DUHG_ISO=0 -DUHG_SHUNT=0 clipper_loading.cpp -o original && ./original > original.csv
