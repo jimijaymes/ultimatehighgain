@@ -1,0 +1,24 @@
+name: Godzilla clipping-off follower loading
+on:
+  push:
+    branches: [audit/godzilla-clipper-loading]
+    paths: ['.github/workflows/clipper-loading.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shunt: [0, 100000, 220000, 470000]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -DUHG_POST=0 -DUHG_SERIES=10000 -DUHG_ISO=0 -DUHG_SHUNT=0 clipper_loading.cpp -o original && ./original > original.csv
+      - run: g++ -O3 -std=c++17 -pthread -DUHG_POST=1 -DUHG_SERIES=22000 -DUHG_ISO=22000 -DUHG_SHUNT=${{ matrix.shunt }} clipper_loading.cpp -o candidate && ./candidate > candidate.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loading-${{ matrix.shunt }}
+          path: |
+            original.csv
+            candidate.csv
+            targets.txt
