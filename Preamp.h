@@ -281,7 +281,23 @@ struct PreampStage { AuditAA aa;
  }
  cath=next;i=solve(vg,cath,true);
  }else cath=i*s.rk;
- double plate=supply-i*s.rp;const double plateTau=s.plateC>0.? (s.rp*62000./(s.rp+62000.))*s.plateC : (s.rk==39000&&s.rp==100000?100000*1e-9:0.);if(plateTau>0.){if(plateFiltered==0)plateFiltered=plate;plateFiltered+=(dt/(dt+plateTau))*(plate-plateFiltered);return plateFiltered;}return plate;
+ double plate=supply-i*s.rp;
+#ifndef UHG_PHYSICAL_SNUBBER
+#define UHG_PHYSICAL_SNUBBER 0
+#endif
+ if(UHG_PHYSICAL_SNUBBER && s.plateC>0.){
+  if(plateFiltered==0.)plateFiltered=plate;
+  const double g=s.plateC/dt;
+  double lo=0.,hi=supply;
+  for(int j=0;j<24;++j){
+   double p=(lo+hi)*.5;
+   double cur=koren?marshallKoren(p-cath,vg-cath):triodeCurrent(p-cath,vg-cath);
+   double residual=(supply-p)/s.rp-cur-g*(p-plateFiltered);
+   if(residual>0.)lo=p;else hi=p;
+  }
+  plateFiltered=(lo+hi)*.5;return plateFiltered;
+ }
+ const double plateTau=s.plateC>0.? (s.rp*62000./(s.rp+62000.))*s.plateC : (s.rk==39000&&s.rp==100000?100000*1e-9:0.);if(plateTau>0.){if(plateFiltered==0)plateFiltered=plate;plateFiltered+=(dt/(dt+plateTau))*(plate-plateFiltered);return plateFiltered;}return plate;
  }
 };
 // AC50 OS/072-inspired circuit, independent implementation. Custom/Hot are provisional modifications.
