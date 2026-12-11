@@ -1,0 +1,20 @@
+name: Godzilla corrected Smooth routing
+on:
+  push:
+    branches: [audit/godzilla-smooth-corrected]
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        smooth: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -DUHG_SMOOTH_MODE=${{ matrix.smooth }} smooth_corrected.cpp -o bench
+      - run: ./bench > smooth.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smooth-corrected-${{ matrix.smooth }}
+          path: smooth.csv
