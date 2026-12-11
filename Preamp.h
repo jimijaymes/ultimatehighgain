@@ -401,7 +401,7 @@ struct Preamp {
   double p=(lo+hi)*.5,g=grid(p);peaveyInCap+=(input-peaveyInCap-g)*gi*dt/ci;peaveyFbCap+=(p-peaveyFbCap-g)*gf*dt/cf;peaveyCath+=(dt/(.01+dt))*(rk*((peaveyKorenMask&64)?marshallKoren(p-peaveyCath,g-peaveyCath):triodeCurrent(p-peaveyCath,g-peaveyCath))-peaveyCath);return p;
  }
  PreampStage frontBoost;
- std::array<PreampStage,5> stages{}; ToneStack tone; JoseClip jose; KongEraClip kongEra; PreampModel active=PreampModel::Marshall; EVHVoice evhActive=EVHVoice::Blue; bool initialized=false; int stageModeActive=2; bool extraActive=true,addActive=false,lowActive=false,gain2Ready=false; double gain1DC=0; bool gain1Ready=false; double gain2DC=0; double outputDC=0, followerDC=0; double hbeRail=0.,hbeDriverRail=0.,hbeFollowerCurrent=.001; JoseArchitecture archActive=JoseArchitecture::Legacy; ColdBias biasActive=ColdBias::Native; CathodeBypass bypassActive=CathodeBypass::Native;
+ double auditNodes[5]{}; std::array<PreampStage,5> stages{}; ToneStack tone; JoseClip jose; KongEraClip kongEra; PreampModel active=PreampModel::Marshall; EVHVoice evhActive=EVHVoice::Blue; bool initialized=false; int stageModeActive=2; bool extraActive=true,addActive=false,lowActive=false,gain2Ready=false; double gain1DC=0; bool gain1Ready=false; double gain2DC=0; double outputDC=0, followerDC=0; double hbeRail=0.,hbeDriverRail=0.,hbeFollowerCurrent=.001; JoseArchitecture archActive=JoseArchitecture::Legacy; ColdBias biasActive=ColdBias::Native; CathodeBypass bypassActive=CathodeBypass::Native;
  double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,JoseArchitecture arch=JoseArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,RectoVoice recto=RectoVoice::EarlyRed,EVHVoice evh=EVHVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false,bool joseAdd=false,bool lowInput=false,int stageMode=2,double masterPosition=-1.,bool kongTight=false,int peaveyKorenMask=255,double kongTrim=.67,int kongBright2=8,int rectoPresenceMode=-1){
  bool evhFamily=model==PreampModel::EVH5150III; if(!evhFamily)evh=model==PreampModel::EVHRed?EVHVoice::Red:EVHVoice::Blue; model=resolveEVH(model,evh);
  model=resolveRecto(model,recto);
@@ -540,7 +540,7 @@ struct Preamp {
   if(!tone.cached||!std::equal(tone.key,tone.key+15,probe.key)){std::copy(probe.key,probe.key+15,tone.key);for(int k=0;k<6;++k)std::copy(probe.inverse[k],probe.inverse[k]+6,tone.inverse[k]);tone.cached=true;}
   double follower=0.;const double position=masterPosition>=0.?masterPosition:1.;
   const double w=kongEra.loaded(v,hbeDriverRail,dt,era,position,eqG,i0,[&](double vp,double vg){return eco?marshallKoren(vp,vg):triodeCurrent(vp,vg);},follower,hbeFollowerCurrent,UHG_POST?UHG_SERIES:10000.,UHG_POST?UHG_ISO:0.,UHG_POST&&era==JoseEra::Open?UHG_SHUNT:0.,UHG_POST);
-  return tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,1e6)*(UHG_POST?position:1.);
+  auditNodes[0]=v;auditNodes[1]=follower;auditNodes[2]=w;auditNodes[3]=tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,1e6);auditNodes[4]=auditNodes[3]*(UHG_POST?position:1.);return auditNodes[4];
  }
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
  if(model==PreampModel::Peavey5150)v=peaveyCondition(v,supply,dt,peaveyKorenMask);
