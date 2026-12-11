@@ -1,0 +1,44 @@
+name: Godzilla historical clank revision replay
+on:
+  push:
+    branches: [audit/godzilla-clank-revision-replay-dec12]
+    paths: ['clank_replay.cpp','.github/workflows/clank-replay.yml']
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rate: [48000,192000]
+        version:
+          - {name: '0.3.96', sha: '7bc34e1a0ae54a8f44b46878d058c936fe64ec1a'}
+          - {name: '0.3.97', sha: '4f1be8f3cde32e3c5034ebc3efff4ca527224ef4'}
+          - {name: '0.4.1', sha: '000ceca44a2e298fb0aa54a44008af3b16cec4f3'}
+          - {name: '0.4.5', sha: '2b896121b4aa46ab54bcb37d42ec6d4bda073d29'}
+          - {name: 'main-crunch', sha: 'b1c56fda5962189086d5fc55f02f9e35b2fb3c49'}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.version.sha }}
+          path: historical
+      - run: g++ -O3 -std=c++17 -pthread -Ihistorical clank_replay.cpp -o compare
+      - run: ./compare ${{ matrix.rate }} > replay.csv
+      - run: |
+          python - <<'PY'
+          import csv,math
+          r=list(csv.DictReader(open('replay.csv')))
+          for node in ('output','grid3','current3'):
+            a=[x for x in r if x['node']==node]
+            for cold in ('0','1'):
+              z=[x for x in a if x['cold']==cold]
+              z.sort(key=lambda x:float(x['THD']),reverse=True)
+              print('COUNTS',node,cold,sum(float(x['THD'])>1 for x in z),len(z))
+              for x in z[:8]: print('TOP',node,*[x[k] for k in ('cold','level_rms','gain2','trim','bright2','hz','smooth','tight','F','H2','H3','H5','THD')])
+            for x in a:
+              if x['cold']=='0' and x['smooth']=='0' and x['tight']=='0' and x['gain2']=='0.4' and x['trim']=='0.79' and x['bright2']=='10' and x['hz']=='1000': print('HISTORIC',node,*[x[k] for k in ('level_rms','F','H2','H3','H4','H5','H6','H7','H8','H9','H10','THD')])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: replay-${{ matrix.version.name }}-${{ matrix.rate }}
+          path: replay.csv
