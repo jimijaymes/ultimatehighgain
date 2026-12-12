@@ -397,7 +397,7 @@ struct Preamp {
  }
  PreampStage frontBoost;
  std::array<PreampStage,5> stages{}; ToneStack tone; JoseClip jose; KongEraClip kongEra; PreampModel active=PreampModel::Marshall; EVHVoice evhActive=EVHVoice::Blue; bool initialized=false; int stageModeActive=2; bool extraActive=true,addActive=false,lowActive=false,gain2Ready=false; double gain1DC=0; bool gain1Ready=false; double gain2DC=0; double outputDC=0, followerDC=0; double hbeRail=0.,hbeDriverRail=0.,hbeFollowerCurrent=.001; JoseArchitecture archActive=JoseArchitecture::Legacy; ColdBias biasActive=ColdBias::Native; CathodeBypass bypassActive=CathodeBypass::Native;
- double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,JoseArchitecture arch=JoseArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,RectoVoice recto=RectoVoice::EarlyRed,EVHVoice evh=EVHVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false,bool joseAdd=false,bool lowInput=false,int stageMode=2,double masterPosition=-1.,bool kongTight=false,int peaveyKorenMask=255,double kongTrim=.67,int kongBright2=8,int rectoPresenceMode=-1){
+ double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,JoseArchitecture arch=JoseArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,RectoVoice recto=RectoVoice::EarlyRed,EVHVoice evh=EVHVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false,bool joseAdd=false,bool lowInput=false,int stageMode=2,double masterPosition=-1.,bool kongTight=false,int peaveyKorenMask=255,double kongTrim=.67,int kongBright2=8,int rectoPresenceMode=-1,bool stockGainPlus=false,bool stockV2Boost=false){
  bool evhFamily=model==PreampModel::EVH5150III; if(!evhFamily)evh=model==PreampModel::EVHRed?EVHVoice::Red:EVHVoice::Blue; model=resolveEVH(model,evh);
  model=resolveRecto(model,recto);
  if(arch==JoseArchitecture::Legacy)arch=extraStage?JoseArchitecture::HBE:JoseArchitecture::Classic;
@@ -458,7 +458,10 @@ struct Preamp {
  const bool coupledJose=modernJose||molecular;
  if(stockMarshall||traditional){p.stages[p.count-1].ck=0.;p.stages[p.count-1].peakC=470e-12;}
  // Stock 2203/2204 fixed peakers and treble cap; selectable gain bright cap remains unchanged.
- if(stockMarshall){p.stages[1].peakC=500e-12;p.stages[2].peakC=500e-12;p.ct=500e-12;}
+ if(stockMarshall){p.stages[1].peakC=500e-12;p.stages[2].peakC=500e-12;p.ct=500e-12;
+  if(stockGainPlus){p.stages[1].seriesR=1.;p.stages[1].peakC=0.;}
+  if(stockV2Boost)p.stages[2].ck=680e-9;
+ }
  if(coupledJose||stockMarshall){ // Reduced-order 10k/50uF decoupled input-stage rail; upstream rail remains host supplied.
   int earlyCount=(stockMarshall||molecular)?2:(stageMode==-1?1:2)+(inserted?1:0);double early=0.,late=hbeFollowerCurrent;for(int j=low?1:0;j<earlyCount;++j)early+=stages[j].lastCurrent;for(int j=earlyCount;j<p.count;++j)late+=stages[j].lastCurrent;
   if(front)early+=frontBoost.lastCurrent;
