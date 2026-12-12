@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_boost_pad.cpp -o compare
+      - run: g++ -DUHG_ISOLATION -O3 -std=c++17 -pthread -I. tests/godzilla_boost_pad.cpp -o compare
       - run: |
           ./compare 1 0 > base.csv
           ./compare 1 2 > pad.csv
@@ -29,7 +29,7 @@ jobs:
           - {mode: 0, pad: 4}
     steps:
       - uses: actions/checkout@v4
-      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_boost_pad.cpp -o compare
+      - run: g++ -DUHG_ISOLATION -O3 -std=c++17 -pthread -I. tests/godzilla_boost_pad.cpp -o compare
       - run: |
           set -o pipefail
           ./compare ${{ matrix.mode }} ${{ matrix.pad }} | tee result.csv
