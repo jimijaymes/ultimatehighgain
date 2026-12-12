@@ -5,6 +5,11 @@ struct VintageControls {
  bool enabled=false,shared=false,masterBypass=true,fifty=false;
  int coupling=0,bright=9,mixer=2,peaker=3,v2=1,stack=0,boost=0,midPot=0,nfb=3,presence=0,fizz=0;
 };
+#ifdef UHG_VINTAGE_COMPARE
+inline thread_local bool vintageSharedTrial=true;
+#else
+inline constexpr bool vintageSharedTrial=true;
+#endif
 struct VintagePreamp {
  AC50Triode tri[2],driver;ToneStack tone;AuditAA inputAA[2],driverAA;
  double inputGrid[2]{},sharedCath=0.,coupling[2]{},brightHist=0.,peakHist=0.,mixGrid=0.,followerDC=0.,current=0.,rail1=0.,rail2=0.;
@@ -18,9 +23,18 @@ struct VintagePreamp {
  if(c.shared){
  double gc=250e-6/dt,gr=1./820.,lo=0.,hi=rail1;
  if(sharedCath==0.){for(int k=0;k<32;++k){double v=(lo+hi)*.5,i=tri[0].solveCurrent(0.,rail1,v,100000.,0.,.001);if(2*i>v*gr)lo=v;else hi=v;}sharedCath=(lo+hi)*.5;}
+ if(vintageSharedTrial){
+   // Identical grids: parallel triodes are one branch with twice the cathode impedance.
+   const double h=1./(gr+gc),base=gc*sharedCath*h;
+   const double i=tri[0].solveCurrent(inputGrid[0],rail1,base,100000.+2*h,2*h,tri[0].current);
+   sharedCath=base+2*h*i;
+   for(int j=0;j<2;++j){tri[j].current=i;plate[j]=rail1-100000.*i;}
+ }else{
  lo=0.;hi=rail1;double v=sharedCath;
  for(int k=0;k<32;++k){v=(lo+hi)*.5;double i=0.;for(int j=0;j<2;++j){tri[j].current=tri[j].solveCurrent(inputGrid[j],rail1,v,100000.,0.,tri[j].current);i+=tri[j].current;}if(i>gr*v+gc*(v-sharedCath))lo=v;else hi=v;}
  sharedCath=v;for(int j=0;j<2;++j)plate[j]=rail1-100000.*tri[j].current;
+ }
+
  }
  // Local differential plate resistance from the same nonlinear triode law.
  for(int j=0;j<2;++j){double k=c.shared?sharedCath:tri[j].cath,vp=plate[j]-k,vg=inputGrid[j]-k;double d=(marshallKoren(vp+.05,vg)-marshallKoren(vp-.05,vg))/.1;sourceR[j]=1./(1./100000.+std::max(0.,d));}
@@ -38,12 +52,20 @@ struct VintagePreamp {
  double slope=c.stack==0?33000.:56000.,tc=c.stack==0?500e-12:c.stack==1?250e-12:270e-12,midR=c.midPot?50000.:25000.;if(c.boost==1)midR+=68000.;if(c.boost==2)midR+=1000000.;
  double t=audioPot(master),lower=std::max(1.,1e6*t),upper=std::max(1.,1e6*(1-t)),sh=1./(1./lower+1e-6),load=c.masterBypass?1e6:upper+sh;
  auto probe=tone;double i0=0.;probe.process(0.,dt,audioPot(bass),mid,treble,slope,tc,22e-9,22e-9,1.,0.,midR,0.,3e-9,load,false,&i0);double eqG=std::max(0.,1.-probe.inverse[5][5]);
+ double cf=0.;
+ if(vintageSharedTrial){
+   // Use the established AC50 coupled driver/follower solver, with Vintage circuit values.
+   cf=driver.process(node,rail2,dt,820.,bypass,true,true,100000.,100000.,eqG,i0,followerDC,true);
+   grid=driver.plate;current=marshallKoren(rail2-cf,grid-cf);
+ }else{
  // Simultaneous V2 plate, cathode and follower grid-current loading.
  // Tone-stack Norton port is held at current-sample capacitor history.
  auto follow=[&](double p){double lo=0.,hi=rail2;for(int k=0;k<22;++k){double x=(lo+hi)*.5,ig=std::max(0.,p-x-.5)/68000.;double residual=marshallKoren(rail2-x,p-x)+ig-x/100000.-eqG*(x-followerDC)-i0;if(residual>0.)lo=x;else hi=x;}return (lo+hi)*.5;};
- double lo=0.,hi=rail2,cf=0.,ip=0.;
+ double lo=0.,hi=rail2,ip=0.;
  for(int k=0;k<24;++k){grid=(lo+hi)*.5;cf=follow(grid);double ig=std::max(0.,grid-cf-.5)/68000.;ip=driver.solveCurrent(node,grid,base,std::max(1.,cr),cr,driver.current);double residual=(rail2-grid)/100000.-ip-ig;if(residual>0.)lo=grid;else hi=grid;}
  grid=(lo+hi)*.5;cf=follow(grid);ip=driver.solveCurrent(node,grid,base,std::max(1.,cr),cr,driver.current);driver.current=ip;driver.cath=base+cr*ip;driver.plate=grid;current=marshallKoren(rail2-cf,grid-cf);
+
+ }
  followerDC+=dt/(.022+dt)*(cf-followerDC);
  return tone.process(cf-followerDC,dt,audioPot(bass),mid,treble,slope,tc,22e-9,22e-9,1.,0.,midR,0.,3e-9,load)*(c.masterBypass?1.:sh/load);
  }

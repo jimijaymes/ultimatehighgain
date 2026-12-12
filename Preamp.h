@@ -338,18 +338,19 @@ struct AC50Triode { AuditAA aa;
  double lo=0,hi=std::max(0.,(supply-base)/resistance),i=std::clamp(guess,lo,hi);
  for(int n=0;n<16;++n){double vp=supply-base-resistance*i,vg=grid-base-cathR*i,u=std::max(0.,1.125+vg+2+(vp-250)/100),root=std::sqrt(u),knee=std::clamp(vp/10.,0.,1.);double f=K*u*root*knee-i;if(std::abs(f)<1e-10)break;if(f>0)lo=i;else hi=i;double d=1+1.5*K*root*(cathR+resistance/100)*knee;if(vp>0&&vp<10)d+=K*u*root*resistance/10.;double next=i+f/d;i=next>lo&&next<hi?next:(lo+hi)*.5;}return i;
  }
- double process(double grid,double supply,double dt,double rk,double ck,bool driveFollower=false,bool coupled=false,double rp=100000.){
+ double process(double grid,double supply,double dt,double rk,double ck,bool driveFollower=false,bool coupled=false,double rp=100000.,double followerR=56000.,double eqG=0.,double eqHistory=0.,double eqDC=0.,bool coupledKoren=false){
  grid=aa.run(grid,dt,aaStageFc());if(!ready){current=solveCurrent(0,supply,0,rp+rk,rk,0);cath=current*rk;plate=supply-current*100000.;follower=plate;ready=true;}
  double base=0,cr=rk;if(ck>0){double h=dt/ck,den=1+h/rk;base=cath/den;cr=h/den;}
  // Default: original independent gain-stage and follower approach.
  current=solveCurrent(grid,supply,base,rp+cr,cr,current);
  double p=supply-rp*current;
  if(driveFollower){
- auto follow=[&](double v,double guess){double lo=0,hi=supply,k=std::clamp(guess,lo,hi);for(int j=0;j<12;++j){double gi=coupled?std::max(0.,v-k-.5)/68000.:0.;double f=triodeCurrent(supply-k,v-k)+gi-k/56000.;if(std::abs(f)<1e-10)break;if(f>0)lo=k;else hi=k;double eps=.01,d=(triodeCurrent(supply-k-eps,v-k-eps)-triodeCurrent(supply-k,v-k))/eps-1./56000.-(gi>0?1./68000.:0.);double next=k-f/d;k=next>lo&&next<hi?next:(lo+hi)*.5;}return k;};
+ auto tube=[&](double vp,double vg){return coupledKoren?marshallKoren(vp,vg):triodeCurrent(vp,vg);};
+ auto follow=[&](double v,double guess){double lo=0,hi=supply,k=std::clamp(guess,lo,hi);for(int j=0;j<12;++j){double gi=coupled?std::max(0.,v-k-.5)/68000.:0.;double f=tube(supply-k,v-k)+gi-k/followerR-eqG*(k-eqDC)-eqHistory;if(std::abs(f)<1e-10)break;if(f>0)lo=k;else hi=k;double eps=.01,d=(tube(supply-k-eps,v-k-eps)-tube(supply-k,v-k))/eps-1./followerR-eqG-(gi>0?1./68000.:0.);double next=k-f/d;k=next>lo&&next<hi?next:(lo+hi)*.5;}return k;};
  follower=follow(p,follower);
  if(coupled){ // Solve plate KCL including follower grid current, warm-started.
  double lo=0,hi=supply;
- for(int j=0;j<12;++j){follower=follow(p,follower);double ig=std::max(0.,p-follower-.5)/68000.;double k=base+cr*current;double ip=triodeCurrent(p-k,grid-k);double residual=(supply-p)/rp-ip-ig;if(std::abs(residual)<1e-9){current=ip;break;}if(residual>0)lo=p;else hi=p;double eps=.01;double f2=follow(std::min(supply,p+eps),follower);double ig2=std::max(0.,p+eps-f2-.5)/68000.;double d=-1./rp-(triodeCurrent(p+eps-k,grid-k)-ip)/eps-(ig2-ig)/eps;double next=p-residual/d;p=next>lo&&next<hi?next:(lo+hi)*.5;current=ip;}follower=follow(p,follower);current=std::max(0.,(supply-p)/rp-std::max(0.,p-follower-.5)/68000.);
+ for(int j=0;j<12;++j){follower=follow(p,follower);double ig=std::max(0.,p-follower-.5)/68000.;double k=base+cr*current;double ip=tube(p-k,grid-k);double residual=(supply-p)/rp-ip-ig;if(std::abs(residual)<1e-9){current=ip;break;}if(residual>0)lo=p;else hi=p;double eps=.01;double f2=follow(std::min(supply,p+eps),follower);double ig2=std::max(0.,p+eps-f2-.5)/68000.;double d=-1./rp-(tube(p+eps-k,grid-k)-ip)/eps-(ig2-ig)/eps;double next=p-residual/d;p=next>lo&&next<hi?next:(lo+hi)*.5;current=ip;}follower=follow(p,follower);current=std::max(0.,(supply-p)/rp-std::max(0.,p-follower-.5)/68000.);
  }
  }
  cath=base+cr*current;plate=p;return driveFollower?follower:plate;

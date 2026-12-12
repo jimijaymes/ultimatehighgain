@@ -1,0 +1,33 @@
+name: Vintage production real-time and signal audit
+on:
+  push:
+    branches: [main]
+    paths: ['Vintage.h','Preamp.h','tests/vintage_shared_perf.cpp','tests/vintage_production_rt.cpp','.github/workflows/vintage-production-rt.yml']
+  workflow_dispatch:
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/vintage_shared_perf.cpp -o compare
+      - run: |
+          set -o pipefail
+          ./compare > parity.csv
+          python -c "import csv,math; r=list(csv.reader(open('parity.csv'))); assert len(r)==108 and all(len(x)==11 and all(math.isfinite(float(y)) for y in x) for x in r)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vintage-production-parity
+          path: parity.csv
+  signal:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/vintage_production_rt.cpp -o signal
+      - run: |
+          set -o pipefail
+          ./signal > signal.csv
+          python -c "import csv,math; r=list(csv.DictReader(open('signal.csv'))); assert len(r)==192 and all(float(x['rms'])>1e-6 and math.isfinite(float(x['ms_per_100ms_audio'])) for x in r)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vintage-production-signal
+          path: signal.csv

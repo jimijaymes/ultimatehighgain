@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.30 — Vintage real-time repair
+- Promote the previously measured Vintage shared-calculations trial: shared input cathode uses parallel branch reduction; V2/cathode follower reuses the AC50 coupled driver solver with Vintage circuit values and existing EQ port loading. No change to Vintage component values or Godzilla routing. Existing AC50 call sites retain their default arguments. Benchmark and host confirmation pending.
+
 ## 0.4.29 — Godzilla boost listening revision
 - Both Boost I and II use the 220k/470k Gain 1 wiper pad. Boost II preserves the Gain 2/peaker/Saturation Trim network before the added triode; Smooth follows the normal routing.
 - Expose Boost Level for both boosts: 500k linear track, 500k lower resistor, switched upper 250k/0/1.5M/1M (I Warm/I Cold/II Warm/II Cold). Nominal 6.02 dB sweep per mode; actual loaded response differs. Default knob 5. No triode or supply changes beyond the approved boost routing. Build and listening verification pending.
