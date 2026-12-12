@@ -582,7 +582,8 @@ struct Preamp {
  const double termination=nativeMaster?upper+shunt:1e6;
  const double wiper=nativeMaster?(t==0.?0.:shunt/termination):1.;
  // Solve actual tone-stack input current against cathode follower KCL.
- if(stockMarshall||(traditional&&postEQ)){
+ // Restore legacy follower for the stock 800 and shared Jose base; retain coupled clipping path above.
+ if(!stockMarshall&&traditional&&postEQ){
   constexpr double portR=1.;
   const double b=audioPot(bass);
   auto probe=tone;double i0=0.;
@@ -614,7 +615,7 @@ struct Preamp {
  const bool revFStack=model==PreampModel::RectoOrange||model==PreampModel::RectoRed;
  // Rev F R215: approximate deselected stack by its nominal 100k AC input impedance in series with 1M. No second solver.
  v=tone.process(v,dt,(stockMarshall||traditional||modernJose||rectoFamily)?audioPot(bass):bass,mid,treble,p.slope,p.ct,p.cb,p.cm,model==PreampModel::Jose && arch==JoseArchitecture::Snorkler?38000.:600.,presenceR,25000.,revFStack?1100000.:0.,3e-9,termination,false,nullptr,rk4?(modern?1.:1e7):0.,rk4?180e-12:0.,(rk3||rk4)?220000.:0.,(rk3||rk4)?100e-12:0.);
- if(clipping&&postEQ)v=modernJose?kongEra.process(v,dt,era,volume,model==PreampModel::Jose&&arch==JoseArchitecture::HBE):jose.process(v,dt,era,volume);return v*wiper;
+ if(postJose){if(era!=JoseEra::Open)v=jose.process(v,dt,era,volume);else v*=volume;}else if(clipping&&postEQ)v=modernJose?kongEra.process(v,dt,era,volume,model==PreampModel::Jose&&arch==JoseArchitecture::HBE):jose.process(v,dt,era,volume);return v*wiper;
  }
 };
 }
