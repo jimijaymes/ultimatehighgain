@@ -1,0 +1,62 @@
+name: Supply core validation
+on:
+  push:
+    branches: [integration/supply-core-dec12]
+  workflow_dispatch:
+jobs:
+  validate:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - name: Compile and run
+        shell: bash
+        run: |
+          cat > supply_core_validation.cpp <<'CPP'
+          #include "SupplyNetwork.h"
+          #include <cmath>
+          #include <iostream>
+          #include <cstdlib>
+          void check(double a,double b){if(!std::isfinite(a)||std::abs(a-b)>1e-7){std::cerr<<a<<" != "<<b<<"\n";std::exit(1);}}
+          int main(){
+            for(double rate:{44100.,48000.,96000.,192000.}){
+              uhg::SupplyNetwork<3> s;
+              std::array<double,3> r{1000,2000,3000},c{22e-6,33e-6,47e-6},i{.002,.003,.004};
+              s.advance(450,1/rate,r,c,i);
+              check(s.voltage[0],441);check(s.voltage[1],427);check(s.voltage[2],415);check(s.sourceCurrent,.009);
+              i[2]=.008;
+              for(int n=0;n<10000;++n){
+                auto old=s.voltage;s.advance(450,1/rate,r,c,i);
+                for(int j=0;j<3;++j){
+                  double incoming=((j? s.voltage[j-1]:450)-s.voltage[j])/r[j];
+                  double outgoing=j<2?(s.voltage[j]-s.voltage[j+1])/r[j+1]:0;
+                  check(incoming-outgoing-i[j],c[j]*(s.voltage[j]-old[j])*rate);
+                }
+              }
+              uhg::ForkSupply f;f.advance(450,1/rate,1000,2000,3000,22e-6,33e-6,47e-6,.002,.003,.004);
+              check(f.c,441);check(f.d,435);check(f.e,429);check(f.sourceCurrent,.009);
+              for(int n=0;n<10000;++n){
+                double a=f.c,b=f.d,c=f.e;
+                f.advance(450,1/rate,1000,2000,3000,22e-6,33e-6,47e-6,.002,.003,.008);
+                check((450-f.c)/1000-(f.c-f.d)/2000-(f.c-f.e)/3000-.002,22e-6*(f.c-a)*rate);
+                check((f.c-f.d)/2000-.003,33e-6*(f.d-b)*rate);
+                check((f.c-f.e)/3000-.008,47e-6*(f.e-c)*rate);
+              }
+              std::cout<<rate<<",pass\n";
+            }
+          }
+          CPP
+          if [ "$RUNNER_OS" = Windows ]; then
+            MSYS2_ARG_CONV_EXCL='*' cl /nologo /EHsc /std:c++17 /O2 supply_core_validation.cpp /Fe:supply_core_validation.exe
+          else
+            c++ -std=c++17 -O2 supply_core_validation.cpp -o supply_core_validation.exe
+          fi
+          ./supply_core_validation.exe | tee supply-core-results.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: supply-core-${{ matrix.os }}
+          path: supply-core-results.csv
