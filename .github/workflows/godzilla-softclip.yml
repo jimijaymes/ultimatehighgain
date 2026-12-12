@@ -1,0 +1,72 @@
+name: Godzilla Era 4 soft clip resistor sweep
+on:
+  push:
+    branches: ['trial/godzilla-era4-softclip-049']
+    paths: ['.github/workflows/godzilla-softclip.yml']
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        resistance: [0, 470, 1000, 2200, 4700, 10000, 22000]
+        character: [0, 1, 2]
+        boost: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set trial resistance
+        env:
+          RESISTANCE: ${{ matrix.resistance }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          p=Path('JoseClip.h')
+          s=p.read_text()
+          old='inline double kongZenerCurrent(double v,JoseEra mode){'
+          assert s.count(old)==1
+          s=s.replace(old,'inline double kongZenerBareCurrent(double v,JoseEra mode){')
+          marker='struct KongEraClip {'
+          assert s.count(marker)==1
+          r=float(os.environ['RESISTANCE'])
+          # Solve physical series branch v = vd + R*Id, using existing device curve.
+          s=s.replace(marker, f'''inline double kongZenerCurrent(double v,JoseEra mode){{
+            constexpr double rs={r};
+            if(mode!=JoseEra::ReverseAsymmetric||rs==0.)return kongZenerBareCurrent(v,mode);
+            double x=std::abs(v),sign=std::copysign(1.,v),lo=0.,hi=x;
+            for(int j=0;j<24;++j){{double d=(lo+hi)*.5;double i=std::abs(kongZenerBareCurrent(sign*d,mode));if(d+rs*i>x)hi=d;else lo=d;}}
+            return kongZenerBareCurrent(sign*(lo+hi)*.5,mode);
+          }}
+          '''+marker)
+          p.write_text(s)
+          PY
+      - name: Compile and run matched master sweep
+        env:
+          CHARACTER: ${{ matrix.character }}
+          BOOST: ${{ matrix.boost }}
+        run: |
+          g++ -O3 -std=c++17 -pthread -I. godzilla_softclip_audit.cpp -o softclip_bench
+          for smooth in 0 1 2; do
+            for cold in 0 1; do
+              ./softclip_bench "$CHARACTER" "$BOOST" "$smooth" "$cold" > "matrix-$smooth-$cold.csv" 2> "match-$smooth-$cold.log"
+            done
+          done
+      - name: Summarize
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import csv,glob,collections
+          rows=[r for f in glob.glob('matrix-*.csv') for r in csv.DictReader(open(f))]
+          print('ROWS',len(rows),'FINITE',sum(r['finite']=='1' for r in rows),'MATCH',dict(collections.Counter(r['match_status'] for r in rows)))
+          for r in rows:
+            if r['gain1']=='0.7' and r['input_peak']=='0.2' and r['hz'] in ('100','1000','4000') and r['smooth']=='0' and r['cold']=='0':
+              print('RESULT',*[r[k] for k in ('character','boost','era','hz','master','match_error_db','out_H1','out_THD','out_H2','out_H3','out_H5','out_H7','out_H9')])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: softclip-${{ matrix.resistance }}-${{ matrix.character }}-${{ matrix.boost }}
+          path: |
+            matrix-*.csv
+            match-*.log
