@@ -1,0 +1,84 @@
+name: 800 HT and gain modification factorial
+on:
+  push:
+    branches: ['trial/800-ht-gain-matrix-0416']
+    paths: ['.github/workflows/800-ht-gain-matrix.yml']
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ht: [0, 1, 2]
+        bright: [470, 1000]
+        gp: [0, 1]
+        vb: [0, 1]
+        nf: [0, 1, 2]
+        exclude:
+          - ht: 0
+            gp: 0
+            vb: 0
+            nf: 1
+          - ht: 0
+            gp: 0
+            vb: 0
+            nf: 2
+          - ht: 0
+            gp: 0
+            vb: 1
+            nf: 0
+          - ht: 0
+            gp: 0
+            vb: 1
+            nf: 1
+          - ht: 0
+            gp: 0
+            vb: 1
+            nf: 2
+          - ht: 0
+            gp: 1
+            vb: 0
+            nf: 0
+          - ht: 0
+            gp: 1
+            vb: 0
+            nf: 1
+          - ht: 0
+            gp: 1
+            vb: 0
+            nf: 2
+          - ht: 0
+            gp: 1
+            vb: 1
+            nf: 0
+          - ht: 0
+            gp: 1
+            vb: 1
+            nf: 1
+          - ht: 0
+            gp: 1
+            vb: 1
+            nf: 2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile
+        run: g++ -O3 -std=c++17 -pthread -I. 800_ht_gain_audit.cpp -o amp800
+      - name: Measure
+        run: ./amp800 ${{ matrix.ht }} ${{ matrix.bright }} ${{ matrix.gp }} ${{ matrix.vb }} ${{ matrix.nf }} > matrix.csv
+      - name: Summary
+        run: |
+          python3 - <<'PY'
+          import csv
+          a=list(csv.DictReader(open('matrix.csv')))
+          print('ROWS',len(a),'FINITE',sum(r['finite']=='1' for r in a))
+          for r in a:
+            if r['master']=='0.25' and r['input_peak_v']=='0.15' and r['hz'] in ('100','1000','4000','0') and r['gain'] in ('2','5','7','10'):
+              print('RESULT',*[r[k] for k in ('section','gain','hz','fundamental','thd_h2_h15','imd','bplus','pi_rail','v2_rail','v1_rail','v1a_plate','v1b_plate','v2a_plate')])
+          assert len(a)==1056 and all(r['finite']=='1' for r in a)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 800-ht${{ matrix.ht }}-bright${{ matrix.bright }}-gp${{ matrix.gp }}-vb${{ matrix.vb }}-nf${{ matrix.nf }}
+          path: matrix.csv
