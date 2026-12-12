@@ -13,7 +13,7 @@ jobs:
       - run: |
           ./compare 1 0 smoke > base.csv
           ./compare 1 3 smoke > pad.csv
-          python -c "import csv,math; a,b=[list(map(float,next(csv.reader(open(f))))) for f in ['base.csv','pad.csv']]; assert len(a)==len(b)==43 and all(map(math.isfinite,a+b)) and 0<b[7]<a[7]; print('grid',a[7],b[7],'preamp',a[28],b[28])"
+          python -c "import csv,math; a,b=[list(map(float,next(csv.reader(open(f))))) for f in ['base.csv','pad.csv']]; assert len(a)==len(b)==44 and all(map(math.isfinite,a+b)) and 0<b[7]<a[7]; print('grid',a[7],b[7],'preamp',a[28],b[28])"
   compare:
     needs: sanity
     runs-on: ubuntu-latest

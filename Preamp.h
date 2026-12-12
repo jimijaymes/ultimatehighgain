@@ -553,7 +553,7 @@ struct Preamp {int mildBoostTrial=0;double boostGridReturn=1e6,boostFixedRecover
   const bool kongFinal=modernJose&&i==p.count-1;
   if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=(joseAdd&&!(arch==JoseArchitecture::HBE&&(p.count==3||inserted||lateBoost)&&stageMode!=-1))?1./(1./trim+1./470000.):trim;}
   if((inserted&&i==1)||(lateBoost&&i==2))p.stages[i].rg=boostGridReturn;
-  const bool mildOutput=(mildBoostTrial&1)&&kongFinal&&(inserted||lateBoost);
+  const bool mildOutput=(mildBoostTrial&1)&&!joseAdd&&kongFinal&&(inserted||lateBoost);
   const bool fixedRecoveryPot=(inserted&&kongFinal)||mildOutput, fixedEarlyPot=false;
   if(fixedRecoveryPot)pos=mildOutput?.8:audioPot(boostFixedRecovery);
   if((mildBoostTrial&2)&&inserted&&i==1){p.stages[i].wiperPadR=220e3;p.stages[i].wiperPadShunt=470e3;}
