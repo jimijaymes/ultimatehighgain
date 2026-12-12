@@ -1,0 +1,18 @@
+name: Vintage advanced circuit audit
+on:
+  push:
+    branches: ['trial/vintage-ppimv-0421']
+    paths: ['Vintage.h','Amp.h','Circuits.h','Plugin.cpp','tests/vintage_advanced.cpp','.github/workflows/vintage-advanced.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/vintage_advanced.cpp -o vintage_audit
+      - run: ./vintage_audit | tee vintage.csv
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vintage-audit
+          path: vintage.csv
