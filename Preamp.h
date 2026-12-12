@@ -138,6 +138,9 @@ struct AuditAA {
 inline double aaInputFc(){return aaTrial==1?12000.:aaTrial==2?10000.:8000.;}
 inline double aaStageFc(){return aaTrial==1?18000.:aaTrial==2?14000.:12000.;}
 struct PreampStage { AuditAA aa;
+#ifdef UHG_ISOLATION
+ double auditIn=0.,auditGrid=0.,auditInputCurrent=0.,auditPlate=0.,auditSource=0.;
+#endif
  double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0; bool init=false;
  std::array<double,8> coeffKey{};bool coeffReady=false;double gc=0,gp=0,gr=0,gl=0,link=0,den=0,effective=0;
  double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false,bool peaveyPot=false,bool koren=false,double sourceR=0.,double extraGridLoad=0.,bool unifiedCathode=true,bool peakerAfterPot=false,double wiperShunt=0.,double inputShunt=0.){
@@ -198,6 +201,9 @@ struct PreampStage { AuditAA aa;
  const double w=(rhsW+gstop*vg)/dw;
  const double n=(upstream*e0+upper*w+cb*brightHistory)/d0;
  const double current=upstream*(e0-n);
+#ifdef UHG_ISOLATION
+ auditIn=in;auditGrid=vg;auditInputCurrent=current;auditSource=sourceR;
+#endif
  coupling+=current*zc;
  peak=((peakerAfterPot?gstop*(w-vg-postHistory):current)+cp*peak)*zp;
  brightHistory=n-w;
@@ -260,7 +266,11 @@ struct PreampStage { AuditAA aa;
  }
  cath=next;i=solve(vg,cath,true);
  }else cath=i*s.rk;
- double plate=supply-i*s.rp;const double plateTau=s.plateC>0.? (s.rp*62000./(s.rp+62000.))*s.plateC : (s.rk==39000&&s.rp==100000?100000*1e-9:0.);if(plateTau>0.){if(plateFiltered==0)plateFiltered=plate;plateFiltered+=(dt/(dt+plateTau))*(plate-plateFiltered);return plateFiltered;}return plate;
+ double plate=supply-i*s.rp;
+#ifdef UHG_ISOLATION
+ auditPlate=plate;
+#endif
+const double plateTau=s.plateC>0.? (s.rp*62000./(s.rp+62000.))*s.plateC : (s.rk==39000&&s.rp==100000?100000*1e-9:0.);if(plateTau>0.){if(plateFiltered==0)plateFiltered=plate;plateFiltered+=(dt/(dt+plateTau))*(plate-plateFiltered);return plateFiltered;}return plate;
  }
 };
 // AC50 OS/072-inspired circuit, independent implementation. Custom/Hot are provisional modifications.
@@ -379,7 +389,7 @@ struct AC50Preamp {
  return tone(0,driver(2,v),b1,t1);
  }
 };
-struct Preamp {double barkSource=1.;bool barkLegacyFollower=false;
+struct Preamp {int impedanceStage=0;double impedanceScale=1.;double barkSource=1.;bool barkLegacyFollower=false;
  int kongSlope=0;int kongSmooth=0;bool kongCrunch=false,kongCrunchActive=false;bool kongLowHT=false,kongLowHTActive=false;
  ForkSupply roadHT; bool roadSupplyActive=false; double rectoPiRail=0.;
  ForkSupply rectoHT; double rectoFollowerCurrent=.00216;
@@ -401,7 +411,7 @@ struct Preamp {double barkSource=1.;bool barkLegacyFollower=false;
  bool evhFamily=model==PreampModel::EVH5150III; if(!evhFamily)evh=model==PreampModel::EVHRed?EVHVoice::Red:EVHVoice::Blue; model=resolveEVH(model,evh);
  model=resolveRecto(model,recto);
  if(arch==JoseArchitecture::Legacy)arch=extraStage?JoseArchitecture::HBE:JoseArchitecture::Classic;
- if(!initialized||joseCoupledActive!=joseCoupledClip||kongCrunchActive!=kongCrunch||kongLowHTActive!=(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&kongLowHT)||stageModeActive!=stageMode||(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&extraActive!=extraStage)||addActive!=joseAdd||lowActive!=lowInput||active!=model||evhActive!=evh||(biasActive!=bias||bypassActive!=bypass||(model==PreampModel::Jose && archActive!=arch))){const bool lowHT=kongLowHT,crunch=kongCrunch;const int smooth=kongSmooth,slope=kongSlope;const double bs=barkSource;const bool bf=barkLegacyFollower;*this=Preamp{};barkSource=bs;barkLegacyFollower=bf;kongSlope=slope;kongCrunch=kongCrunchActive=crunch;kongLowHT=lowHT;kongLowHTActive=model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&lowHT;kongSmooth=smooth;active=model;evhActive=evh;extraActive=extraStage;stageModeActive=stageMode;addActive=joseAdd;lowActive=lowInput;archActive=arch;biasActive=bias;bypassActive=bypass;initialized=true;joseCoupledActive=joseCoupledClip;}
+ if(!initialized||joseCoupledActive!=joseCoupledClip||kongCrunchActive!=kongCrunch||kongLowHTActive!=(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&kongLowHT)||stageModeActive!=stageMode||(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&extraActive!=extraStage)||addActive!=joseAdd||lowActive!=lowInput||active!=model||evhActive!=evh||(biasActive!=bias||bypassActive!=bypass||(model==PreampModel::Jose && archActive!=arch))){const bool lowHT=kongLowHT,crunch=kongCrunch;const int smooth=kongSmooth,slope=kongSlope;const int is=impedanceStage;const double isc=impedanceScale;const double bs=barkSource;const bool bf=barkLegacyFollower;*this=Preamp{};impedanceStage=is;impedanceScale=isc;barkSource=bs;barkLegacyFollower=bf;kongSlope=slope;kongCrunch=kongCrunchActive=crunch;kongLowHT=lowHT;kongLowHTActive=model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&lowHT;kongSmooth=smooth;active=model;evhActive=evh;extraActive=extraStage;stageModeActive=stageMode;addActive=joseAdd;lowActive=lowInput;archActive=arch;biasActive=bias;bypassActive=bypass;initialized=true;joseCoupledActive=joseCoupledClip;}
  const bool godzilla=model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&stageMode!=-1;
  const bool boostRequested=godzilla&&(stageMode==1||(stageMode==2&&extraStage));
  const bool inserted=boostRequested, redesign=inserted, earlyGain=inserted, front=false;
@@ -535,7 +545,7 @@ struct Preamp {double barkSource=1.;bool barkLegacyFollower=false;
  if(molecular&&first)bright=brightMode==4?1e-9:brightMode==5?2.2e-9:0.;
  if(modernJose&&(first||second)){const int selection=second?kongBright2:brightMode;bright=selection==10?750e-12:selection==9?270e-12:selection==8?1000e-12:selection==5?2700e-12:caps[std::clamp(selection,0,7)];}
  double sourceR=front&&i==0?nominalTriodeSource(100e3,2700.,680e-9):0.; if((model==PreampModel::Peavey5150||coupledJose||stockMarshall||traditional||(model==PreampModel::Jose&&arch==JoseArchitecture::Snorkler))&&i>0&&!(molecular&&low&&i==1)&&!(joseFront&&low&&i==2)){const auto& prev=p.stages[i-1];sourceR=nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
- if(stockMarshall)sourceR*=barkSource;
+ if(stockMarshall){sourceR*=barkSource;if(impedanceStage==i)sourceR*=impedanceScale;}
  if(front&&first)sourceR+=1e6; // one 1M series resistor before Gain 1
  if(godzilla&&(redesign?i==p.count-1:second))sourceR+=joseAdd?100000.:180000.;
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.

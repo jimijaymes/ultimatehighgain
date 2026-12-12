@@ -1,0 +1,32 @@
+name: 800 interstage impedance isolation
+on:
+  push:
+    branches: ['trial/800-impedance-isolation']
+    paths: ['Amp.h','Preamp.h','tests/800_impedance.cpp','.github/workflows/800-impedance.yml']
+  workflow_dispatch:
+jobs:
+  sanity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/800_impedance.cpp -o compare
+      - run: |
+          ./compare 0 smoke > sanity.csv
+          python -c "import csv,math; r=list(csv.reader(open('sanity.csv'))); assert len(r)==1; a=list(map(float,r[0])); assert len(a)==22 and all(map(math.isfinite,a)) and a[-1]>0 and a[-2]>0; print(a)"
+  compare:
+    needs: sanity
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [0,1,2,3]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/800_impedance.cpp -o compare
+      - run: |
+          set -o pipefail
+          ./compare ${{ matrix.mode }} | tee result.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: impedance-${{ matrix.mode }}
+          path: result.csv
