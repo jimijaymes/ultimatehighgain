@@ -49,7 +49,7 @@ struct KongEraClip {
  double cap=0.; bool loadedReady=false; double loadedCap=0., cathHistory=0.;
  // Physical order: CF -> 10k / 330nF -> era shunt and master top -> wiper -> EQ.
  // EQ is represented by its current-sample Norton port (including cap history).
- template<class TubeCurrent> double loaded(double grid,double supply,double dt,JoseEra mode,double position,double eqG,double eqHistory,TubeCurrent tube,double& follower,double& followerCurrent,double series=10000.,double isolation=0.,double shunt=0.,bool post=false,double followerR=0.,bool soft=false){
+ template<class TubeCurrent> double loaded(double grid,double supply,double dt,JoseEra mode,double position,double eqG,double eqHistory,TubeCurrent tube,double& follower,double& followerCurrent,double series=10000.,double isolation=0.,double shunt=0.,bool post=false,double followerR=0.,bool soft=false,bool joseThresholds=false){
   if(post)supply+=0.;const double rk=followerR>0.?followerR:post?56000.:100000.;
   constexpr double C=.33e-6, pot=1e6;
   const double a=dt/C, t=std::clamp(position,0.,1.);
@@ -59,7 +59,13 @@ struct KongEraClip {
   const double pos=modern?5.65:20.65, neg=mode==JoseEra::Asymmetric?12.65:pos;
   const double rd=modern?1000.:350., width=modern?.8:0.;
   auto knee=[&](double x){if(width==0.)return std::max(0.,x);if(x<=-width)return 0.;if(x>=width)return x;return (x+width)*(x+width)/(4*width);};
-  auto clip=[&](double v){return kongSoftZenerCurrent(v,mode,soft);};
+  auto clip=[&](double v){
+   if(!joseThresholds)return kongSoftZenerCurrent(v,mode,soft);
+   if(mode==JoseEra::Open)return 0.;
+   const double p=mode==JoseEra::Zener12?12.65:20.65;
+   const double n=mode==JoseEra::Asymmetric?12.65:p;
+   return (std::max(0.,v-p)-std::max(0.,-v-n))/350.;
+  };
   if(!loadedReady){double lo=0.,hi=supply;for(int j=0;j<28;++j){double k=(lo+hi)*.5;if(tube(supply-k,grid-k)>k/rk)lo=k;else hi=k;}loadedCap=(lo+hi)*.5;cathHistory=loadedCap;loadedReady=true;}
   auto wiper=[&](double v){return (v-upper*eqHistory)/den;};
   auto branch=[&](double v){return (gl*v+eqHistory)/den+clip(v)+(shunt>0.?v/shunt:0.);};
