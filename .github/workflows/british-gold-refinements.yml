@@ -1,0 +1,127 @@
+name: British Gold source impedance and follower load trials
+on:
+  push:
+    branches: ['trial/british-gold-refinements-049']
+    paths: ['.github/workflows/british-gold-refinements.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [stock, classic, hbe, snorkler, posteq, molecular]
+        trial: [baseline, source, follower, combined]
+        section: [preamp, full]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply isolated circuit loading trials
+        env:
+          TRIAL: ${{ matrix.trial }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p=Path('Preamp.h')
+          s=p.read_text()
+          trial=os.environ['TRIAL']
+          def sub(a,b):
+              global s
+              assert s.count(a)==1, a
+              s=s.replace(a,b)
+          if trial in ('source','combined'):
+              # Same nominal plate source resistance already used by Godzilla.
+              # Do not modify existing coupled models or any component values.
+              sub('(model==PreampModel::Peavey5150||coupledJose)&&i>0',
+                  '(model==PreampModel::Peavey5150||coupledJose||stockMarshall||traditional||(model==PreampModel::Jose&&arch==JoseArchitecture::Snorkler))&&i>0')
+          if trial in ('follower','combined'):
+              # Stock and post-EQ paths: solve follower against the actual
+              # tone-stack Norton port, preserving tone stack and master order.
+              # Pre-EQ diode path and plate-driven Snorkler are deliberately excluded.
+              marker='  if(model==PreampModel::Peavey5150){\n   v=tone.process'
+              block='''  if(stockMarshall||(traditional&&postEQ)){
+                constexpr double portR=1.;
+                const double b=audioPot(bass);
+                auto probe=tone;double i0=0.;
+                probe.process(0.,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,termination,false,&i0);
+                const double eqG=std::max(0.,(1.-probe.inverse[5][5]/portR)/portR);
+                // Reuse same tube law as existing follower; only its load changes.
+                // Existing DC reference retained; AC tone network current enters KCL.
+                const double dc=followerDC;
+                double lo=0.,hi=followerSupply;
+                for(int j=0;j<36;++j){
+                  double k=(lo+hi)*.5;
+                  double current=eco?marshallKoren(followerSupply-k,v+dc-k):triodeCurrent(followerSupply-k,v+dc-k);
+                  // v is AC follower output here, so use original driver grid below.
+                  current=eco?marshallKoren(followerSupply-k,trialDriverGrid-k):triodeCurrent(followerSupply-k,trialDriverGrid-k);
+                  if(current>k/100000.+eqG*(k-dc)+i0)lo=k;else hi=k;
+                }
+                double k=(lo+hi)*.5;
+                if(stockMarshall)hbeFollowerCurrent=eco?marshallKoren(followerSupply-k,trialDriverGrid-k):triodeCurrent(followerSupply-k,trialDriverGrid-k);
+                double result=tone.process(k-dc,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,termination);
+                if(traditional&&postEQ)result=jose.process(result,dt,era,volume);
+                return result*wiper;
+              }
+          '''
+              # Preserve the original DC grid drive before the old follower step.
+              sub('const double followerSupply=roadSupply?', 'const double trialDriverGrid=v; const double followerSupply=roadSupply?')
+              # Remove the redundant preliminary evaluation.
+              block=block.replace('double current=eco?marshallKoren(followerSupply-k,v+dc-k):triodeCurrent(followerSupply-k,v+dc-k);\n                  // v is AC follower output here, so use original driver grid below.\n                  current=', 'double current=')
+              sub(marker,block+marker)
+          p.write_text(s)
+          PY
+      - name: Compile and measure current baseline
+        env:
+          MODEL: ${{ matrix.model }}
+          SECTION: ${{ matrix.section }}
+          TRIAL: ${{ matrix.trial }}
+        run: |
+          cat > british_gold_baseline.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <vector>
+          #include <chrono>
+          #include <string>
+          #include <cmath>
+          int main(int argc,char**argv){
+            using namespace uhg;
+            std::string model=argv[1], section=argv[2];
+            constexpr int fs=48000,n=4800,warm=24000;
+            constexpr double tau=6.283185307179586;
+            std::cout<<std::setprecision(12)<<"model,section,gain,master,input_peak_v,hz,fundamental,rms,thd_h2_h15,ns_sample,finite";
+            for(int h=2;h<=15;++h)std::cout<<",h"<<h;
+            std::cout<<"\n";
+            for(double gain:{.2,.4,.6,.8,1.})for(double master:{.2,.4,.7})for(double input:{.03,.15,.5})for(int hz:{80,200,500,1000,2000,4000,8000}){
+              Engine e;auto& c=e.controls;
+              c.preamp=model=="800"?PreampModel::Marshall:PreampModel::Jose;
+              if(model=="classic")c.joseArchitecture=JoseArchitecture::Classic;
+              if(model=="hbe")c.joseArchitecture=JoseArchitecture::HBE;
+              if(model=="snorkler")c.joseArchitecture=JoseArchitecture::Snorkler;
+              if(model=="molecular")c.joseArchitecture=JoseArchitecture::Molecular;
+              if(model=="stock")c.joseArchitecture=JoseArchitecture::Stock;
+              if(model=="posteq")c.joseArchitecture=JoseArchitecture::JosePostEQ;
+              c.josePostEQ=model=="posteq";c.joseSAT=model=="hbe"||model=="snorkler"||model=="molecular";c.joseEra=JoseEra::Open;c.joseStageMode=0;c.marshallModern=model=="hbe";c.gain=gain;c.master=master;c.bass=c.mid=c.treble=c.presence=.5;c.joseGain2=.7;
+              e.prepare(fs);
+              auto tick=[&](double x){return section=="preamp"?e.processPreampOnly(x):e.process(x);};
+              auto x=[&](int i){return input*std::sin(tau*hz*i/fs)/(.775*std::sqrt(2.)/std::pow(10.,-14./20.));};
+              for(int i=0;i<warm;++i)tick(x(i));
+              std::vector<double> y(n);auto start=std::chrono::steady_clock::now();
+              for(int i=0;i<n;++i)y[i]=tick(x(i+warm));
+              double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/n;
+              double mean=0,sq=0,harm=0,amps[16]{};bool finite=true;
+              for(double z:y){mean+=z/n;finite&=std::isfinite(z);}
+              for(double z:y)sq+=(z-mean)*(z-mean)/n;
+              for(int h=1;h<=15&&h*hz<fs/2;++h){double re=0,im=0;for(int i=0;i<n;++i){double ph=tau*hz*h*i/fs;re+=y[i]*cos(ph);im+=y[i]*sin(ph);}amps[h]=2*std::hypot(re,im)/n;if(h>1)harm+=amps[h]*amps[h];}
+              std::cout<<model<<','<<section<<','<<gain<<','<<master<<','<<input<<','<<hz<<','<<amps[1]<<','<<sqrt(sq)<<','<<sqrt(harm)/std::max(1e-15,amps[1])<<','<<ns<<','<<finite;
+              for(int h=2;h<=15;++h){std::cout<<',';if(h*hz<fs/2)std::cout<<amps[h];}
+              std::cout<<'\n';
+            }
+          }
+          CPP
+          g++ -std=c++17 -O3 british_gold_baseline.cpp -o british_gold_bench
+          ./british_gold_bench "$MODEL" "$SECTION" > baseline.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: british-gold-${{ matrix.model }}-${{ matrix.section }}-${{ matrix.trial }}
+          path: baseline.csv
