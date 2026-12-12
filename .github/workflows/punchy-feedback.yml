@@ -1,0 +1,23 @@
+name: Punchy feedback return correction
+on:
+  push:
+    branches: ['trial/punchy-feedback-correction']
+    paths: ['Amp.h','tests/punchy_feedback.cpp','.github/workflows/punchy-feedback.yml']
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [0,1,2,3]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/punchy_feedback.cpp -o compare
+      - run: |
+          set -o pipefail
+          ./compare ${{ matrix.mode }} | tee result.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: punchy-feedback-${{ matrix.mode }}
+          path: result.csv
