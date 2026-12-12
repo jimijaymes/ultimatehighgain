@@ -1,0 +1,22 @@
+name: 800 vintage EL34 and E34L comparison
+on:
+  push:
+    branches: ['trial/el34-vintage-e34l']
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        tube: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/800_el34_variants.cpp -o compare
+      - run: |
+          set -o pipefail
+          echo 'tube,hz,input_vpeak,bias,supply,rms,peak,thd,H1,H2,H3,H4,H5,H6,H7,H8,H9,H10' > result.csv
+          ./compare ${{ matrix.tube }} | tee -a result.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tube-${{ matrix.tube }}
+          path: result.csv
