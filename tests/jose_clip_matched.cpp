@@ -22,8 +22,8 @@ int main(int argc,char** argv){
  // Match each clipper's 1kHz preamp RMS to its clipping-off master 2.5 reference.
  // Sweep to bracket rather than assume monotonicity; select nearest valid point.
  double best=.25,err=1e99;bool bracket=false;double lastM=0,lastY=0;
- if(era){for(int k=0;k<=16;++k){double p=k/16.;c.master=p;double y=measure(c,1000,input,false,4,6000,2400).rms;double e=abs(y-target);if(e<err){err=e;best=p;}if(k&&(lastY-target)*(y-target)<=0){bracket=true;double lo=lastM,hi=p,yl=lastY;for(int j=0;j<10;++j){double mid=(lo+hi)/2;c.master=mid;double v=measure(c,1000,input,false,4,6000,2400).rms;if(abs(v-target)<err){err=abs(v-target);best=mid;}if((yl-target)*(v-target)<=0)hi=mid;else{lo=mid;yl=v;}}}lastM=p;lastY=y;}}
- c.master=best;double achieved=measure(c,1000,input,false).rms;
+ if(era){for(int k=0;k<=16;++k){double p=k/16.;c.master=p;double y=measure(c,1000,input,false,4,6000,2400).rms;double e=std::abs(y-target);if(e<err){err=e;best=p;}if(k&&(lastY-target)*(y-target)<=0){bracket=true;double lo=lastM,hi=p,yl=lastY;for(int j=0;j<10;++j){double mid=(lo+hi)/2;c.master=mid;double v=measure(c,1000,input,false,4,6000,2400).rms;if(std::abs(v-target)<err){err=std::abs(v-target);best=mid;}if((yl-target)*(v-target)<=0)hi=mid;else{lo=mid;yl=v;}}}lastM=p;lastY=y;}}
+ c.master=best;double achieved=measure(c,1000,input,false).rms;if(era&&best==0&&target>1e-8){std::cerr<<"Invalid zero master match\n";return 3;}
  for(double f:{100.,200.,400.,1000.,2000.,4000.}){auto pre=measure(c,f,input,false),out=measure(c,f,input,true);std::cout<<coupled<<','<<extra<<','<<gain<<','<<input<<','<<era<<','<<f<<','<<best<<','<<target<<','<<achieved<<','<<bracket<<','<<pre.rms<<','<<pre.thd<<','<<out.rms<<','<<out.thd;for(double h:out.h)std::cout<<','<<h;std::cout<<std::endl;}
  }
  }
