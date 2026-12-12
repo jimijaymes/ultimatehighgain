@@ -1,0 +1,39 @@
+name: Godzilla boost physical divider comparison
+on:
+  push:
+    branches: ['trial/godzilla-boost-level']
+    paths: ['Preamp.h','Amp.h','tests/godzilla_boost_pad.cpp','.github/workflows/godzilla-boost-pad.yml']
+  workflow_dispatch:
+jobs:
+  sanity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_boost_pad.cpp -o compare
+      - run: |
+          ./compare 1 0 > base.csv
+          ./compare 1 2 > pad.csv
+          python -c "import csv, math; a=list(csv.reader(open('base.csv'))); b=list(csv.reader(open('pad.csv'))); assert len(a)==len(b)==54; assert all(math.isfinite(float(v)) for row in a+b for v in row); d=[20*math.log10(float(y[6])/float(x[6])) for x,y in zip(a,b) if float(x[4])==.01 and float(x[5])==1000 and float(x[6])>0 and float(y[6])>0]; print('grid attenuation dB',d); assert d and min(d)<-1 and max(d)<3"
+  compare:
+    needs: sanity
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [0,1,2]
+        pad: [0,1,2,3,4]
+        exclude:
+          - {mode: 0, pad: 1}
+          - {mode: 0, pad: 2}
+          - {mode: 0, pad: 3}
+          - {mode: 0, pad: 4}
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_boost_pad.cpp -o compare
+      - run: |
+          set -o pipefail
+          ./compare ${{ matrix.mode }} ${{ matrix.pad }} | tee result.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boost-pad-${{ matrix.mode }}-${{ matrix.pad }}
+          path: result.csv
