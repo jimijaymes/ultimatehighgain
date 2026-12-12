@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.33 — Godzilla remove added EQ isolation resistors
+- Restore Godzilla's 10k series feed and remove the added 22k (clip engaged) / 33k (clip off) EQ isolation. Retain post-EQ master, follower cathode resistor, coupling capacitor, diode network, preamp voicing and other Gold models. The shared clipper defaults preserve the existing Jose/Chemistry paths. Build and listening verification pending.
+
 ## 0.4.32 — British Gold dynamic interstage plate impedance
 - Use local differential Koren plate conductance from the actual solved plate, grid and cathode operating point for existing British Gold interstage source-impedance paths (80s, Jose, Godzilla, Chemistry, Custom High Gain). Retain cathode degeneration for unbypassed stages, the Vintage fixed-cathode approximation for bypassed stages, and all existing component values and extra series resistors. No changes to other amplifier families or master arrangements; listening/build confirmation pending.
 

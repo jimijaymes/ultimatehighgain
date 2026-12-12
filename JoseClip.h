@@ -49,11 +49,11 @@ struct KongEraClip {
  double cap=0.; bool loadedReady=false; double loadedCap=0., cathHistory=0.;
  // Physical order: CF -> 10k / 330nF -> era shunt and master top -> wiper -> EQ.
  // EQ is represented by its current-sample Norton port (including cap history).
- template<class TubeCurrent> double loaded(double grid,double supply,double dt,JoseEra mode,double position,double eqG,double eqHistory,TubeCurrent tube,double& follower,double& followerCurrent,double series=10000.,double isolation=0.,double shunt=0.,bool post=false,double followerR=0.,bool soft=false,bool joseThresholds=false){
+ template<class TubeCurrent> double loaded(double grid,double supply,double dt,JoseEra mode,double position,double eqG,double eqHistory,TubeCurrent tube,double& follower,double& followerCurrent,double series=10000.,double isolation=0.,double shunt=0.,bool post=false,double followerR=0.,bool soft=false,bool joseThresholds=false,double openIsolation=33000.){
   if(post)supply+=0.;const double rk=followerR>0.?followerR:post?56000.:100000.;
   constexpr double C=.33e-6, pot=1e6;
   const double a=dt/C, t=std::clamp(position,0.,1.);
-  const double R=series, upper=post?(mode==JoseEra::Open?33000.:isolation):std::max(1.,pot*(1-t)), lower=std::max(1.,pot*t);
+  const double R=series, upper=post?(mode==JoseEra::Open?openIsolation:isolation):std::max(1.,pot*(1-t)), lower=std::max(1.,pot*t);
   const double gl=(post?0.:1./lower)+std::max(0.,eqG), den=1.+upper*gl;
   const bool modern=mode==JoseEra::Zener12;
   const double pos=modern?5.65:20.65, neg=mode==JoseEra::Asymmetric?12.65:pos;
