@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.32 — British Gold dynamic interstage plate impedance
+- Use local differential Koren plate conductance from the actual solved plate, grid and cathode operating point for existing British Gold interstage source-impedance paths (80s, Jose, Godzilla, Chemistry, Custom High Gain). Retain cathode degeneration for unbypassed stages, the Vintage fixed-cathode approximation for bypassed stages, and all existing component values and extra series resistors. No changes to other amplifier families or master arrangements; listening/build confirmation pending.
+
 ## 0.4.31 — Godzilla Boost Level listening adjustment
 - Increase the linear Boost Level track to 1M and reduce its lower fixed resistor to 22k; upper resistors 255.5k/0/1.533M/1.022M retain nominal maximum ratios. Nonzero minimum, nominal 33.34 dB sweep (previously 6.02 dB); same relative attenuation between modes. Actual loaded response and listening not yet confirmed. No Vintage gain or power-amp changes.
 
