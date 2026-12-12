@@ -407,7 +407,7 @@ struct Preamp {
  const bool inserted=boostRequested, redesign=inserted, earlyGain=inserted, front=false;
  const bool lateBoost=godzilla&&stageMode==3;
  auto p=model==PreampModel::Jose?joseSpec(arch,bias,bypass,joseAdd,godzilla?false:extraStage,godzilla?0:stageMode,kongLowHT,godzilla&&kongCrunch):(evhFamily?evhSpec(evh,bias,bypass):modifiedSpec(model,bias,bypass)); double v=input;
- if(inserted){p.stages[0].rp=330e3;p.stages[3]=p.stages[2];p.stages[2]=p.stages[1];p.stages[1]=StageSpec{100e3,2700.,680e-9,2.2e-9,1e6,1.,0.};p.stages[1].stopR=470000.;p.stages[1].seriesR=470e3;p.stages[1].peakC=470e-12;p.stages[2].seriesR=470e3;p.stages[2].peakC=0.;p.count=4;}
+ if(inserted){p.stages[3]=p.stages[2];p.stages[2]=p.stages[1];p.stages[1]=StageSpec{100e3,2700.,680e-9,2.2e-9,1e6,1.,0.};p.stages[1].stopR=470000.;p.stages[1].seriesR=470e3;p.stages[1].peakC=470e-12;p.stages[2].seriesR=470e3;p.stages[2].peakC=0.;p.count=4;}
  // Boost II: insert the same new triode after Gain 2. Keep the Normal final-stage peaker and Smooth routing, and do not activate Early Boost's other changes.
  if(lateBoost){p.stages[3]=p.stages[2];p.stages[2]=StageSpec{100e3,2700.,680e-9,2.2e-9,1e6,1.,0.};p.stages[2].stopR=470000.;p.stages[2].seriesR=470e3;p.stages[2].peakC=470e-12;p.count=4;}
  // Original 5150 switched input: two 22k jack resistors form the normal pad.
