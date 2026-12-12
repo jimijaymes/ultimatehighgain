@@ -62,8 +62,8 @@ jobs:
             }
           }
           CPP
-          g++ -std=c++17 -O3 british_gold_baseline.cpp -o audit
-          ./audit "$MODEL" "$SECTION" > baseline.csv
+          g++ -std=c++17 -O3 british_gold_baseline.cpp -o british_gold_bench
+          ./british_gold_bench "$MODEL" "$SECTION" > baseline.csv
       - uses: actions/upload-artifact@v4
         with:
           name: british-gold-${{ matrix.model }}-${{ matrix.section }}
