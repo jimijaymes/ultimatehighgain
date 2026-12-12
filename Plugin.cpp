@@ -75,7 +75,7 @@ class Processor final : public juce::AudioProcessor {
  if(power==0&&chemistry&&p.v("Link power")>.5){c(51);c(52);k(15);k(16);t(11);}else if(power==0){c(50);if((int)p.v("British Gold power mode")==1||((int)p.v("British Gold power mode")==2&&hbe)){c(51);c(52);k(15);k(16);t(11);}}const bool acModern=(int)p.v("British Diamond power mode")==1||((int)p.v("British Diamond power mode")==2&&amp==5&&ac==2);if(power==8){c(43);c(44);if(acModern)k(13);}
  if(power==1||power==4||power==9||(power==5&&(int)p.v("American White Modern channel")>=2)||(power==8&&acModern))k(10);
  knobs[0].label.setText(amp==5&&ac==0?"Normal Volume":"Gain",juce::dontSendNotification);
- knobs[1].label.setText(amp==5&&ac==0?"Brilliant Volume":"Gain 2",juce::dontSendNotification);
+ knobs[1].label.setText(amp==5&&ac==0?"Brilliant Volume":amp==0&&arch==4?"Extra Gain":"Gain 2",juce::dontSendNotification);
  knobs[2].label.setText(amp==5&&ac==0?"Normal Bass":"Bass",juce::dontSendNotification);
  knobs[4].label.setText(amp==5&&ac==0?"Normal Treble":"Treble",juce::dontSendNotification);
  knobs[11].label.setText("Brilliant Bass",juce::dontSendNotification);knobs[12].label.setText("Brilliant Treble",juce::dontSendNotification);
