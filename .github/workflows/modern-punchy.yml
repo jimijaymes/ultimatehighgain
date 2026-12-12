@@ -1,0 +1,19 @@
+name: British Gold Modern Punchy audit
+on:
+  push:
+    branches: ['trial/modern-punchy-100w']
+    paths: ['Amp.h','Plugin.cpp','tests/modern_punchy.cpp','.github/workflows/modern-punchy.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/modern_punchy.cpp -o compare
+      - run: |
+          set -o pipefail
+          ./compare | tee result.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: punchy-audit
+          path: result.csv
