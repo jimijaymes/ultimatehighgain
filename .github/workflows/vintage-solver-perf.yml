@@ -1,0 +1,18 @@
+name: Vintage solver performance and numerical parity
+on:
+  push:
+    branches: ['trial/vintage-solver-performance']
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/vintage_solver_perf.cpp -o compare
+      - run: |
+          set -o pipefail
+          ./compare | tee result.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vintage-solver-performance
+          path: result.csv

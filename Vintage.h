@@ -5,10 +5,11 @@ struct VintageControls {
  bool enabled=false,shared=false,masterBypass=true,fifty=false;
  int coupling=0,bright=9,mixer=2,peaker=3,v2=1,stack=0,boost=0,midPot=0,nfb=3,presence=0,fizz=0;
 };
+inline thread_local bool vintageFastTrial=false;
 struct VintagePreamp {
  AC50Triode tri[2],driver;ToneStack tone;AuditAA inputAA[2],driverAA;
  double inputGrid[2]{},sharedCath=0.,coupling[2]{},brightHist=0.,peakHist=0.,mixGrid=0.,followerDC=0.,current=0.,rail1=0.,rail2=0.;
- bool ready=false,sharedActive=false;
+ bool ready=false,sharedActive=false;double cfGuess=0.;
  double process(double input,double supply,double dt,double normal,double bright,double bass,double mid,double treble,double master,const VintageControls& c){
  if(!ready||sharedActive!=c.shared){*this=VintagePreamp{};ready=true;sharedActive=c.shared;rail2=std::max(50.,supply-25.);rail1=std::max(50.,rail2-20.);}
  const double g=1./10000.,cap=50e-6/dt,A=cap+2*g,B=cap+g,r1=cap*rail2+g*supply-driver.current-current,r2=cap*rail1-tri[0].current-tri[1].current;
@@ -40,10 +41,39 @@ struct VintagePreamp {
  auto probe=tone;double i0=0.;probe.process(0.,dt,audioPot(bass),mid,treble,slope,tc,22e-9,22e-9,1.,0.,midR,0.,3e-9,load,false,&i0);double eqG=std::max(0.,1.-probe.inverse[5][5]);
  // Simultaneous V2 plate, cathode and follower grid-current loading.
  // Tone-stack Norton port is held at current-sample capacitor history.
+ double gridLo=0.,gridHi=rail2,cf=0.,ip=0.;
+ if(!vintageFastTrial){
  auto follow=[&](double p){double lo=0.,hi=rail2;for(int k=0;k<22;++k){double x=(lo+hi)*.5,ig=std::max(0.,p-x-.5)/68000.;double residual=marshallKoren(rail2-x,p-x)+ig-x/100000.-eqG*(x-followerDC)-i0;if(residual>0.)lo=x;else hi=x;}return (lo+hi)*.5;};
- double lo=0.,hi=rail2,cf=0.,ip=0.;
+ double lo=0.,hi=rail2;
  for(int k=0;k<24;++k){grid=(lo+hi)*.5;cf=follow(grid);double ig=std::max(0.,grid-cf-.5)/68000.;ip=driver.solveCurrent(node,grid,base,std::max(1.,cr),cr,driver.current);double residual=(rail2-grid)/100000.-ip-ig;if(residual>0.)lo=grid;else hi=grid;}
- grid=(lo+hi)*.5;cf=follow(grid);ip=driver.solveCurrent(node,grid,base,std::max(1.,cr),cr,driver.current);driver.current=ip;driver.cath=base+cr*ip;driver.plate=grid;current=marshallKoren(rail2-cf,grid-cf);
+ grid=(lo+hi)*.5;cf=follow(grid);ip=driver.solveCurrent(node,grid,base,std::max(1.,cr),cr,driver.current);
+ }else{
+ // Same KCL equations, warm-started nested safeguarded Newton.
+ auto follow=[&](double p,double guess){
+   double lo=0.,hi=rail2,x=std::clamp(guess,lo,hi);
+   for(int k=0;k<24;++k){
+     const double vp=rail2-x,vg=p-x,ig=std::max(0.,vg-.5)/68000.;
+     const double f=marshallKoren(vp,vg)+ig-x/100000.-eqG*(x-followerDC)-i0;
+     if(std::abs(f)<1e-10)return x;
+     if(f>0.)lo=x;else hi=x;
+     const double d=korenResidualDerivative(vp,vg,1.,1.)+1.-1./100000.-eqG-(vg>.5?1./68000.:0.);
+     const double y=x-f/d;x=std::isfinite(y)&&y>lo&&y<hi?y:(lo+hi)*.5;
+   }return x;
+ };
+ grid=std::clamp(driver.plate,gridLo,gridHi);cf=cfGuess>0.?cfGuess:followerDC;
+ for(int k=0;k<28;++k){
+   cf=follow(grid,cf);ip=driver.solveCurrent(node,grid,base,std::max(1.,cr),cr,driver.current);
+   const double ig=std::max(0.,grid-cf-.5)/68000.,f=(rail2-grid)/100000.-ip-ig;
+   if(std::abs(f)<1e-10)break;
+   if(f>0.)gridLo=grid;else gridHi=grid;
+   const double probe=grid+.01,cf2=follow(probe,cf),ip2=driver.solveCurrent(node,probe,base,std::max(1.,cr),cr,ip);
+   const double ig2=std::max(0.,probe-cf2-.5)/68000.;
+   const double d=-1./100000.-(ip2-ip+ig2-ig)/.01;
+   const double y=grid-f/d;grid=std::isfinite(y)&&y>gridLo&&y<gridHi?y:(gridLo+gridHi)*.5;
+ }
+ cf=follow(grid,cf);ip=driver.solveCurrent(node,grid,base,std::max(1.,cr),cr,ip);cfGuess=cf;
+ }
+ driver.current=ip;driver.cath=base+cr*ip;driver.plate=grid;current=marshallKoren(rail2-cf,grid-cf);
  followerDC+=dt/(.022+dt)*(cf-followerDC);
  return tone.process(cf-followerDC,dt,audioPot(bass),mid,treble,slope,tc,22e-9,22e-9,1.,0.,midR,0.,3e-9,load)*(c.masterBypass?1.:sh/load);
  }
