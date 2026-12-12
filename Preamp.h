@@ -415,10 +415,13 @@ struct Preamp {int mildBoostTrial=0;double boostLevelTrial=1.;double boostGridRe
  const bool boostRequested=godzilla&&(stageMode==1||(stageMode==2&&extraStage));
  const bool inserted=boostRequested, redesign=inserted, earlyGain=inserted, front=false;
  const bool lateBoost=godzilla&&stageMode==3;
+ const bool correctedLate=lateBoost&&(mildBoostTrial&8);
  auto p=model==PreampModel::Jose?joseSpec(arch,bias,bypass,joseAdd,godzilla?false:extraStage,godzilla?0:stageMode,kongLowHT,godzilla&&kongCrunch):(evhFamily?evhSpec(evh,bias,bypass):modifiedSpec(model,bias,bypass)); double v=input;
  if(inserted){p.stages[3]=p.stages[2];p.stages[2]=p.stages[1];p.stages[1]=StageSpec{100e3,2700.,680e-9,2.2e-9,1e6,1.,0.};p.stages[1].stopR=470000.;p.stages[1].seriesR=470e3;p.stages[1].peakC=470e-12;p.stages[2].seriesR=470e3;p.stages[2].peakC=0.;p.count=4;}
  // Boost II: insert the same new triode after Gain 2. Keep the Normal final-stage peaker and Smooth routing, and do not activate Early Boost's other changes.
  if(lateBoost){p.stages[3]=p.stages[2];p.stages[2]=StageSpec{100e3,2700.,680e-9,2.2e-9,1e6,1.,0.};p.stages[2].stopR=470000.;p.stages[2].seriesR=470e3;p.stages[2].peakC=470e-12;p.count=4;}
+ // Trial: keep the original Gain 2/peaker/trim network together, then add the boost triode and independent recovery level.
+ if(correctedLate){const auto original=p.stages[3];auto& boost=p.stages[2];boost.cc=original.cc;boost.seriesR=original.seriesR;boost.peakC=original.peakC;boost.stopR=original.stopR;boost.gridC=original.gridC;boost.rg=original.rg;auto& recovery=p.stages[3];recovery.cc=2.2e-9;recovery.seriesR=1.;recovery.peakC=0.;recovery.rg=1e6;}
  // Original 5150 switched input: two 22k jack resistors form the normal pad.
  // Preserve existing high-input calibration; digital source is ideal.
  if(model==PreampModel::Peavey5150&&lowInput){v*=.5;}
@@ -447,7 +450,7 @@ struct Preamp {int mildBoostTrial=0;double boostLevelTrial=1.;double boostGridRe
  p.stages[1].plateC=0.;
  ++p.count;
  }
- if(godzilla&&(inserted||kongSmooth>0)){int last=p.count-1,target=inserted?2:1;double cap=p.stages[last].peakC;double resistor=p.stages[last].seriesR;p.stages[last].peakC=0.;if(kongSmooth==2)p.stages[last].seriesR=1.;if(kongSmooth==1||(inserted&&kongSmooth==0)){p.stages[last].seriesR=1.;p.stages[target].seriesR=resistor;p.stages[target].peakC=cap;}if(inserted&&kongSmooth>=1){p.stages[1].peakC=0.;p.stages[1].seriesR=1.;}if(inserted&&kongSmooth==2){p.stages[target].peakC=0.;p.stages[target].seriesR=1.;}}
+ if(godzilla&&(inserted||kongSmooth>0)){int last=correctedLate?2:p.count-1,target=inserted?2:1;double cap=p.stages[last].peakC;double resistor=p.stages[last].seriesR;p.stages[last].peakC=0.;if(kongSmooth==2)p.stages[last].seriesR=1.;if(kongSmooth==1||(inserted&&kongSmooth==0)){p.stages[last].seriesR=1.;p.stages[target].seriesR=resistor;p.stages[target].peakC=cap;}if(inserted&&kongSmooth>=1){p.stages[1].peakC=0.;p.stages[1].seriesR=1.;}if(inserted&&kongSmooth==2){p.stages[target].peakC=0.;p.stages[target].seriesR=1.;}}
  const bool low=lowInput&&(model==PreampModel::Marshall||(model==PreampModel::Jose&&(arch==JoseArchitecture::Stock||arch==JoseArchitecture::JosePostEQ||arch==JoseArchitecture::Molecular)));
  const int firstStage=low?(joseFront?2:1):0;
  if(model==PreampModel::VHT){if(!pittHi){p.stages[2]=p.stages[3];p.count=3;}if(pittBoost)p.stages[1].atten*=1.7;if(pittEdge)p.stages[1].peakC=470e-12;if(pittShift){p.ct*=1.5;p.cb*=1.5;p.cm*=1.5;}}
@@ -551,13 +554,14 @@ struct Preamp {int mildBoostTrial=0;double boostLevelTrial=1.;double boostGridRe
   if(modernJose&&kongSmooth&&stageMode!=-1&&i==0)p.stages[i].plateC=470e-12;
   const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
   const bool kongFinal=modernJose&&i==p.count-1;
-  if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=(joseAdd&&!(arch==JoseArchitecture::HBE&&(p.count==3||inserted||lateBoost)&&stageMode!=-1))?1./(1./trim+1./470000.):trim;}
-  if((inserted&&i==1)||(lateBoost&&i==2))p.stages[i].rg=boostGridReturn;
+  const bool trimNode=modernJose&&(correctedLate?i==2:kongFinal);
+  if(trimNode){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=(joseAdd&&!(arch==JoseArchitecture::HBE&&(p.count==3||inserted||lateBoost)&&stageMode!=-1))?1./(1./trim+1./470000.):trim;}
+  if((inserted&&i==1)||(lateBoost&&!correctedLate&&i==2))p.stages[i].rg=boostGridReturn;
   const bool levelOutput=(mildBoostTrial&4)&&kongFinal&&(inserted||lateBoost);
   const bool mildOutput=((mildBoostTrial&1)&&!joseAdd&&kongFinal&&(inserted||lateBoost))||levelOutput;
   const bool fixedRecoveryPot=(inserted&&kongFinal)||mildOutput, fixedEarlyPot=false;
   if(fixedRecoveryPot)pos=levelOutput?((joseAdd?.5:.3)+.5*std::clamp(boostLevelTrial,0.,1.)):(mildOutput?.8:audioPot(boostFixedRecovery));
-  if((mildBoostTrial&2)&&inserted&&i==1){p.stages[i].wiperPadR=220e3;p.stages[i].wiperPadShunt=470e3;}
+  if((mildBoostTrial&2)&&((inserted&&i==1)||(correctedLate&&i==2))){p.stages[i].wiperPadR=220e3;p.stages[i].wiperPadShunt=470e3;}
   const bool afterPot=godzilla&&(inserted||kongSmooth>0)?((kongSmooth==1||(inserted&&kongSmooth==0))&&i==(inserted?2:1))||(inserted&&first?false:fixedRecoveryPot||first||second):fixedEarlyPot?true:fixedRecoveryPot?!kongSmooth:(!(inserted&&first)&&((modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first)));
  v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?(postJose&&joseAdd?3:2):((stageMode==-1?1:2)+(inserted?1:0)))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second||fixedRecoveryPot||fixedEarlyPot,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?(joseFront?(i==0?-1:i-1):i):-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:molecular&&i==1&&!low?1./500000.:0.);
  }
