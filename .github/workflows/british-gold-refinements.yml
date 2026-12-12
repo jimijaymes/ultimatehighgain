@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         model: [stock, classic, hbe, snorkler, posteq, molecular]
-        trial: [baseline, source, follower, combined]
+        trial: [follower, combined]
         section: [preamp, full]
     steps:
       - uses: actions/checkout@v4
@@ -38,7 +38,7 @@ jobs:
               # Stock and post-EQ paths: solve follower against the actual
               # tone-stack Norton port, preserving tone stack and master order.
               # Pre-EQ diode path and plate-driven Snorkler are deliberately excluded.
-              marker='  if(model==PreampModel::Peavey5150){\n   v=tone.process'
+              marker=" if(model==PreampModel::Peavey5150){\n  v=tone.process"
               block='''  if(stockMarshall||(traditional&&postEQ)){
                 constexpr double portR=1.;
                 const double b=audioPot(bass);
