@@ -1,0 +1,13 @@
+name: Jose shared 800 parity
+on:
+  push:
+    branches: [main]
+    paths: ['tests/jose_shared_800.cpp', 'Preamp.h', 'Amp.h']
+  workflow_dispatch:
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/jose_shared_800.cpp -o jose_parity
+      - run: ./jose_parity
