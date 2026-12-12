@@ -66,7 +66,7 @@ case PowerModel::VHT:return {82000,100000,10470,470,100e-9,220000,2200};
 case PowerModel::AC50:return {82000,100000,10470,470,22e-9,220000,5600};
 }return {};}
 // Standard and Light share the optimized numerical baseline. light identifies the experimental Light mode only.
-struct Controls {double orangePresence=.5;bool marshallModern=false,modernDeep=false;double modernNfb=.75,modernPresenceC=100e-9,modernResonanceC=4.7e-9,modernResonance=.3;bool nonlinearPowerGrid=true;bool kongTight=true;int kongSlope=0;int kongSmooth=0;bool kongLowHT=false,kongCrunch=false;double kongTrim=.67;int kongBright2=8;bool uniformMaster=false;unsigned powerTrial=0;int joseStageMode=2;bool stockGainPlus=false,stockV2Boost=false;int stockNfb=0;bool joseAdd=false,marshallLow=false,ac50Modern=false,ac50Hundred=false;AC50Controls ac50;bool vhtBuffered=true;bool vhtCathodyne=true;bool vhtReferenceNetwork=false;double vhtGain=32.;double ac30CathodeR=47.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool maxAccuracy=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::Marshall;double ac50Damping=.5,resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::Marshall; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; JoseArchitecture joseArchitecture=JoseArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; RectoVoice rectoVoice=RectoVoice::EarlyRed; EVHVoice evhVoice=EVHVoice::Blue;};
+struct Controls {double orangePresence=.5;bool marshallModern=false,modernDeep=false;double modernNfb=.75,modernPresenceC=100e-9,modernResonanceC=4.7e-9,modernResonance=.3;bool nonlinearPowerGrid=true;bool kongTight=true;int kongSlope=0;int kongSmooth=0;bool kongLowHT=false,kongCrunch=false;double kongTrim=.67;int kongBright2=8;bool uniformMaster=false;unsigned powerTrial=0;int joseStageMode=2;bool stockGainPlus=false,stockV2Boost=false;int stockNfb=0;int stockHT=0;bool joseAdd=false,marshallLow=false,ac50Modern=false,ac50Hundred=false;AC50Controls ac50;bool vhtBuffered=true;bool vhtCathodyne=true;bool vhtReferenceNetwork=false;double vhtGain=32.;double ac30CathodeR=47.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool maxAccuracy=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::Marshall;double ac50Damping=.5,resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::Marshall; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; JoseArchitecture joseArchitecture=JoseArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; RectoVoice rectoVoice=RectoVoice::EarlyRed; EVHVoice evhVoice=EVHVoice::Blue;};
 struct Triode {
  double cap=0, blocking=0;
  double process(double input,double dt,double supply,double cathodeR){
@@ -96,7 +96,7 @@ template<bool LightSolver> struct EngineImpl {
  double testCath=10.,testScreen=310.,testSupply=320.,testGrid1=0.,testGrid2=0.,testPrimaryResidual=0.,testScreenResidual=0.;
 #endif
  struct Prepared {double dt=0;PowerModel model=PowerModel::Marshall;bool tubeRect=false,spongy=false,valid=false;double target=0;double invRatio,magStep,invFlux,capG,invG,coilG,invDen,indStep,rs,supplyStep,invSupplyR,screenAlpha,feedbackScale,reflectedZ,screenDrop,cathDen;PhaseInverterSpec ps;double cutA=0,cutDen=0,modernAlpha=0,outputAlpha=0;double presence=-1,modernGain=0,presenceR=0;Tube tube=Tube::EL34;bool tubeValid=false;TubeData tubeData{};double share=0,ref=0,u0=0,plateRef=0,plateSlopeDen=0,outputDen=0,magDen=0;}; Prepared coeff{};
- AuditAA auditInput,auditOutput; Circuit circuit; Controls controls; int oversampling=1; double fs=48000,dt=1./48000; Preamp preamp; AC50Preamp ac50Preamp; PhaseInverter pi; double piSupplyNode=0., rectoPiInputCap=0., rectoFilterA=0., rectoFilterB=0.; GridCoupling grid1,grid2; double magI=0; PresenceNetwork presenceNet; double supply=450, screen=440,bias=-40, fb=0,fbLow=0,flux=0,leak=0,capV=0,indI=0,coilI=0, bassZ=0,trebleZ=0, prev=0,gridBlock=0; double sagCurrentSum=0, sagScreenSum=0; int sagCount=0; double debugPreamp=0; double outputDC=0; double screenEstimate1=440,screenEstimate2=440; double measuredPlate1=0,measuredPlate2=0,measuredScreen=0; double peakPlate=0,cathodeV=0,cutState=0,modernState=0; Tube active=Tube::EL34; bool ready=false,activeAC50Hundred=false,activeAC50Modern=false,activeRevF=false,activeChupa=false,activeMolecular=false; PowerModel activePower=PowerModel::Marshall;
+ AuditAA auditInput,auditOutput; Circuit circuit; Controls controls; int oversampling=1; double fs=48000,dt=1./48000; Preamp preamp; AC50Preamp ac50Preamp; PhaseInverter pi; double piSupplyNode=0., rectoPiInputCap=0., rectoFilterA=0., rectoFilterB=0.; GridCoupling grid1,grid2; double magI=0; PresenceNetwork presenceNet; double supply=450, screen=440,bias=-40, fb=0,fbLow=0,flux=0,leak=0,capV=0,indI=0,coilI=0, bassZ=0,trebleZ=0, prev=0,gridBlock=0; double sagCurrentSum=0, sagScreenSum=0; int sagCount=0; double debugPreamp=0; double outputDC=0; double screenEstimate1=440,screenEstimate2=440; double measuredPlate1=0,measuredPlate2=0,measuredScreen=0; double peakPlate=0,cathodeV=0,cutState=0,modernState=0; Tube active=Tube::EL34; bool ready=false,activeAC50Hundred=false,activeAC50Modern=false,activeRevF=false,activeChupa=false,activeMolecular=false; PowerModel activePower=PowerModel::Marshall;int activeStockHT=0;
  PowerModel selectedPower() const {if(!controls.linkPower)return controls.power; switch(controls.preamp){case PreampModel::AC50:return PowerModel::AC50;case PreampModel::Peavey5150:return PowerModel::Peavey;case PreampModel::DualRectifier:return rectoModern(controls.rectoVoice)?PowerModel::RectoModern:PowerModel::RectoVintage;case PreampModel::VHT:return PowerModel::VHT;case PreampModel::EVH5150III:return PowerModel::EVH;default:return PowerModel::Marshall;}}
 
  bool molecularVoice() const {return controls.preamp==PreampModel::Jose&&controls.joseArchitecture==JoseArchitecture::Molecular;}
@@ -138,7 +138,14 @@ template<bool LightSolver> struct EngineImpl {
  return isRecto(p);
 #endif
  }
+ bool stockVoice() const {return controls.preamp==PreampModel::Marshall||(controls.preamp==PreampModel::Jose&&controls.joseArchitecture==JoseArchitecture::Stock);}
+ double stockB() const {return controls.stockHT==2?380.:470.;}
+ double stockPreampCurrent() const {return preamp.hbeFollowerCurrent+preamp.stages[0].lastCurrent+preamp.stages[1].lastCurrent+preamp.stages[2].lastCurrent;}
  double preampSupply() const {
+ if(stockVoice()&&controls.stockHT!=0){
+  if(controls.linkPower&&selectedPower()==PowerModel::Marshall&&activeStockHT==controls.stockHT&&piSupplyNode>0.)return piSupplyNode;
+  return std::max(50.,(stockB()-10.)*(controls.spongy?.85:1.)-(controls.tubeRect?20.:0.)-10000.*(.002+stockPreampCurrent()));
+ }
  if(controls.preamp==PreampModel::Marshall||(controls.preamp==PreampModel::Jose&&(controls.joseArchitecture==JoseArchitecture::Stock||controls.joseArchitecture==JoseArchitecture::HBE||controls.joseArchitecture==JoseArchitecture::Molecular))){
   if(molecularVoice()){if(molecularPower()&&piSupplyNode>0.)return piSupplyNode;return powerCircuit(PowerModel::Marshall).B*.84*(360./350.)+(22000.-13300.)*.002;}
   if(!chupaVoice())return piSupplyNode>0.?piSupplyNode:powerCircuit(PowerModel::Marshall).B*.84;
@@ -167,7 +174,7 @@ template<bool LightSolver> struct EngineImpl {
  return railValue=(powerCircuit(native).B*(controls.spongy?.85:1.)-(controls.tubeRect?20.:0.))*(isRecto(controls.preamp)?.90:.65);
  }
 
- double step(double x, bool externalPreamp=false, bool handoffOnly=false){auto m=selectedPower();const bool chupa=chupaPower(),molecular=molecularPower();const bool hundred=m==PowerModel::AC50&&controls.ac50Hundred;const bool modern=m==PowerModel::AC50&&controls.ac50Modern;const bool revF=(m==PowerModel::RectoVintage||m==PowerModel::RectoModern)&&controls.preamp==PreampModel::DualRectifier&&resolveRecto(controls.preamp,controls.rectoVoice)!=PreampModel::RectoMulti;if(m!=activePower||hundred!=activeAC50Hundred||modern!=activeAC50Modern||revF!=activeRevF||chupa!=activeChupa||molecular!=activeMolecular){circuit=powerCircuit(m);activeMolecular=molecular;if(molecular){circuit.B*=360./350.;circuit.screen*=360./350.;} /* Same Godzilla output stage, Molecular 100W secondary reference. */ if(chupa){circuit.B*=chupaRatio;circuit.screen*=chupaRatio;}activeChupa=chupa;if(revF){circuit.primary=2000.;circuit.feedbackTap=8.;}activeRevF=revF;if(hundred){circuit.pairs=2;circuit.primary=1700.;circuit.reservoir=100e-6;circuit.supplyR=32.5;}activePower=m;activeAC50Hundred=hundred;activeAC50Modern=modern;reset();coeff.valid=false;}auto &q=circuit;
+ double step(double x, bool externalPreamp=false, bool handoffOnly=false){auto m=selectedPower();const bool chupa=chupaPower(),molecular=molecularPower();const int stockHT=(stockVoice()&&controls.linkPower&&m==PowerModel::Marshall)?controls.stockHT:0;const bool hundred=m==PowerModel::AC50&&controls.ac50Hundred;const bool modern=m==PowerModel::AC50&&controls.ac50Modern;const bool revF=(m==PowerModel::RectoVintage||m==PowerModel::RectoModern)&&controls.preamp==PreampModel::DualRectifier&&resolveRecto(controls.preamp,controls.rectoVoice)!=PreampModel::RectoMulti;if(m!=activePower||hundred!=activeAC50Hundred||modern!=activeAC50Modern||revF!=activeRevF||chupa!=activeChupa||molecular!=activeMolecular||stockHT!=activeStockHT){circuit=powerCircuit(m);activeStockHT=stockHT;if(stockHT){circuit.B=stockB();circuit.screen=circuit.B-10.;}activeMolecular=molecular;if(molecular){circuit.B*=360./350.;circuit.screen*=360./350.;} /* Same Godzilla output stage, Molecular 100W secondary reference. */ if(chupa){circuit.B*=chupaRatio;circuit.screen*=chupaRatio;}activeChupa=chupa;if(revF){circuit.primary=2000.;circuit.feedbackTap=8.;}activeRevF=revF;if(hundred){circuit.pairs=2;circuit.primary=1700.;circuit.reservoir=100e-6;circuit.supplyR=32.5;}activePower=m;activeAC50Hundred=hundred;activeAC50Modern=modern;reset();coeff.valid=false;}auto &q=circuit;
  if((m==PowerModel::RectoVintage||m==PowerModel::RectoModern)&&(controls.powerTrial&512)){q.B=475.;q.screen=471.;}
  const bool modelChanged=!coeff.valid||coeff.model!=m;
  const bool rateChanged=!coeff.valid||coeff.dt!=dt;
@@ -251,7 +258,7 @@ template<bool LightSolver> struct EngineImpl {
   // Remaining networks are engineering starting points, not factory-verified.
   double r=22000.,cap=22e-6;
   switch(m){
-   case PowerModel::Marshall:r=activeMolecular?13300.:activeChupa?10200.:22000.;cap=50e-6;break;
+   case PowerModel::Marshall:r=activeMolecular?13300.:activeChupa?10200.:activeStockHT?10000.:22000.;cap=50e-6;break;
    case PowerModel::Peavey:r=22000.;cap=47e-6;break;
    case PowerModel::RectoVintage:case PowerModel::RectoModern:r=10000.;cap=47e-6;break;
    case PowerModel::MiniRecto:r=22000.;cap=22e-6;break;
@@ -277,10 +284,10 @@ template<bool LightSolver> struct EngineImpl {
    PhaseInverter idle;
    double a=0.,b=0.,v=upstream;
    for(int k=0;k<32;++k){idle={};idle.process(0.,0.,v,dt,a,b,ps,false);
-    v=.5*v+.5*std::max(1.,upstream-r*idle.tailEstimate/ps.tail);}
+    v=.5*v+.5*std::max(1.,upstream-r*(idle.tailEstimate/ps.tail+(activeStockHT&&!controls.powerOnly&&!controls.inverterOnly?stockPreampCurrent():0.)));}
    piSupplyNode=v;
   }
-  const double i=std::max(0.,pi.tailEstimate/ps.tail);
+  const double i=std::max(0.,pi.tailEstimate/ps.tail)+(activeStockHT&&!controls.powerOnly&&!controls.inverterOnly?stockPreampCurrent():0.);
   if(pi.initialized)piSupplyNode=std::max(1.,(piSupplyNode+dt/cap*(upstream/r-i))/(1.+dt/(r*cap)));
   return piSupplyNode;
  }
