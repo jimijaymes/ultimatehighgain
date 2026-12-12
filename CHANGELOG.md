@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.31 — Godzilla Boost Level listening adjustment
+- Increase the linear Boost Level track to 1M and reduce its lower fixed resistor to 22k; upper resistors 255.5k/0/1.533M/1.022M retain nominal maximum ratios. Nonzero minimum, nominal 33.34 dB sweep (previously 6.02 dB); same relative attenuation between modes. Actual loaded response and listening not yet confirmed. No Vintage gain or power-amp changes.
+
 ## 0.4.30 — Vintage real-time repair
 - Promote the previously measured Vintage shared-calculations trial: shared input cathode uses parallel branch reduction; V2/cathode follower reuses the AC50 coupled driver solver with Vintage circuit values and existing EQ port loading. No change to Vintage component values or Godzilla routing. Existing AC50 call sites retain their default arguments. Benchmark and host confirmation pending.
 
