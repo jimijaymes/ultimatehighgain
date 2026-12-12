@@ -457,6 +457,8 @@ struct Preamp {
  const bool molecular=model==PreampModel::Jose&&arch==JoseArchitecture::Molecular;
  const bool coupledJose=modernJose||molecular;
  if(stockMarshall||traditional){p.stages[p.count-1].ck=0.;p.stages[p.count-1].peakC=470e-12;}
+ // Stock 2203/2204 fixed peakers and treble cap; selectable gain bright cap remains unchanged.
+ if(stockMarshall){p.stages[1].peakC=500e-12;p.stages[2].peakC=500e-12;p.ct=500e-12;}
  if(coupledJose||stockMarshall){ // Reduced-order 10k/50uF decoupled input-stage rail; upstream rail remains host supplied.
   int earlyCount=(stockMarshall||molecular)?2:(stageMode==-1?1:2)+(inserted?1:0);double early=0.,late=hbeFollowerCurrent;for(int j=low?1:0;j<earlyCount;++j)early+=stages[j].lastCurrent;for(int j=earlyCount;j<p.count;++j)late+=stages[j].lastCurrent;
   if(front)early+=frontBoost.lastCurrent;
