@@ -69,7 +69,7 @@ struct KongEraClip {
   if(!loadedReady){double lo=0.,hi=supply;for(int j=0;j<28;++j){double k=(lo+hi)*.5;if(tube(supply-k,grid-k)>k/rk)lo=k;else hi=k;}loadedCap=(lo+hi)*.5;cathHistory=loadedCap;loadedReady=true;}
   auto wiper=[&](double v){return (v-upper*eqHistory)/den;};
   auto branch=[&](double v){return (gl*v+eqHistory)/den+clip(v)+(shunt>0.?v/shunt:0.);};
-  auto residual=[&](double v){const double i=branch(v), k=loadedCap+v+(R+a)*i;return tube(std::max(0.,supply-k),grid-k)-k/rk-i-(post?470e-12/dt*(k-cathHistory):0.);};
+  auto residual=[&](double v){const double i=branch(v), k=loadedCap+v+(R+a)*i;return tube(std::max(0.,supply-k),grid-k)-k/rk-i-(post&&!joseThresholds?470e-12/dt*(k-cathHistory):0.);};
   double lo=-2.*supply-std::abs(loadedCap),hi=2.*supply+std::abs(loadedCap);
   for(int j=0;j<40;++j){double v=(lo+hi)*.5;if(residual(v)>0.)lo=v;else hi=v;}
   const double v=(lo+hi)*.5,i=branch(v);follower=loadedCap+v+(R+a)*i;followerCurrent=tube(std::max(0.,supply-follower),grid-follower);loadedCap+=a*i;cathHistory=follower;
