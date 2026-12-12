@@ -37,11 +37,19 @@ inline double kongZenerCurrent(double v,JoseEra mode){
  double x=std::abs(v);if(x>40.)return std::copysign(kongZenerExact(x,low),v);
  double p=x*4096./40.;int i=std::min(4095,int(p));const auto& t=kongZenerTable.data[low];return std::copysign(t[i]+(t[i+1]-t[i])*(p-i),v);
 }
+// Godzilla Era 4: physical 16k series resistor in the asymmetric shunt branch.
+inline double kongSoftZenerCurrent(double v,JoseEra mode,bool soft){
+ if(!soft||mode!=JoseEra::ReverseAsymmetric)return kongZenerCurrent(v,mode);
+ constexpr double rs=16000.;
+ double x=std::abs(v),sign=std::copysign(1.,v),lo=0.,hi=x;
+ for(int j=0;j<24;++j){double d=(lo+hi)*.5;double i=std::abs(kongZenerCurrent(sign*d,mode));if(d+rs*i>x)hi=d;else lo=d;}
+ return kongZenerCurrent(sign*(lo+hi)*.5,mode);
+}
 struct KongEraClip {
  double cap=0.; bool loadedReady=false; double loadedCap=0., cathHistory=0.;
  // Physical order: CF -> 10k / 330nF -> era shunt and master top -> wiper -> EQ.
  // EQ is represented by its current-sample Norton port (including cap history).
- template<class TubeCurrent> double loaded(double grid,double supply,double dt,JoseEra mode,double position,double eqG,double eqHistory,TubeCurrent tube,double& follower,double& followerCurrent,double series=10000.,double isolation=0.,double shunt=0.,bool post=false,double followerR=0.){
+ template<class TubeCurrent> double loaded(double grid,double supply,double dt,JoseEra mode,double position,double eqG,double eqHistory,TubeCurrent tube,double& follower,double& followerCurrent,double series=10000.,double isolation=0.,double shunt=0.,bool post=false,double followerR=0.,bool soft=false){
   if(post)supply+=0.;const double rk=followerR>0.?followerR:post?56000.:100000.;
   constexpr double C=.33e-6, pot=1e6;
   const double a=dt/C, t=std::clamp(position,0.,1.);
@@ -51,7 +59,7 @@ struct KongEraClip {
   const double pos=modern?5.65:20.65, neg=mode==JoseEra::Asymmetric?12.65:pos;
   const double rd=modern?1000.:350., width=modern?.8:0.;
   auto knee=[&](double x){if(width==0.)return std::max(0.,x);if(x<=-width)return 0.;if(x>=width)return x;return (x+width)*(x+width)/(4*width);};
-  auto clip=[&](double v){return kongZenerCurrent(v,mode);};
+  auto clip=[&](double v){return kongSoftZenerCurrent(v,mode,soft);};
   if(!loadedReady){double lo=0.,hi=supply;for(int j=0;j<28;++j){double k=(lo+hi)*.5;if(tube(supply-k,grid-k)>k/rk)lo=k;else hi=k;}loadedCap=(lo+hi)*.5;cathHistory=loadedCap;loadedReady=true;}
   auto wiper=[&](double v){return (v-upper*eqHistory)/den;};
   auto branch=[&](double v){return (gl*v+eqHistory)/den+clip(v)+(shunt>0.?v/shunt:0.);};
@@ -61,14 +69,14 @@ struct KongEraClip {
   const double v=(lo+hi)*.5,i=branch(v);follower=loadedCap+v+(R+a)*i;followerCurrent=tube(std::max(0.,supply-follower),grid-follower);loadedCap+=a*i;cathHistory=follower;
   return !post&&t==0.?0.:wiper(v);
  }
- double process(double input,double dt,JoseEra mode,double volume=1.){
+ double process(double input,double dt,JoseEra mode,double volume=1.,bool soft=false){
   constexpr double c=.33e-6, load=1e6; volume=std::clamp(volume,0.,1.);
   const double rs=10000.+load*volume*(1-volume), a=dt/c, drive=input*volume-cap;
   const bool modern=mode==JoseEra::Zener12;
   const double pos=modern?5.65:20.65, neg=mode==JoseEra::Asymmetric?12.65:pos;
   const double rd=modern?1000.:350., width=modern?.8:0.;
   auto knee=[&](double x){if(width==0.)return std::max(0.,x);if(x<=-width)return 0.;if(x>=width)return x;return (x+width)*(x+width)/(4*width);};
-  auto current=[&](double v){return kongZenerCurrent(v,mode);};
+  auto current=[&](double v){return kongSoftZenerCurrent(v,mode,soft);};
   double lo=std::min(0.,drive),hi=std::max(0.,drive);
   for(int j=0;j<24;++j){double v=(lo+hi)*.5;if(v+(rs+a)*(v/load+current(v))>drive)hi=v;else lo=v;}
   const double v=(lo+hi)*.5;cap+=a*(v/load+current(v));return v;
