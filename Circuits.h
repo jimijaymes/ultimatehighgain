@@ -144,6 +144,15 @@ struct PhaseInverter {
  }
 };
 struct GridCoupling {
+ double ppimv(double drive,double bias,double dt,PhaseInverterSpec spec,double threshold,double sourceR,double position,double pairs,bool nonlinear){
+ const double gc=spec.coupling/dt,t=std::clamp(position,0.,1.);
+ const double upper=std::max(1.,250000.*(1-t))*pairs,lower=std::max(1.,250000.*t)*pairs;
+ const double gl=1./lower+1./(2200000.*pairs),gs=1./(sourceR+1./gc+upper),rhs=gs*(drive-charge)+gl*bias,g=gs+gl;
+ double w=rhs/g,vg=w;
+ if(w>threshold){if(nonlinear){double lo=threshold,hi=w;for(int j=0;j<16;++j){double x=(lo+hi)*.5,u=x-threshold,ig=.0001*u*std::sqrt(u);if(g*(x+spec.gridStop*ig)+ig>rhs)hi=x;else lo=x;}vg=(lo+hi)*.5;double u=vg-threshold;w=vg+spec.gridStop*.0001*u*std::sqrt(u);}else{w=(rhs+threshold/spec.gridStop)/(g+1./spec.gridStop);vg=threshold;}}
+ charge+=gs*(drive-charge-w)/gc;return vg;
+ }
+
  double charge=0,keyDt=0,keyC=0,keyR=0,keyRs=0,keySource=-1,gc=0,g=0,conductingG=0,capG=0;
  double process(double drive,double bias,double dt,PhaseInverterSpec spec={},double threshold=0,double sourceR=0,bool nonlinearGrid=false){
   const double c=spec.coupling,r=spec.gridLeak,rs=spec.gridStop;
