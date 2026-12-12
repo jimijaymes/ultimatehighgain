@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.34 — Jose pre-EQ clipper resistor correction
+- Apply Godzilla's 10k clipper feed and zero additional EQ isolation to Jose's coupled pre-EQ clipping path. Retain diode options, post-EQ clipping path, master and follower bias. Do not introduce further off-mode level compensation before clipped output is usable. No other amp changes. Listening verification pending.
+
 ## 0.4.33 — Godzilla remove added EQ isolation resistors
 - Restore Godzilla's 10k series feed and remove the added 22k (clip engaged) / 33k (clip off) EQ isolation. Retain post-EQ master, follower cathode resistor, coupling capacitor, diode network, preamp voicing and other Gold models. The shared clipper defaults preserve the existing Jose/Chemistry paths. Build and listening verification pending.
 
