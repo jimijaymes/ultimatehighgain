@@ -402,6 +402,9 @@ struct AC50Preamp {
  return tone(0,driver(2,v),b1,t1);
  }
 };
+#ifdef UHG_BOOST_PAD_AUDIT
+inline thread_local int godzillaPadTrial=220;
+#endif
 struct Preamp {
  double kongBoostLevel=.5;
  int kongSlope=0;int kongSmooth=0;bool kongCrunch=false,kongCrunchActive=false;bool kongLowHT=false,kongLowHTActive=false;
@@ -570,7 +573,13 @@ struct Preamp {
   if(trimNode){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=(joseAdd&&!(arch==JoseArchitecture::HBE&&(p.count==3||inserted||lateBoost)&&stageMode!=-1))?1./(1./trim+1./470000.):trim;}
   const bool fixedRecoveryPot=(inserted||lateBoost)&&kongFinal, fixedEarlyPot=false;
   // Both boosts use the same 220k series / 470k shunt pad at Gain 1's wiper.
-  if((inserted||lateBoost)&&i==1){p.stages[i].wiperPadR=220e3;p.stages[i].wiperPadShunt=470e3;}
+  if((inserted||lateBoost)&&i==1){
+#ifdef UHG_BOOST_PAD_AUDIT
+   if(godzillaPadTrial>0){p.stages[i].wiperPadR=1000.*godzillaPadTrial;p.stages[i].wiperPadShunt=470e3;}
+#else
+   p.stages[i].wiperPadR=220e3;p.stages[i].wiperPadShunt=470e3;
+#endif
+  }
   // Linear 1M track, 22k permanent lower resistor; preserve the previous nominal maximum ratios with switched upper resistors. Nonzero floor, nominal 33.34 dB sweep.
   if(fixedRecoveryPot){pos=std::clamp(kongBoostLevel,0.,1.);p.stages[i].potTrackOverride=1e6;p.stages[i].potBottomFixed=22e3;p.stages[i].potTopFixed=lateBoost?(joseAdd?1022e3:1533e3):(joseAdd?0.:255.5e3);}
   const bool afterPot=godzilla&&(inserted||kongSmooth>0)?((kongSmooth==1||(inserted&&kongSmooth==0))&&i==(inserted?2:1))||(inserted&&first?false:fixedRecoveryPot||first||second):fixedEarlyPot?true:fixedRecoveryPot?!kongSmooth:(!(inserted&&first)&&((modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first)));
