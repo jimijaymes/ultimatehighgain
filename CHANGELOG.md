@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.29 — Godzilla boost listening revision
+- Both Boost I and II use the 220k/470k Gain 1 wiper pad. Boost II preserves the Gain 2/peaker/Saturation Trim network before the added triode; Smooth follows the normal routing.
+- Expose Boost Level for both boosts: 500k linear track, 500k lower resistor, switched upper 250k/0/1.5M/1M (I Warm/I Cold/II Warm/II Cold). Nominal 6.02 dB sweep per mode; actual loaded response differs. Default knob 5. No triode or supply changes beyond the approved boost routing. Build and listening verification pending.
+
 ## 0.3.2 — Shared solver optimisation (unverified)
 - Apply identical redundant screen-current and converged branch reuse to Economy as Standard.
 - Preserve Economy iteration budgets and tolerances; no further approximations.

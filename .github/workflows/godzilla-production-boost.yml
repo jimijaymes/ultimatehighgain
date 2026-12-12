@@ -1,0 +1,20 @@
+name: Godzilla production boost smoke
+on:
+  push:
+    branches: [main]
+    paths: ['Preamp.h','Amp.h','tests/godzilla_production_boost.cpp','.github/workflows/godzilla-production-boost.yml']
+  workflow_dispatch:
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_production_boost.cpp -o boost-smoke
+      - run: |
+          set -o pipefail
+          ./boost-smoke > result.csv
+          python -c "import csv,math; r=list(csv.reader(open('result.csv'))); assert len(r)==108 and all(len(x)==7 and all(math.isfinite(float(v)) for v in x) for x in r); print('108 finite renders')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godzilla-production-boost
+          path: result.csv
