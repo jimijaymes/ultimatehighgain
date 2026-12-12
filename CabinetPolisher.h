@@ -27,50 +27,9 @@ struct CabinetPolisher {
   wet.reset(sr,.02);wet.setCurrentAndTargetValue(0.f);
   safetyGain=1.f;ready=false;
  }
- static float compensation(const juce::MemoryBlock& bytes,double sr){
-  juce::AudioFormatManager fm;fm.registerBasicFormats();
-  std::unique_ptr<juce::AudioFormatReader> reader(fm.createReaderFor(std::make_unique<juce::MemoryInputStream>(bytes,true)));
-  if(!reader||reader->lengthInSamples<=0||reader->sampleRate<=0||sr<=0)return 1.f;
-  int channels=std::clamp((int)reader->numChannels,1,2);
-  double ratio=reader->sampleRate/sr;
-  if(reader->lengthInSamples>4000000||reader->lengthInSamples/ratio>4000000)return 1.f;
-  juce::AudioBuffer<float> input(channels,(int)reader->lengthInSamples);input.clear();
-  if(!reader->read(&input,0,input.getNumSamples(),0,true,channels>1))return 1.f;
-  juce::AudioBuffer<float> data;
-  if(std::abs(ratio-1.)<1e-10)data=std::move(input);
-  else{
-   juce::MemoryAudioSource source(input,false);
-   juce::ResamplingAudioSource resampler(&source,false,channels);
-   int length=std::max(1,juce::roundToInt(input.getNumSamples()/ratio));
-   data.setSize(channels,length);resampler.setResamplingRatio(ratio);
-   resampler.prepareToPlay(length,reader->sampleRate);
-   resampler.getNextAudioBlock({&data,0,length});resampler.releaseResources();
-  }
-  double maxEnergy=0.;
-  for(int c=0;c<channels;++c){double e=0;for(int i=0;i<data.getNumSamples();++i){double v=data.getSample(c,i);if(!std::isfinite(v))return 1.f;e+=v*v;}maxEnergy=std::max(e,maxEnergy);}
-  if(maxEnergy<1e-8)return 1.f;
-  // JUCE 8.0.6 convolution normalises the largest channel energy to 0.125 RMS energy.
-  const double norm=.125/std::sqrt(maxEnergy);
-  int order=15;while((1<<order)<data.getNumSamples()&&order<19)++order;
-  const int n=1<<order;juce::dsp::FFT fft(order);
-  std::vector<float> bins(2*n);
-  double power=0.,weights=0.;
-  for(int c=0;c<channels;++c){
-   std::fill(bins.begin(),bins.end(),0.f);
-   std::copy_n(data.getReadPointer(c),std::min(n,data.getNumSamples()),bins.data());
-   fft.performFrequencyOnlyForwardTransform(bins.data());
-   for(int i=1;i<n/2;++i){
-    double f=i*sr/n;if(f<60.||f>8000.)continue;
-    double w=1./f/(1.+std::pow(100./f,4))/(1.+std::pow(f/5000.,4));
-    double m=bins[i]*norm;power+=w*m*m;weights+=w;
-   }
-  }
-  if(weights<=0.||power<=1e-16)return 1.f;
-  return std::clamp((float)std::sqrt(weights/power),.25118864f,7.94328235f);
- }
- template<class Param> void process(juce::AudioBuffer<float>& b,Param v,bool cabOn,float irGain){
+ template<class Param> void process(juce::AudioBuffer<float>& b,Param v,bool cabOn){
   const bool filters=v("Cab Filters")>.5f;
-  gain.setTargetValue(cabOn?(v("Cab Auto Gain")>.5f?irGain:1.f)*juce::Decibels::decibelsToGain(v("Cab Trim")):1.f);
+  gain.setTargetValue(cabOn?juce::Decibels::decibelsToGain(v("Cab Trim")):1.f);
   wet.setTargetValue(filters?1.f:0.f);
   if(!cabOn&&!filters&&!gain.isSmoothing()&&!wet.isSmoothing())return;
   std::array<float,10> p{v("Cab HPF"),v("Cab HP Slope"),v("Cab LPF"),v("Cab LP Slope"),v("Cab LP Resonance"),v("Cab Mid Frequency"),v("Cab Mid Gain"),v("Cab Mid Q"),v("Cab Shelf Frequency"),v("Cab Shelf Gain")};
