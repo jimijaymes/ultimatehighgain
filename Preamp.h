@@ -514,7 +514,7 @@ struct Preamp {
  if((revF||model==PreampModel::RectoMulti||rectoRaw(recto)||model==PreampModel::Peavey5150)&&first)bright=1e-9;
  if(molecular&&first)bright=brightMode==4?1e-9:brightMode==5?2.2e-9:0.;
  if(modernJose&&(first||second)){const int selection=second?kongBright2:brightMode;bright=selection==10?750e-12:selection==9?270e-12:selection==8?1000e-12:selection==5?2700e-12:caps[std::clamp(selection,0,7)];}
- double sourceR=front&&i==0?nominalTriodeSource(100e3,2700.,680e-9):0.; if((model==PreampModel::Peavey5150||coupledJose)&&i>0&&!(molecular&&low&&i==1)){const auto& prev=p.stages[i-1];sourceR=nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
+ double sourceR=front&&i==0?nominalTriodeSource(100e3,2700.,680e-9):0.; if((model==PreampModel::Peavey5150||coupledJose||stockMarshall||traditional||(model==PreampModel::Jose&&arch==JoseArchitecture::Snorkler))&&i>0&&!(molecular&&low&&i==1)){const auto& prev=p.stages[i-1];sourceR=nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
  if(front&&first)sourceR+=1e6; // one 1M series resistor before Gain 1
  if(godzilla&&(redesign?i==p.count-1:second))sourceR+=joseAdd?100000.:180000.;
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
@@ -544,7 +544,7 @@ struct Preamp {
  }
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
  if(model==PreampModel::Peavey5150)v=peaveyCondition(v,supply,dt,peaveyKorenMask);
- const double followerSupply=roadSupply?roadHT.c:rectoSupply?rectoHT.c:(modernJose||stockMarshall)?hbeDriverRail:supply; double follower=v; if(model!=PreampModel::Peavey5150&&!(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)){{double lo=0,hi=followerSupply;for(int j=0;j<22;++j){double k=(lo+hi)*.5; if((eco?marshallKoren(followerSupply-k,v-k):triodeCurrent(followerSupply-k,v-k))>k/100000.)lo=k;else hi=k;} follower=(lo+hi)*.5;}}if(rectoSupply)rectoFollowerCurrent=follower/100000.;if(modernJose||stockMarshall)hbeFollowerCurrent=follower/100000.;if(followerDC==0)followerDC=follower;followerDC+=dt/(.02+dt)*(follower-followerDC);v=(follower-followerDC); if(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)v=(follower-followerDC);
+ const double trialDriverGrid=v; const double followerSupply=roadSupply?roadHT.c:rectoSupply?rectoHT.c:(modernJose||stockMarshall)?hbeDriverRail:supply; double follower=v; if(model!=PreampModel::Peavey5150&&!(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)){{double lo=0,hi=followerSupply;for(int j=0;j<22;++j){double k=(lo+hi)*.5; if((eco?marshallKoren(followerSupply-k,v-k):triodeCurrent(followerSupply-k,v-k))>k/100000.)lo=k;else hi=k;} follower=(lo+hi)*.5;}}if(rectoSupply)rectoFollowerCurrent=follower/100000.;if(modernJose||stockMarshall)hbeFollowerCurrent=follower/100000.;if(followerDC==0)followerDC=follower;followerDC+=dt/(.02+dt)*(follower-followerDC);v=(follower-followerDC); if(model==PreampModel::Jose && arch==JoseArchitecture::Snorkler)v=(follower-followerDC);
  const bool clipping=model==PreampModel::Jose && arch!=JoseArchitecture::Stock;
  if(clipping&&!postEQ)v=modernJose?kongEra.process(v,dt,era,volume,model==PreampModel::Jose&&arch==JoseArchitecture::HBE):jose.process(v,dt,era,volume);
  const bool rectoFamily=isRecto(model);const bool modern=rectoFamily&&(rectoPresenceMode<0?(rectoModern(recto)||rectoRaw(recto)):rectoPresenceMode!=0);
@@ -561,6 +561,26 @@ struct Preamp {
  const double shunt=lower*load/(lower+load);
  const double termination=nativeMaster?upper+shunt:1e6;
  const double wiper=nativeMaster?(t==0.?0.:shunt/termination):1.;
+ // Solve actual tone-stack input current against cathode follower KCL.
+ if(stockMarshall||(traditional&&postEQ)){
+  constexpr double portR=1.;
+  const double b=audioPot(bass);
+  auto probe=tone;double i0=0.;
+  probe.process(0.,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,termination,false,&i0);
+  const double eqG=std::max(0.,(1.-probe.inverse[5][5]/portR)/portR);
+  const double dc=followerDC;
+  double lo=0.,hi=followerSupply;
+  for(int j=0;j<36;++j){
+   double k=(lo+hi)*.5;
+   double current=eco?marshallKoren(followerSupply-k,trialDriverGrid-k):triodeCurrent(followerSupply-k,trialDriverGrid-k);
+   if(current>k/100000.+eqG*(k-dc)+i0)lo=k;else hi=k;
+  }
+  double k=(lo+hi)*.5;
+  if(stockMarshall)hbeFollowerCurrent=eco?marshallKoren(followerSupply-k,trialDriverGrid-k):triodeCurrent(followerSupply-k,trialDriverGrid-k);
+  double result=tone.process(k-dc,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,termination);
+  if(traditional&&postEQ)result=jose.process(result,dt,era,volume);
+  return result*wiper;
+ }
  if(model==PreampModel::Peavey5150){
   v=tone.process(v,dt,audioPot(bass),mid,treble,p.slope,p.ct,p.cb,p.cm,470000.,47000.,50000.,33000.,10e-9,termination,true)*wiper;
   if(!nativeMaster)return v;
