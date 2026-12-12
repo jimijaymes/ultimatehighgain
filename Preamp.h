@@ -15,7 +15,7 @@ inline PreampModel resolveRecto(PreampModel m, RectoVoice v){if(m!=PreampModel::
 enum class JoseArchitecture { Legacy, Classic, HBE, Snorkler, Stock, JosePostEQ, Molecular };
 enum class ColdBias { Native, Warm, Modified, Marshall, Cold, Soldano, Custom47k };
 enum class CathodeBypass { Native, Off, Small, Medium, Large };
-struct StageSpec { double rp,rk,ck,cc,rg,atten,peakC; double plateC=0.; double seriesR=-1.,stopR=-1.,gridC=0.; };
+struct StageSpec { double rp,rk,ck,cc,rg,atten,peakC; double plateC=0.; double seriesR=-1.,stopR=-1.,gridC=0.,wiperPadR=0.,wiperPadShunt=0.; };
 struct PreampSpec { std::array<StageSpec,5> stages; int count; int gainAfter; double slope,ct,cb,cm,clip; };
 // Marshall values are reference-based; other configurations are provisional engineering seeds, not schematic transcriptions.
 inline PreampSpec preampSpec(PreampModel m){
@@ -190,16 +190,25 @@ struct PreampStage { AuditAA aa;
  const double wfeed=upper*(upstream+shunt)/d0;
  // Equivalent Norton source: upper capacitor history enters opposite nodes.
  const double rhsW=upper*(upstream*e0+cb*brightHistory)/d0-cb*brightHistory+gstop*postHistory;
- const double dw=wfeed+1./bottom+gstop+wiperShunt;
- const double gg=extraGridLoad+(rectoStage==3||marshallStage==1?0.:1./s.rg)+cm+gstop-gstop*gstop/dw;
- const double rhsG=cm*gridHistory+gstop*rhsW/dw-gstop*postHistory;
+ // Eliminate physical pad junction between wiper and original stopper.
+ const bool wp=s.wiperPadR>0.&&s.wiperPadShunt>0.;
+ const double gseries=wp?1./s.wiperPadR:0.,gshunt=wp?1./s.wiperPadShunt:0.;
+ const double junction=gseries+gshunt+gstop;
+ const double mutual=wp?gseries*gstop/junction:gstop;
+ const double wload=wp?gseries*(gshunt+gstop)/junction:gstop;
+ const double gridload=wp?gstop*(gseries+gshunt)/junction:gstop;
+ const double rhsPadW=rhsW+(mutual-gstop)*postHistory;
+ const double dw=wfeed+1./bottom+wload+wiperShunt;
+ const double gg=extraGridLoad+(rectoStage==3||marshallStage==1?0.:1./s.rg)+cm+gridload-mutual*mutual/dw;
+ const double rhsG=cm*gridHistory+mutual*rhsPadW/dw-gridload*postHistory;
  double vg=rhsG/gg;
  if(vg>threshold)vg=(rhsG+gd*threshold)/(gg+gd);
- const double w=(rhsW+gstop*vg)/dw;
+ const double w=(rhsPadW+mutual*vg)/dw;
  const double n=(upstream*e0+upper*w+cb*brightHistory)/d0;
  const double current=upstream*(e0-n);
  coupling+=current*zc;
- peak=((peakerAfterPot?gstop*(w-vg-postHistory):current)+cp*peak)*zp;
+ const double padNode=wp?(gseries*w+gstop*(vg+postHistory))/junction:w;
+ peak=((peakerAfterPot?gstop*(padNode-vg-postHistory):current)+cp*peak)*zp;
  brightHistory=n-w;
  gridHistory=vg;
  double i=solve(vg,cath,s.ck>0);
@@ -379,7 +388,7 @@ struct AC50Preamp {
  return tone(0,driver(2,v),b1,t1);
  }
 };
-struct Preamp {
+struct Preamp {int boostWiperTrial=0;
  int kongSlope=0;int kongSmooth=0;bool kongCrunch=false,kongCrunchActive=false;bool kongLowHT=false,kongLowHTActive=false;
  ForkSupply roadHT; bool roadSupplyActive=false; double rectoPiRail=0.;
  ForkSupply rectoHT; double rectoFollowerCurrent=.00216;
@@ -401,7 +410,7 @@ struct Preamp {
  bool evhFamily=model==PreampModel::EVH5150III; if(!evhFamily)evh=model==PreampModel::EVHRed?EVHVoice::Red:EVHVoice::Blue; model=resolveEVH(model,evh);
  model=resolveRecto(model,recto);
  if(arch==JoseArchitecture::Legacy)arch=extraStage?JoseArchitecture::HBE:JoseArchitecture::Classic;
- if(!initialized||joseCoupledActive!=joseCoupledClip||kongCrunchActive!=kongCrunch||kongLowHTActive!=(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&kongLowHT)||stageModeActive!=stageMode||(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&extraActive!=extraStage)||addActive!=joseAdd||lowActive!=lowInput||active!=model||evhActive!=evh||(biasActive!=bias||bypassActive!=bypass||(model==PreampModel::Jose && archActive!=arch))){const bool lowHT=kongLowHT,crunch=kongCrunch;const int smooth=kongSmooth,slope=kongSlope;*this=Preamp{};kongSlope=slope;kongCrunch=kongCrunchActive=crunch;kongLowHT=lowHT;kongLowHTActive=model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&lowHT;kongSmooth=smooth;active=model;evhActive=evh;extraActive=extraStage;stageModeActive=stageMode;addActive=joseAdd;lowActive=lowInput;archActive=arch;biasActive=bias;bypassActive=bypass;initialized=true;joseCoupledActive=joseCoupledClip;}
+ if(!initialized||joseCoupledActive!=joseCoupledClip||kongCrunchActive!=kongCrunch||kongLowHTActive!=(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&kongLowHT)||stageModeActive!=stageMode||(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&extraActive!=extraStage)||addActive!=joseAdd||lowActive!=lowInput||active!=model||evhActive!=evh||(biasActive!=bias||bypassActive!=bypass||(model==PreampModel::Jose && archActive!=arch))){const bool lowHT=kongLowHT,crunch=kongCrunch;const int smooth=kongSmooth,slope=kongSlope,wp=boostWiperTrial;*this=Preamp{};boostWiperTrial=wp;kongSlope=slope;kongCrunch=kongCrunchActive=crunch;kongLowHT=lowHT;kongLowHTActive=model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&lowHT;kongSmooth=smooth;active=model;evhActive=evh;extraActive=extraStage;stageModeActive=stageMode;addActive=joseAdd;lowActive=lowInput;archActive=arch;biasActive=bias;bypassActive=bypass;initialized=true;joseCoupledActive=joseCoupledClip;}
  const bool godzilla=model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&stageMode!=-1;
  const bool boostRequested=godzilla&&(stageMode==1||(stageMode==2&&extraStage));
  const bool inserted=boostRequested, redesign=inserted, earlyGain=inserted, front=false;
@@ -543,6 +552,12 @@ struct Preamp {
   const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
   const bool kongFinal=modernJose&&i==p.count-1;
   if(kongFinal){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=(joseAdd&&!(arch==JoseArchitecture::HBE&&(p.count==3||inserted||lateBoost)&&stageMode!=-1))?1./(1./trim+1./470000.):trim;}
+  if(boostWiperTrial>0&&((inserted&&i==1)||(lateBoost&&i==2))){
+    const double rs[]={0.,220e3,470e3,470e3,1e6};
+    const double rg[]={0.,470e3,470e3,220e3,1e6};
+    int k=std::clamp(boostWiperTrial,0,4);
+    p.stages[i].wiperPadR=rs[k];p.stages[i].wiperPadShunt=rg[k];
+  }
   const bool fixedRecoveryPot=inserted&&kongFinal, fixedEarlyPot=false;
   const bool afterPot=godzilla&&(inserted||kongSmooth>0)?((kongSmooth==1||(inserted&&kongSmooth==0))&&i==(inserted?2:1))||(inserted&&first?false:fixedRecoveryPot||first||second):fixedEarlyPot?true:fixedRecoveryPot?!kongSmooth:(!(inserted&&first)&&((modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first)));
  v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?(postJose&&joseAdd?3:2):((stageMode==-1?1:2)+(inserted?1:0)))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second||fixedRecoveryPot||fixedEarlyPot,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?(joseFront?(i==0?-1:i-1):i):-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:molecular&&i==1&&!low?1./500000.:0.);

@@ -1,0 +1,44 @@
+name: Godzilla low gain post wiper attenuation
+on:
+  push:
+    branches: ['trial/godzilla-boost-wiper-pad']
+    paths: ['Amp.h','Preamp.h','tests/godzilla_wiper_pad.cpp','.github/workflows/godzilla-wiper-pad.yml']
+  workflow_dispatch:
+jobs:
+  sanity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_wiper_pad.cpp -o compare
+      - run: |
+          ./compare 1 0 smoke > base.csv
+          ./compare 1 2 smoke > pad.csv
+          python -c "import csv,math; a=list(map(float,next(csv.reader(open('base.csv'))))); b=list(map(float,next(csv.reader(open('pad.csv'))))); assert len(a)==len(b)==42 and all(map(math.isfinite,a+b)) and 0<b[7]<a[7]; print('grid dB',20*math.log10(b[7]/a[7]))"
+  compare:
+    needs: sanity
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {mode: 0, pad: 0}
+          - {mode: 1, pad: 0}
+          - {mode: 1, pad: 1}
+          - {mode: 1, pad: 2}
+          - {mode: 1, pad: 3}
+          - {mode: 1, pad: 4}
+          - {mode: 2, pad: 0}
+          - {mode: 2, pad: 1}
+          - {mode: 2, pad: 2}
+          - {mode: 2, pad: 3}
+          - {mode: 2, pad: 4}
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_wiper_pad.cpp -o compare
+      - run: |
+          set -o pipefail
+          ./compare ${{ matrix.mode }} ${{ matrix.pad }} | tee result.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wiper-pad-${{ matrix.mode }}-${{ matrix.pad }}
+          path: result.csv
