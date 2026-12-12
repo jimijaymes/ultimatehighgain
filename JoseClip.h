@@ -3,16 +3,16 @@
 #include <array>
 #include <algorithm>
 namespace uhg {
-enum class JoseEra { Open, Zener20, Zener12, Asymmetric, ReverseAsymmetric };
+enum class JoseEra { Open, Zener20, Zener12, Asymmetric, ReverseAsymmetric, SoftAsymmetric };
 // Reduced-order AC-coupled shunt clipper. Voltages are physical volts.
 struct JoseClip {
  double cap=0;
  double process(double input,double dt,JoseEra mode,double volume=1.){
-  constexpr double c=.33e-6, load=1e6, rd=350.;
+  constexpr double c=.33e-6, load=1e6;const double rd=350.+(mode==JoseEra::SoftAsymmetric?16000.:0.);
   volume=std::clamp(volume,0.,1.);const double rs=10000.+load*volume*(1-volume);input*=volume;
   const double a=dt/c, drive=input-cap;
   const double pos=mode==JoseEra::Zener12?12.65:20.65;
-  const double neg=mode==JoseEra::Asymmetric?12.65:pos;
+  const double neg=(mode==JoseEra::Asymmetric||mode==JoseEra::SoftAsymmetric)?12.65:pos;
   auto current=[&](double v){if(mode==JoseEra::Open)return 0.;return (std::max(0.,v-pos)-std::max(0.,-v-neg))/rd;};
   double lo=std::min(0.,drive), hi=std::max(0.,drive);
   for(int j=0;j<24;++j){double v=(lo+hi)*.5; if(v+(rs+a)*(v/load+current(v))>drive)hi=v;else lo=v;}
@@ -63,8 +63,8 @@ struct KongEraClip {
    if(!joseThresholds)return kongSoftZenerCurrent(v,mode,soft);
    if(mode==JoseEra::Open)return 0.;
    const double p=mode==JoseEra::Zener12?12.65:20.65;
-   const double n=mode==JoseEra::Asymmetric?12.65:p;
-   return (std::max(0.,v-p)-std::max(0.,-v-n))/350.;
+   const double n=(mode==JoseEra::Asymmetric||mode==JoseEra::SoftAsymmetric)?12.65:p;
+   return (std::max(0.,v-p)-std::max(0.,-v-n))/(350.+(mode==JoseEra::SoftAsymmetric?16000.:0.));
   };
   if(!loadedReady){double lo=0.,hi=supply;for(int j=0;j<28;++j){double k=(lo+hi)*.5;if(tube(supply-k,grid-k)>k/rk)lo=k;else hi=k;}loadedCap=(lo+hi)*.5;cathHistory=loadedCap;loadedReady=true;}
   auto wiper=[&](double v){return (v-upper*eqHistory)/den;};
