@@ -17,7 +17,16 @@ struct PresenceNetwork {
   const double rd=deep?pot:pot*1e6/(pot+1e6);
   const double gd=dc/dt,gp=1./std::max(rd,1e-6),gs=gp+gd;
   const double rs=rf+1./gs,source=tap-gd*depthCap/gs;
-  const double presencePot=punchy?25000.:5000.;
+  // Punchy corrected return: fixed 4k7 to ground, separate AC presence shunt.
+  if(punchy){
+   const double rp=25000.*(1.-std::clamp(p,0.,1.));
+   const double rheostat=rp*10000./(rp+10000.);
+   const double gPresence=1./(std::max(1e-6,rheostat)+dt/c);
+   const double node=(source/rs+gPresence*capacitor)/(1./rs+1./4700.+gPresence);
+   const double i=gPresence*(node-capacitor);
+   capacitor+=i*dt/c;depthCap=((source-node)/rs+gd*depthCap)/gs;return node;
+  }
+  const double presencePot=5000.;
   const double upper=std::max(1e-3,presencePot*(1.-std::clamp(p,0.,1.))),lower=std::max(1e-3,presencePot*std::clamp(p,0.,1.));
   const double gc=c/dt,gw=1./lower+gc,load=upper+1./gw;
   const double node=(source/rs+gc*capacitor/(gw*load))/(1./rs+1./load);
