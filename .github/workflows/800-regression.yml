@@ -1,0 +1,56 @@
+name: 800 regression 0.4.5 to 0.4.25
+on:
+  push:
+    branches: ['trial/800-regression-045-0425']
+    paths: ['tests/800_regression.cpp','.github/workflows/800-regression.yml']
+  workflow_dispatch:
+jobs:
+  sanity:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        ref: ['2b896121b4aa46ab54bcb37d42ec6d4bda073d29','53cf362eccd1ced49b0161b6fe80c47859b2e25d']
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp tests/800_regression.cpp /tmp/regression.cpp
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - run: g++ -std=c++17 -O3 -pthread -I. /tmp/regression.cpp -o /tmp/regression
+      - run: |
+          /tmp/regression 0 -1 smoke | tee sanity.csv
+          python -c "import csv,math; r=list(csv.reader(open('sanity.csv'))); assert len(r)==1; a=list(map(float,r[0])); assert len(a)==49 and all(map(math.isfinite,a)); assert a[7]>0 and a[33]>0; print('preamp and output RMS',a[7],a[33])"
+  compare:
+    needs: sanity
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {version: '045', ref: '2b896121b4aa46ab54bcb37d42ec6d4bda073d29', rail: -1}
+          - {version: '049', ref: '5ab5358f51a2a17e6d0889fe360c9d57eb8826bb', rail: -1}
+          - {version: '0412', ref: 'ee8aca0a9b9cbe93723eac616bc9db4ade0edc9d', rail: -1}
+          - {version: '0413', ref: 'b1712598bc4c21383410c1d9517de6826f50f8db', rail: -1}
+          - {version: '0414', ref: '3037a4c600e45c3d1e1b689c35a50c4ea4b2bbb2', rail: -1}
+          - {version: '0415', ref: 'c7b4be934bd7dad5868217af40f99e5816032b19', rail: -1}
+          - {version: '0416', ref: 'b9c8f941c767c4af5c4dfca764f10d00ffc7c1e5', rail: -1}
+          - {version: '0417', ref: '162ae849352a0d45892648433997bb76d70a7e6f', rail: -1}
+          - {version: '0422', ref: 'b1c6403cf6b46c985761f87f13a02776e02fe030', rail: -1}
+          - {version: '0425', ref: '53cf362eccd1ced49b0161b6fe80c47859b2e25d', rail: -1}
+          - {version: '0425-legacyHT', ref: '53cf362eccd1ced49b0161b6fe80c47859b2e25d', rail: 0}
+          - {version: '0425-lowHT', ref: '53cf362eccd1ced49b0161b6fe80c47859b2e25d', rail: 2}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp tests/800_regression.cpp /tmp/regression.cpp
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - run: g++ -std=c++17 -O3 -pthread -I. /tmp/regression.cpp -o /tmp/regression
+      - run: |
+          set -o pipefail
+          /tmp/regression 0 ${{ matrix.rail }} | tee result.csv
+          /tmp/regression 1 ${{ matrix.rail }} | tee -a result.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: regression-${{ matrix.version }}
+          path: result.csv
