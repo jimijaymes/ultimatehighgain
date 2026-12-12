@@ -1,0 +1,39 @@
+name: Godzilla restricted boost level sweep
+on:
+  push:
+    branches: ['trial/godzilla-boost-level-pot']
+    paths: ['Amp.h','Preamp.h','tests/godzilla_boost_level.cpp','.github/workflows/godzilla-boost-level.yml']
+  workflow_dispatch:
+jobs:
+  sanity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_boost_level.cpp -o compare
+      - run: |
+          ./compare 1 3 smoke > oldfixed.csv
+          ./compare 1 6 smoke > maxlevel.csv
+          python -c "import csv,math; a,b=[list(map(float,next(csv.reader(open(f))))) for f in ['oldfixed.csv','maxlevel.csv']]; assert len(a)==len(b)==45 and all(map(math.isfinite,a+b)) and all(abs(x-y)<1e-8 for x,y in zip(a[7:42],b[7:42])); print('Warm full rotation matches 200k/800k trial')"
+  compare:
+    needs: sanity
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {mode: 0, pad: 0}
+          - {mode: 1, pad: 0}
+          - {mode: 1, pad: 2}
+          - {mode: 1, pad: 6}
+          - {mode: 2, pad: 0}
+          - {mode: 2, pad: 4}
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_boost_level.cpp -o compare
+      - run: |
+          set -o pipefail
+          ./compare ${{ matrix.mode }} ${{ matrix.pad }} | tee result.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boost-level-${{ matrix.mode }}-${{ matrix.pad }}
+          path: result.csv
