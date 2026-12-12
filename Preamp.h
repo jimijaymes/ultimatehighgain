@@ -561,7 +561,8 @@ struct Preamp {int mildBoostTrial=0;double boostLevelTrial=1.;double boostGridRe
   const bool mildOutput=((mildBoostTrial&1)&&!joseAdd&&kongFinal&&(inserted||lateBoost))||levelOutput;
   const bool fixedRecoveryPot=(inserted&&kongFinal)||mildOutput, fixedEarlyPot=false;
   if(fixedRecoveryPot)pos=levelOutput?((joseAdd?.5:.3)+.5*std::clamp(boostLevelTrial,0.,1.)):(mildOutput?.8:audioPot(boostFixedRecovery));
-  if((mildBoostTrial&2)&&((inserted&&i==1)||(correctedLate&&i==2))){p.stages[i].wiperPadR=220e3;p.stages[i].wiperPadShunt=470e3;}
+  // Bit 16 moves the corrected Boost II pad to the Gain 1 wiper, matching Boost I's circuit location.
+  if((mildBoostTrial&2)&&((inserted&&i==1)||(correctedLate&&i==((mildBoostTrial&16)?1:2)))){p.stages[i].wiperPadR=220e3;p.stages[i].wiperPadShunt=470e3;}
   const bool afterPot=godzilla&&(inserted||kongSmooth>0)?((kongSmooth==1||(inserted&&kongSmooth==0))&&i==(inserted?2:1))||(inserted&&first?false:fixedRecoveryPot||first||second):fixedEarlyPot?true:fixedRecoveryPot?!kongSmooth:(!(inserted&&first)&&((modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first)));
  v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?(postJose&&joseAdd?3:2):((stageMode==-1?1:2)+(inserted?1:0)))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second||fixedRecoveryPot||fixedEarlyPot,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?(joseFront?(i==0?-1:i-1):i):-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:molecular&&i==1&&!low?1./500000.:0.);
  }

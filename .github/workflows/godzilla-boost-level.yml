@@ -1,4 +1,4 @@
-name: Godzilla corrected Boost II routing audit
+name: Godzilla Boost II Gain 1 pad position audit
 on:
   push:
     branches: ['trial/godzilla-boost-ii-corrected']
@@ -10,13 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {mode: 0, pad: 0}
-          - {mode: 1, pad: 6}
-          - {mode: 2, pad: 4}
-          - {mode: 2, pad: 8}
-          - {mode: 2, pad: 10}
-          - {mode: 2, pad: 12}
-          - {mode: 2, pad: 14}
+          - {mode: 2, pad: 26}
+          - {mode: 2, pad: 30}
     steps:
       - uses: actions/checkout@v4
       - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_boost_level.cpp -o compare
