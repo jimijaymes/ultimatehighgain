@@ -1,0 +1,28 @@
+name: Godzilla high gain trim and boost level sweep
+on:
+  push:
+    branches: ['trial/godzilla-high-gain-trim-level']
+    paths: ['Preamp.h','tests/godzilla_high_gain_trim.cpp','.github/workflows/godzilla-high-gain-trim.yml']
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [1, 2]
+        cold: [0, 1]
+        gain: [0.75, 1.0]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_high_gain_trim.cpp -o compare
+      - run: |
+          set -o pipefail
+          ./compare ${{ matrix.mode }} ${{ matrix.cold }} ${{ matrix.gain }} smoke > smoke.csv
+          python -c "import csv,math; r=list(csv.reader(open('smoke.csv'))); assert len(r)==2 and len(r[0])==len(r[1])==98 and all(math.isfinite(float(x)) for x in r[1]); assert float(r[1][9])!=0 and float(r[1][17])>0"
+          ./compare ${{ matrix.mode }} ${{ matrix.cold }} ${{ matrix.gain }} > result.csv
+          python -c "import csv,math; r=list(csv.reader(open('result.csv'))); assert len(r)==451 and all(len(x)==98 and all(math.isfinite(float(v)) for v in x) for x in r[1:])"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: high-gain-trim-${{ matrix.mode }}-${{ matrix.cold }}-${{ matrix.gain }}
+          path: result.csv
