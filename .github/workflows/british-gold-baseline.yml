@@ -1,0 +1,70 @@
+name: British Gold fresh baseline
+on:
+  push:
+    branches: ['trial/british-gold-solver-audit']
+    paths: ['.github/workflows/british-gold-baseline.yml']
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [800, modded, classic, hbe, snorkler, molecular, stock, posteq]
+        section: [preamp, full]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and measure current baseline
+        env:
+          MODEL: ${{ matrix.model }}
+          SECTION: ${{ matrix.section }}
+        run: |
+          cat > british_gold_baseline.cpp <<'CPP'
+          #include "Amp.h"
+          #include <iostream>
+          #include <iomanip>
+          #include <vector>
+          #include <chrono>
+          #include <string>
+          #include <cmath>
+          int main(int argc,char**argv){
+            using namespace uhg;
+            std::string model=argv[1], section=argv[2];
+            constexpr int fs=48000,n=4800,warm=24000;
+            constexpr double tau=6.283185307179586;
+            std::cout<<std::setprecision(12)<<"model,section,gain,master,input_peak_v,hz,fundamental,rms,thd_h2_h15,ns_sample,finite";
+            for(int h=2;h<=15;++h)std::cout<<",h"<<h;
+            std::cout<<"\n";
+            for(double gain:{.2,.4,.6,.8,1.})for(double master:{.2,.4,.7})for(double input:{.03,.15,.5})for(int hz:{80,200,500,1000,2000,4000,8000}){
+              Engine e;auto& c=e.controls;
+              c.preamp=model=="800"?PreampModel::Marshall:PreampModel::Jose;
+              if(model=="classic")c.joseArchitecture=JoseArchitecture::Classic;
+              if(model=="hbe")c.joseArchitecture=JoseArchitecture::HBE;
+              if(model=="snorkler")c.joseArchitecture=JoseArchitecture::Snorkler;
+              if(model=="molecular")c.joseArchitecture=JoseArchitecture::Molecular;
+              if(model=="stock")c.joseArchitecture=JoseArchitecture::Stock;
+              if(model=="posteq")c.joseArchitecture=JoseArchitecture::JosePostEQ;
+              c.gain=gain;c.master=master;c.bass=c.mid=c.treble=c.presence=.5;c.joseGain2=.7;
+              e.prepare(fs);
+              auto tick=[&](double x){return section=="preamp"?e.processPreampOnly(x):e.process(x);};
+              auto x=[&](int i){return input*std::sin(tau*hz*i/fs)/(.775*std::sqrt(2.)/std::pow(10.,-14./20.));};
+              for(int i=0;i<warm;++i)tick(x(i));
+              std::vector<double> y(n);auto start=std::chrono::steady_clock::now();
+              for(int i=0;i<n;++i)y[i]=tick(x(i+warm));
+              double ns=std::chrono::duration<double,std::nano>(std::chrono::steady_clock::now()-start).count()/n;
+              double mean=0,sq=0,harm=0,amps[16]{};bool finite=true;
+              for(double z:y){mean+=z/n;finite&=std::isfinite(z);}
+              for(double z:y)sq+=(z-mean)*(z-mean)/n;
+              for(int h=1;h<=15&&h*hz<fs/2;++h){double re=0,im=0;for(int i=0;i<n;++i){double ph=tau*hz*h*i/fs;re+=y[i]*cos(ph);im+=y[i]*sin(ph);}amps[h]=2*std::hypot(re,im)/n;if(h>1)harm+=amps[h]*amps[h];}
+              std::cout<<model<<','<<section<<','<<gain<<','<<master<<','<<input<<','<<hz<<','<<amps[1]<<','<<sqrt(sq)<<','<<sqrt(harm)/std::max(1e-15,amps[1])<<','<<ns<<','<<finite;
+              for(int h=2;h<=15;++h){std::cout<<',';if(h*hz<fs/2)std::cout<<amps[h];}
+              std::cout<<'\n';
+            }
+          }
+          CPP
+          g++ -std=c++17 -O3 british_gold_baseline.cpp -o audit
+          ./audit "$MODEL" "$SECTION" > baseline.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: british-gold-${{ matrix.model }}-${{ matrix.section }}
+          path: baseline.csv
