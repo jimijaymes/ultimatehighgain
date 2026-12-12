@@ -1,0 +1,44 @@
+name: Vintage and PPIMV detailed validation
+on:
+  push:
+    branches: ['trial/vintage-ppimv-0421']
+    paths: ['tests/vintage_validation.cpp','tests/vintage_bypass.cpp','.github/workflows/vintage-validation.yml']
+  workflow_dispatch:
+jobs:
+  measurements:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [0,1,2,3,4,5,6,7]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/vintage_validation.cpp -o validate
+      - run: |
+          set -o pipefail
+          ./validate ${{ matrix.group }} | tee result.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vintage-validation-${{ matrix.group }}
+          path: result.csv
+  bypass:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          cp tests/vintage_bypass.cpp /tmp/vintage_bypass.cpp
+          g++ -O3 -std=c++17 -pthread -I. /tmp/vintage_bypass.cpp -o /tmp/trial
+          git worktree add /tmp/reference f456753812666859d61d0bed038a6423e760d08b
+          g++ -O3 -std=c++17 -pthread -I/tmp/reference /tmp/vintage_bypass.cpp -o /tmp/reference-test
+          /tmp/trial > trial.csv
+          /tmp/reference-test > reference.csv
+          python -c "import numpy as n; a=n.loadtxt('trial.csv'); b=n.loadtxt('reference.csv'); print('samples',len(a),'max_abs_difference',n.max(n.abs(a-b))); assert n.array_equal(a,b)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bypass-parity
+          path: |
+            trial.csv
+            reference.csv
