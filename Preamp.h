@@ -581,15 +581,17 @@ struct Preamp {
    const int k=modernDriveTrial;
    const int coldIndex=inserted?2:1;
    if(i==coldIndex){
-    if(k==1||k==4||k==5)p.stages[i].stopR=k==5?33000.:68000.;
-    // Preserve nominal peaker RC product; the loaded response still needs measurement.
-    if((k==3||k==4||k==5)&&p.stages[i].seriesR==470e3){
-     const double newR=k==5?220e3:330e3;
-     p.stages[i].peakC*=p.stages[i].seriesR/newR;
-     p.stages[i].seriesR=newR;
+    const bool hasPeaker=p.stages[i].seriesR>=220e3&&p.stages[i].peakC>0.;
+    // Keep stock 150k without the peaker: isolate the switched peaker network.
+    if(hasPeaker){
+     const double st[]={150e3,68e3,33e3,10e3,68e3,33e3,10e3,150e3,33e3,33e3};
+     const double sr[]={470e3,470e3,470e3,470e3,330e3,330e3,330e3,330e3,220e3,470e3};
+     const int v=std::clamp(k,0,9);
+     p.stages[i].stopR=st[v];
+     if(v!=9){p.stages[i].peakC*=p.stages[i].seriesR/sr[v];p.stages[i].seriesR=sr[v];}
+     else p.stages[i].peakC=0.; // plain series divider comparison
     }
    }
-   if(k==2||k==4||k==5){feelR=k==5?220e3:150e3;smoothInputR=k==5?2.2e6:1e6;}
   }
 #endif
   const double feelLoad=modernJose&&first?1./(kongTight?feelR:10000000.):0.;

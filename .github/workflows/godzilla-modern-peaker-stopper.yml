@@ -1,0 +1,31 @@
+name: Godzilla Modern peaker and stopper isolation
+on:
+  push:
+    branches: [trial/godzilla-modern-peaker-stopper]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [0, 1, 3]
+        smooth: [0, 1]
+        tight: [0, 1]
+        variant: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        exclude:
+          - mode: 0
+            smooth: 0
+          - mode: 3
+            smooth: 0
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_modern_peaker_stopper.cpp -o drive-audit
+      - run: |
+          set -e
+          ./drive-audit ${{ matrix.mode }} ${{ matrix.smooth }} ${{ matrix.tight }} ${{ matrix.variant }} > result.csv
+          python -c "import csv,math; r=list(csv.DictReader(open('result.csv'))); assert len(r)==42,len(r); assert len(r[0])==159,len(r[0]); assert all(None not in x and all(math.isfinite(float(v)) for v in x.values()) for x in r); print(len(r),'finite renders')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: peaker-${{ matrix.mode }}-${{ matrix.smooth }}-${{ matrix.tight }}-${{ matrix.variant }}
+          path: result.csv
