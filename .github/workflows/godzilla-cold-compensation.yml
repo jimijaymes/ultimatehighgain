@@ -1,0 +1,24 @@
+name: Godzilla Vintage 10k vs Modern 39k recovery compensation
+on:
+  push:
+    branches: [trial/godzilla-vintage-modern-cold-compensation]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [0, 1, 3]
+        smooth: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_cold_compensation.cpp -o cold-audit
+      - run: |
+          set -o pipefail
+          ./cold-audit ${{ matrix.mode }} 1 ${{ matrix.smooth }} > result.csv
+          python -c "import csv,math; r=list(csv.DictReader(open('result.csv'))); assert len(r)==(108 if ${{ matrix.mode }}==0 else 216); assert len(r[0])==151; assert all(None not in x and all(math.isfinite(float(v)) for v in x.values()) for x in r); assert all(float(x['preamp_rms'])>1e-8 for x in r if x['kind']!='5'); print(len(r),'finite renders')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cold-${{ matrix.mode }}-${{ matrix.smooth }}
+          path: result.csv

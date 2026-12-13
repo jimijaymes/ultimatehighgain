@@ -402,6 +402,9 @@ struct AC50Preamp {
  return tone(0,driver(2,v),b1,t1);
  }
 };
+#ifdef UHG_COLD_COMP_AUDIT
+inline thread_local int coldCompTrial=0;
+#endif
 struct Preamp {
  double kongBoostLevel=.5;
  int kongSlope=0;int kongSmooth=0;bool kongCrunch=false,kongCrunchActive=false;bool kongLowHT=false,kongLowHTActive=false;
@@ -561,6 +564,17 @@ struct Preamp {
  double sourceR=front&&i==0?nominalTriodeSource(100e3,2700.,680e-9):0.; if((model==PreampModel::Peavey5150||coupledJose||stockMarshall||traditional||(model==PreampModel::Jose&&arch==JoseArchitecture::Snorkler))&&i>0&&!(molecular&&low&&i==1)&&!(joseFront&&low&&i==2)){const auto& prev=p.stages[i-1];sourceR=(model==PreampModel::Marshall||model==PreampModel::Jose)?stages[i-1].plateSource(prev):nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
  if(front&&first)sourceR+=1e6; // one 1M series resistor before Gain 1
  if(godzilla&&(redesign?i==p.count-1:second))sourceR+=joseAdd?100000.:180000.;
+#ifdef UHG_COLD_COMP_AUDIT
+ if(godzilla&&joseAdd&&bias==ColdBias::Soldano){
+  // First stage after the cold clipper: Boost I recovery, Boost II boost, Normal recovery.
+  const int next=inserted?3:2;
+  if(i==next){
+   if((coldCompTrial==3||coldCompTrial==4)&&(redesign?i==p.count-1:second))sourceR-=100000.;
+   if(coldCompTrial==2||coldCompTrial==4)p.stages[i].rp=220e3;
+   if(coldCompTrial==5)p.stages[i].rp=150e3;
+  }
+ }
+#endif
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
   // Gain 2 normally precedes the peaker; Smooth moves it ahead of Gain 2 when they share an interstage network.
   if(modernJose&&kongSmooth&&stageMode!=-1&&i==0)p.stages[i].plateC=470e-12;
