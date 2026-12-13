@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.36 — Godzilla Vintage / Modern cold voicing
+- Replace Godzilla's displayed generic Cold Bias selector with dedicated Vintage 10k and Modern 39k choices. Preserve other models' generic parameter and map legacy Godzilla bias selections to nearest supported family (39k/47k Modern, otherwise Vintage).
+- Cold only: remove 100k added recovery input series resistance in Normal and Boost I; Boost II reduces recovery Boost Level fixed upper resistor from 1.022M to 511k, retaining attenuation before its boost triode. Modern additionally uses 150k recovery plate resistor (100k Vintage). Reduced mode has no separate recovery, so no recovery compensation. Warm paths, Smooth, Gain 1/2 and diode clipping untouched. Values are initial listening settings, not verified warm/cold level matching.
+
 ## 0.4.35 — Godzilla progressive Smooth and remove early boost pad
 - Remove 220k/470k Gain 1 wiper pad from both boost modes. Preserve Gain 1/2 positions, maximum gain, recovery Boost Level and peaker switching.
 - Smooth I: 220pF V1 and 100pF Warm/Cold plate filtering. Smooth II: 220pF V1, 220pF Warm/Cold and 100pF added boost triode filtering, no added recovery snubber. Use existing plate-filter approximation; Smooth Off unchanged except pad removal. Existing non-Godzilla paths unchanged. Listening and comprehensive transient audit pending.
