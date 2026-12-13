@@ -4,6 +4,8 @@
 #include "JoseClip.h"
 #include <array>
 namespace uhg {
+inline thread_local int smoothSnubberTrial=0; // test-only override, 0 preserves production
+
 enum class PreampModel { Marshall, Jose, Peavey5150, RectoOrange, RectoRed, RectoMulti, VHT, EVHBlue, EVHRed, DualRectifier, EVH5150III, AC50 };
 enum class EVHVoice { Blue, Red, BlueEL34, BlueStealth, RedStealth };
 inline PreampModel resolveEVH(PreampModel m,EVHVoice v){return m==PreampModel::EVH5150III?((v==EVHVoice::Red||v==EVHVoice::RedStealth)?PreampModel::EVHRed:PreampModel::EVHBlue):m;}
@@ -647,6 +649,12 @@ struct Preamp {
    if(i==0)p.stages[i].plateC=220e-12;
    if(i==(inserted?2:1))p.stages[i].plateC=(kongSmooth==1?100.:220.)*1e-12;
    if(kongSmooth==2&&((inserted&&i==1)||(lateBoost&&i==2)))p.stages[i].plateC=100e-12;
+  }
+  // Trial by triode function, not ordinal: input, warm/cold, extra boost, recovery.
+  if(godzilla&&kongSmooth&&smoothSnubberTrial>0){
+   const int role=i==0?0:i==p.count-1?3:i==(inserted?2:1)?1:2;
+   constexpr double caps[3][2][4]={{{330,220,100,100},{470,330,220,220}},{{470,330,220,220},{680,470,330,330}},{{220,220,220,330},{330,330,330,470}}};
+   p.stages[i].plateC=caps[std::clamp(smoothSnubberTrial,1,3)-1][kongSmooth==2?1:0][role]*1e-12;
   }
   const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
   const bool kongFinal=modernJose&&i==p.count-1;
