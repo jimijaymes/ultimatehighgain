@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.35 — Godzilla progressive Smooth and remove early boost pad
+- Remove 220k/470k Gain 1 wiper pad from both boost modes. Preserve Gain 1/2 positions, maximum gain, recovery Boost Level and peaker switching.
+- Smooth I: 220pF V1 and 100pF Warm/Cold plate filtering. Smooth II: 220pF V1, 220pF Warm/Cold and 100pF added boost triode filtering, no added recovery snubber. Use existing plate-filter approximation; Smooth Off unchanged except pad removal. Existing non-Godzilla paths unchanged. Listening and comprehensive transient audit pending.
+
 ## 0.4.34 — Jose pre-EQ clipper resistor correction
 - Apply Godzilla's 10k clipper feed and zero additional EQ isolation to Jose's coupled pre-EQ clipping path. Retain diode options, post-EQ clipping path, master and follower bias. Do not introduce further off-mode level compensation before clipped output is usable. No other amp changes. Listening verification pending.
 
