@@ -518,6 +518,8 @@ struct Preamp {
   if(titanTrial&1u)a.plateTapUpper=0.;
   if(titanTrial&2u){a.plateC=0.;a.platePartialR=100e3;a.platePartialC=500e-12;}
   if((titanTrial&4u)&&!joseAdd)b.ck=680e-9;
+  // Focused trial 3: one warm-stage component change at a time.
+  if(!joseAdd){if(titanTrial&32u)b.cc=10e-9;if(titanTrial&64u)b.cc=22e-9;if(titanTrial&128u)b.ck=1e-6;if(titanTrial&256u)b.ck=4.7e-6;}
  }
  double v=input;
  if(inserted){p.stages[3]=p.stages[2];p.stages[2]=p.stages[1];p.stages[1]=StageSpec{100e3,2700.,680e-9,2.2e-9,1e6,1.,0.};p.stages[1].stopR=470000.;p.stages[1].seriesR=470e3;p.stages[1].peakC=470e-12;p.stages[2].seriesR=470e3;p.stages[2].peakC=0.;p.count=4;}
