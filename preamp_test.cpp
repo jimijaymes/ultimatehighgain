@@ -2,27 +2,39 @@
 #include <iostream>
 int originalPreampSmoke(){for(int m=0;m<9;++m){uhg::Preamp p;double sum=0,peak=0;for(int n=0;n<24000;++n){double x=.2*std::sin(6.283185307*440*n/48000.);double y=p.process(x,300,1./48000,static_cast<uhg::PreampModel>(m),.7,.5,.5,.5);if(!std::isfinite(y))return 1;if(n>12000){sum+=y*y;peak=std::max(peak,std::abs(y));}}std::cout<<m<<" rms "<<std::sqrt(sum/11999)<<" peak "<<peak<<'\n';if(sum<1e-8)return 2;}return 0;}
 
-template<class E> int titanProbe(bool light){
- constexpr double tau=6.283185307179586,fs=48000.;constexpr int n=2400;
- for(int voice=0;voice<4;++voice)for(int boost:{0,1,3})for(int stage=0;stage<3;++stage)
- for(double gain:{.5,.75})for(double hz:{100.,1000.}){
- E e;auto& c=e.controls;c.preamp=uhg::PreampModel::Jose;c.joseArchitecture=uhg::JoseArchitecture::HBE;
- c.kongLowHT=voice==1;c.kongCrunch=voice==2;c.kongTitan=voice==3;c.joseStageMode=boost;
- c.joseExtraStage=boost==1;c.joseAdd=stage!=0;c.joseBias=stage==2?uhg::ColdBias::Soldano:uhg::ColdBias::Marshall;
- c.joseEra=uhg::JoseEra::Open;c.gain=gain;c.joseGain2=.7;c.master=.25;c.brightMode=10;c.kongBright2=10;
- c.marshallModern=true;c.kongTight=true;e.prepare(fs);
- double sum=0.,peak=0.;double re[9]{},im[9]{};
- for(int i=0;i<2*n;++i){double phase=tau*hz*i/fs;double y=e.processPreampOnly(.05*std::sin(phase));
- if(!std::isfinite(y))return 3;if(i<n)continue;sum+=y*y;peak=std::max(peak,std::abs(y));
- for(int h=1;h<=8;++h){re[h]+=y*std::cos(h*phase);im[h]+=y*std::sin(h*phase);}}
- if(sum<1e-15)return 4;
- double fundamental=std::hypot(re[1],im[1]);double harm=0.;
- for(int h=2;h<=8;++h)harm+=re[h]*re[h]+im[h]*im[h];
- std::cout<<"TITAN,"<<light<<','<<voice<<','<<boost<<','<<stage<<','<<gain<<','<<hz<<','<<std::sqrt(sum/n)<<','<<peak<<','<<100.*std::sqrt(harm)/std::max(fundamental,1e-15);
- for(int h=2;h<=8;++h)std::cout<<','<<20.*std::log10(std::max(1e-15,std::hypot(re[h],im[h])/std::max(fundamental,1e-15)));
- std::cout<<'\n';
- }return 0;
+
+#include <iomanip>
+struct Trial {const char* name;unsigned mask;bool titan;};
+constexpr Trial trials[]={{"Normal",0,false},{"Titan1",0,true},{"Untapped",1,true},{"Partial500",3,true},{"Bypass680",4,true},{"Stack500",8,true},{"Stack1000",16,true},{"Combined500",15,true},{"Combined1000",23,true}};
+int probe(Trial trial,int boost,int stage,double gain,double hz,double level,bool twoTone=false){
+ using namespace uhg;
+ constexpr double tau=6.283185307179586,fs=48000.;constexpr int n=4800;
+ Engine e;auto& c=e.controls;c.preamp=PreampModel::Jose;c.joseArchitecture=JoseArchitecture::HBE;
+ c.kongTitan=trial.titan;c.joseStageMode=boost;c.joseExtraStage=boost==1;
+ c.joseAdd=stage!=0;c.joseBias=stage==2?ColdBias::Soldano:ColdBias::Marshall;
+ c.joseEra=JoseEra::Open;c.gain=gain;c.joseGain2=.7;c.master=.25;c.brightMode=10;c.kongBright2=10;
+ c.kongTight=true;c.marshallModern=true;e.prepare(fs);e.preamp.titanTrial=trial.mask;
+ double sum=0,peak=0,re[10]{},im[10]{},dc=0;
+ double f[10]{hz,2*hz,3*hz,4*hz,5*hz,6*hz,7*hz,8*hz,0,0};
+ if(twoTone){double tf[]={700,1100,300,1500,400,1800,2100,3300,1900,2900};std::copy(tf,tf+10,f);}
+ for(int i=0;i<2*n;++i){
+  double t=i/fs,x=twoTone?level*.5*(std::sin(tau*700*t)+std::sin(tau*1100*t)):level*std::sin(tau*hz*t);
+  double y=e.processPreampOnly(x);if(!std::isfinite(y))return 3;if(i<n)continue;
+  sum+=y*y;dc+=y;peak=std::max(peak,std::abs(y));
+  for(int h=0;h<(twoTone?10:8);++h){re[h]+=y*std::cos(tau*f[h]*t);im[h]+=y*std::sin(tau*f[h]*t);}
+ }
+ const double rms=std::sqrt(std::max(0.,sum/n-(dc/n)*(dc/n)));if(rms<1e-12)return 4;
+ double amp[10]{};for(int h=0;h<10;++h)amp[h]=2.*std::hypot(re[h],im[h])/n;
+ double fundamental=twoTone?std::hypot(amp[0],amp[1]):amp[0];double err=0;
+ for(int h=twoTone?2:1;h<(twoTone?6:8);++h)err+=amp[h]*amp[h];
+ std::cout<<trial.name<<','<<boost<<','<<stage<<','<<gain<<','<<level<<','<<(twoTone?"IMD":"sine")<<','<<hz<<','<<rms<<','<<peak<<','<<fundamental<<','<<100.*std::sqrt(err)/std::max(fundamental,1e-15);
+ for(int h=1;h<10;++h)std::cout<<','<<20.*std::log10(std::max(1e-15,amp[h]/std::max(fundamental,1e-15)));
+ std::cout<<'\n';return 0;
 }
 int main(){if(int x=originalPreampSmoke())return x;
- std::cout<<"trial,cpu_light,voice,boost,stage,gain,hz,rms,peak,thd_pct,h2_dbc,h3_dbc,h4_dbc,h5_dbc,h6_dbc,h7_dbc,h8_dbc\n";
- if(int x=titanProbe<uhg::Engine>(false))return x;return titanProbe<uhg::LightEngine>(true);}
+ std::cout<<std::setprecision(9)<<"trial,boost,stage,gain,input_peak,signal,hz,rms,peak,fundamental_peak,thd_or_selected_imd_pct,bin1_dbc,bin2_dbc,bin3_dbc,bin4_dbc,bin5_dbc,bin6_dbc,bin7_dbc,bin8_dbc,bin9_dbc\n";
+ for(auto t:trials)for(double hz:{80.,100.,200.,400.,800.,1000.,2000.,4000.,6000.})if(int x=probe(t,0,0,.5,hz,.0001))return x;
+ for(auto t:trials)for(int boost:{0,1,3})for(int stage=0;stage<3;++stage)for(double gain:{.5,.75}){
+  for(double hz:{100.,1000.})if(int x=probe(t,boost,stage,gain,hz,.05))return x;
+  if(int x=probe(t,boost,stage,gain,700.,.05,true))return x;
+ }return 0;}
