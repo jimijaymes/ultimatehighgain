@@ -488,7 +488,7 @@ struct Preamp {
  std::array<int,12> topologyKey{};PreampSpec topologyBase{};bool topologyReady=false;
  double kongBoostLevel=.5;
  int kongSlope=0;int kongSmooth=0;// Default listening configuration: untapped plate + partial 500pF + Leviathan EQ + 10nF warm coupling.
- unsigned titanTrial=51u,titanTrialActive=51u;bool kongCrunch=false,kongCrunchActive=false,kongTitan=false,kongTitanActive=false;bool kongLowHT=false,kongLowHTActive=false;
+ unsigned titanTrial=563u,titanTrialActive=563u;bool hybridActive=false;bool kongCrunch=false,kongCrunchActive=false,kongTitan=false,kongTitanActive=false;bool kongLowHT=false,kongLowHTActive=false;
  ForkSupply roadHT; bool roadSupplyActive=false; double rectoPiRail=0.;
  ForkSupply rectoHT; double rectoFollowerCurrent=.00216;
  SupplyNetwork<2> htLadder; bool circuitSupply=false;
@@ -505,11 +505,11 @@ struct Preamp {
  }
  PreampStage frontBoost;
  std::array<PreampStage,5> stages{}; ToneStack tone; JoseClip jose; KongEraClip kongEra; PreampModel active=PreampModel::Marshall; EVHVoice evhActive=EVHVoice::Blue; bool initialized=false; bool joseCoupledActive=false; int stageModeActive=2; bool extraActive=true,addActive=false,lowActive=false,gain2Ready=false; double gain1DC=0; bool gain1Ready=false; double gain2DC=0; double outputDC=0, followerDC=0; double hbeRail=0.,hbeDriverRail=0.,hbeFollowerCurrent=.001; JoseArchitecture archActive=JoseArchitecture::Legacy; ColdBias biasActive=ColdBias::Native; CathodeBypass bypassActive=CathodeBypass::Native;
- double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,JoseArchitecture arch=JoseArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,RectoVoice recto=RectoVoice::EarlyRed,EVHVoice evh=EVHVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false,bool joseAdd=false,bool lowInput=false,int stageMode=2,double masterPosition=-1.,bool kongTight=false,int peaveyKorenMask=255,double kongTrim=.67,int kongBright2=8,int rectoPresenceMode=-1,bool stockGainPlus=false,bool stockV2Boost=false,bool joseCoupledClip=false,int midBoost=0){
+ double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,JoseArchitecture arch=JoseArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,RectoVoice recto=RectoVoice::EarlyRed,EVHVoice evh=EVHVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false,bool joseAdd=false,bool lowInput=false,int stageMode=2,double masterPosition=-1.,bool kongTight=false,int peaveyKorenMask=255,double kongTrim=.67,int kongBright2=8,int rectoPresenceMode=-1,bool stockGainPlus=false,bool stockV2Boost=false,bool joseCoupledClip=false,int midBoost=0,bool hybrid=false){
  bool evhFamily=model==PreampModel::EVH5150III; if(!evhFamily)evh=model==PreampModel::EVHRed?EVHVoice::Red:EVHVoice::Blue; model=resolveEVH(model,evh);
  model=resolveRecto(model,recto);
  if(arch==JoseArchitecture::Legacy)arch=extraStage?JoseArchitecture::HBE:JoseArchitecture::Classic;
- if(!initialized||joseCoupledActive!=joseCoupledClip||kongCrunchActive!=kongCrunch||kongTitanActive!=kongTitan||titanTrialActive!=titanTrial||kongLowHTActive!=(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&kongLowHT)||stageModeActive!=stageMode||(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&extraActive!=extraStage)||addActive!=joseAdd||lowActive!=lowInput||active!=model||evhActive!=evh||(biasActive!=bias||bypassActive!=bypass||(model==PreampModel::Jose && archActive!=arch))){const bool lowHT=kongLowHT,crunch=kongCrunch,titan=kongTitan;const int smooth=kongSmooth,slope=kongSlope;const unsigned tt=titanTrial;const double boostLevel=kongBoostLevel;*this=Preamp{};kongBoostLevel=boostLevel;kongSlope=slope;kongCrunch=kongCrunchActive=crunch;kongTitan=kongTitanActive=titan;titanTrial=titanTrialActive=tt;kongLowHT=lowHT;kongLowHTActive=model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&lowHT;kongSmooth=smooth;active=model;evhActive=evh;extraActive=extraStage;stageModeActive=stageMode;addActive=joseAdd;lowActive=lowInput;archActive=arch;biasActive=bias;bypassActive=bypass;initialized=true;joseCoupledActive=joseCoupledClip;}
+ if(!initialized||hybridActive!=hybrid||joseCoupledActive!=joseCoupledClip||kongCrunchActive!=kongCrunch||kongTitanActive!=kongTitan||titanTrialActive!=titanTrial||kongLowHTActive!=(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&kongLowHT)||stageModeActive!=stageMode||(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&extraActive!=extraStage)||addActive!=joseAdd||lowActive!=lowInput||active!=model||evhActive!=evh||(biasActive!=bias||bypassActive!=bypass||(model==PreampModel::Jose && archActive!=arch))){const bool lowHT=kongLowHT,crunch=kongCrunch,titan=kongTitan;const int smooth=kongSmooth,slope=kongSlope;const unsigned tt=titanTrial;const double boostLevel=kongBoostLevel;*this=Preamp{};hybridActive=hybrid;kongBoostLevel=boostLevel;kongSlope=slope;kongCrunch=kongCrunchActive=crunch;kongTitan=kongTitanActive=titan;titanTrial=titanTrialActive=tt;kongLowHT=lowHT;kongLowHTActive=model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&lowHT;kongSmooth=smooth;active=model;evhActive=evh;extraActive=extraStage;stageModeActive=stageMode;addActive=joseAdd;lowActive=lowInput;archActive=arch;biasActive=bias;bypassActive=bypass;initialized=true;joseCoupledActive=joseCoupledClip;}
  const bool godzilla=model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&stageMode!=-1;
  const bool boostRequested=godzilla&&(stageMode==1||(stageMode==2&&extraStage));
  const bool inserted=boostRequested, redesign=inserted, earlyGain=inserted, front=false;
@@ -522,9 +522,13 @@ struct Preamp {
   if(titanTrial&1u)a.plateTapUpper=0.;
   if(titanTrial&2u){a.plateC=0.;a.platePartialR=100e3;a.platePartialC=500e-12;}
   if((titanTrial&4u)&&!joseAdd)b.ck=680e-9;
+  // Lower first plate load; retain the partial 100k/500pF branch, now with 120k in series.
+  if(titanTrial&512u){a.rp=220e3;a.plateTapUpper=0.;b.rp=100e3;p.stages[2].rp=100e3;p.stages[2].seriesR=220e3;p.stages[2].peakC=500e-12;}
   // Focused trial 3: one warm-stage component change at a time.
   if(!joseAdd){if(titanTrial&32u)b.cc=10e-9;if(titanTrial&64u)b.cc=22e-9;if(titanTrial&128u)b.ck=1e-6;if(titanTrial&256u)b.ck=4.7e-6;}
  }
+ // Hybrid replaces the same triode as Cold Vintage/Modern, before boost routing.
+ if(hybrid&&model==PreampModel::Jose&&arch==JoseArchitecture::HBE){auto& h=p.stages[stageMode==-1?0:1];h.rk=6800.;h.ck=680e-9;}
  double v=input;
  if(inserted){p.stages[3]=p.stages[2];p.stages[2]=p.stages[1];p.stages[1]=StageSpec{100e3,2700.,680e-9,2.2e-9,1e6,1.,0.};p.stages[1].stopR=470000.;p.stages[1].seriesR=470e3;p.stages[1].peakC=470e-12;p.stages[2].seriesR=470e3;p.stages[2].peakC=0.;p.count=4;}
  // Boost II: preserve the normal Gain 2, peaker and saturation-trim network before the added triode; independent Boost Level feeds recovery.
@@ -655,11 +659,13 @@ struct Preamp {
  if(modernJose&&(first||second)){const int selection=second?kongBright2:brightMode;bright=selection==10?750e-12:selection==9?270e-12:selection==8?1000e-12:selection==5?2700e-12:caps[std::clamp(selection,0,7)];}
  double sourceR=front&&i==0?nominalTriodeSource(100e3,2700.,680e-9):0.; if((model==PreampModel::Peavey5150||coupledJose||stockMarshall||traditional||(model==PreampModel::Jose&&arch==JoseArchitecture::Snorkler))&&i>0&&!(molecular&&low&&i==1)&&!(joseFront&&low&&i==2)){const auto& prev=p.stages[i-1];sourceR=(model==PreampModel::Marshall||model==PreampModel::Jose)?stages[i-1].plateSource(prev):nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
  if(front&&first)sourceR+=1e6; // one 1M series resistor before Gain 1
- if(godzilla&&(redesign?i==p.count-1:second))sourceR+=joseAdd?100000.:180000.;
+ const bool titanRevised=godzilla&&kongTitan&&(titanTrial&512u);
+ if(godzilla&&(redesign?i==p.count-1:second))sourceR+=titanRevised?(joseAdd?68000.:100000.):(joseAdd?100000.:180000.);
  // Original interstage attenuation restored; Modern retains the higher recovery plate load.
- if(godzilla&&joseAdd&&bias==ColdBias::Soldano&&i==p.count-1)p.stages[i].rp=220e3;
+ if(godzilla&&joseAdd&&bias==ColdBias::Soldano&&i==p.count-1&&!titanRevised)p.stages[i].rp=220e3;
  // Cold voicing selects only the cold triode's dedicated grid stopper; Boost routing unchanged.
- if(godzilla&&joseAdd&&i==(inserted?2:1))p.stages[i].stopR=bias==ColdBias::Soldano?91000.:110000.;
+ if(godzilla&&joseAdd&&i==(inserted?2:1))p.stages[i].stopR=titanRevised?68000.:(bias==ColdBias::Soldano?91000.:110000.);
+ if(titanRevised&&i==(inserted?2:1))p.stages[i].stopR=68000.;
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
   // Gain 2 normally precedes the peaker; Smooth moves it ahead of Gain 2 when they share an interstage network.
   if(modernJose&&kongSmooth&&stageMode!=-1&&i==0)p.stages[i].plateC=470e-12;
