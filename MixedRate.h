@@ -16,11 +16,13 @@ struct FIR {
   double tick(double x){z[pos]=x;double y=0;size_t j=pos;for(double v:h){y+=v*z[j];j=j?j-1:z.size()-1;}pos=(pos+1)%z.size();return y;}
 };
 struct Half {
-  FIR f{2}; double z[129]{}; int pos=0;
+  FIR f{2}; double z[129]{},mirror[258]{}; int pos=0;
+  bool mirrorValid=false;
+  void put(double x){z[pos]=x;if(stageOptTrial&4){if(!mirrorValid){std::copy(z,z+129,mirror);std::copy(z,z+129,mirror+129);mirrorValid=true;}else mirror[pos]=mirror[pos+129]=x;}else mirrorValid=false;}
   Half(){double sum=0;for(int i=-64;i<=64;++i){double w=.42+.5*cos(pi*i/64)+.08*cos(2*pi*i/64);f.h[i+64]=(i?sin(pi*i/2)/(pi*i):.5)*w;sum+=f.h[i+64];}for(auto &v:f.h)v/=sum;}
-  double oddSum() const {double y=0;if(realtimeOptTrial&8){int j=pos-1;if(j<0)j+=129;for(int k=1;k<129;k+=2){y+=f.h[k]*z[j];j-=2;if(j<0)j+=129;}}else for(int k=1;k<129;k+=2)y+=f.h[k]*z[(pos-k+129)%129];return y;}
-  double push(double x,bool output){z[pos]=x;double y=0;if(output){y=oddSum();y+=f.h[64]*z[(pos-64+129)%129];}pos=(pos+1)%129;return y;}
-  template<class F> void up(double x,F emit){z[pos]=2*x;double a=f.h[64]*z[(pos-64+129)%129];pos=(pos+1)%129;z[pos]=0;double b=oddSum();pos=(pos+1)%129;emit(a);emit(b);}
+  double oddSum() const {double y=0;if(stageOptTrial&4){const double* v=mirror+pos+129;for(int k=1;k<129;k+=2)y+=f.h[k]*v[-k];}else if(realtimeOptTrial&8){int j=pos-1;if(j<0)j+=129;for(int k=1;k<129;k+=2){y+=f.h[k]*z[j];j-=2;if(j<0)j+=129;}}else for(int k=1;k<129;k+=2)y+=f.h[k]*z[(pos-k+129)%129];return y;}
+  double push(double x,bool output){put(x);double y=0;if(output){y=oddSum();y+=f.h[64]*z[(pos-64+129)%129];}pos=(pos+1)%129;return y;}
+  template<class F> void up(double x,F emit){put(2*x);double a=f.h[64]*z[(pos-64+129)%129];pos=(pos+1)%129;put(0.);double b=oddSum();pos=(pos+1)%129;emit(a);emit(b);}
   template<class F> void down(double a,double b,F emit){push(a,false);emit(push(b,true));}
 };
 struct AP {double x=0,y=0;double tick(double v,double a){double o=a*(v-y)+x;x=v;y=o;return o;}};
@@ -47,8 +49,8 @@ template<class E> struct Split {
  Resampler up[3],mid[3],out[3]; int pf,wf; double dc=0,alpha;
   Split()=default;
  void prepare(double rate,int p,int w,bool iir){pf=p;wf=w;alpha=1-exp(-2*pi*8/rate);dc=0;for(int j=0;j<3;++j){up[j]=Resampler{};mid[j]=Resampler{};out[j]=Resampler{};up[j].iir=mid[j].iir=out[j].iir=iir;}pre.prepare(rate*pf);power.prepare(rate*wf);}
-   void first(double x,double* dst){realtimeOptTrial=pre.controls.eco?0u:15u;double u[8]{x},tmp[8]{};for(int n=1,j=0;n<pf;n*=2,++j){int k=0;for(int i=0;i<n;++i)up[j].up(u[i],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+2*n,u);}for(int i=0;i<pf;++i)u[i]=pre.step(u[i],false,true);for(int n=pf,j=0;n>wf;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)mid[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);}std::copy(u,u+wf,dst);}
-  double second(const double* src){realtimeOptTrial=power.controls.eco?0u:15u;double u[8]{},tmp[8]{};for(int i=0;i<wf;++i)u[i]=power.step(src[i],true);for(int n=wf,j=0;n>1;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)out[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);}dc+=alpha*(u[0]-dc);return u[0]-dc;}
+   void first(double x,double* dst){realtimeOptTrial=pre.controls.eco?0u:15u;stageOptTrial=pre.controls.eco?0u:7u;double u[8]{x},tmp[8]{};for(int n=1,j=0;n<pf;n*=2,++j){int k=0;for(int i=0;i<n;++i)up[j].up(u[i],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+2*n,u);}for(int i=0;i<pf;++i)u[i]=pre.step(u[i],false,true);for(int n=pf,j=0;n>wf;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)mid[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);}std::copy(u,u+wf,dst);}
+  double second(const double* src){realtimeOptTrial=power.controls.eco?0u:15u;stageOptTrial=power.controls.eco?0u:7u;double u[8]{},tmp[8]{};for(int i=0;i<wf;++i)u[i]=power.step(src[i],true);for(int n=wf,j=0;n>1;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)out[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);}dc+=alpha*(u[0]-dc);return u[0]-dc;}
 };
 
 }

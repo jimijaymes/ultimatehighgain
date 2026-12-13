@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.44 — Second exact shared CPU optimisation batch
+- Enable Koren current/derivative intermediate reuse, cached static interstage coefficients, and mirrored FIR history in Standard, Light and Max. Preserve Economy calculations. Synchronize mirrored history on re-entry after Economy. All 6,000 trial cases report zero waveform error. No circuit values, filter coefficients or solver tolerances changed; production build and host verification pending.
+
 ## 0.4.43 — Shared exact CPU optimisations
 - Enable measured gain taper cache, shared Koren plate-conductance intermediates, AC50 passive EQ elimination replay and FIR index simplification for Standard, Light and Max; Economy preserves original paths. Set thread-local flags at both engine and mixed-rate entry points, including buffered workers. All 7,200 paired trial cases reported zero waveform error; median savings modest, AC50 larger. No circuit or tolerance changes. Production build and host verification pending.
 
