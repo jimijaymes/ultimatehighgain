@@ -150,6 +150,7 @@ class Processor final : public juce::AudioProcessor {
   add("GAIN",{0,1},{53,49},{});
   add("TONE STACK",{2,3,4},{58},{});
   add("SATURATION",{14},{},{});
+  add("CLIPPING",{},{9,56,63,12},{});
   add("BOOST / SMOOTH",{28},{45,57},{});
  }else{
   add("GAIN",{0,1},{13,26,30,19,20,21},{});
@@ -175,7 +176,7 @@ class Processor final : public juce::AudioProcessor {
   const int inner=w-16;int top=y+32;
   auto cell=[&](int slot,int count,int height){const int a=slot%count;return juce::Rectangle<int>(x+8+a*inner/count,top+slot/count*height,(a+1)*inner/count-a*inner/count,height).reduced(4,0);};
   if(!q.k.empty()){const int n=juce::jmin((int)q.k.size(),juce::jmax(1,inner/80));for(int i=0;i<(int)q.k.size();++i){auto r=cell(i,n,110);auto& k=knobs[q.k[i]];k.label.setBounds(r.removeFromTop(19));k.slider.setBounds(r.reduced(0,1).withSizeKeepingCentre(juce::jmin(80,r.getWidth()),89));}top+=((int(q.k.size())+n-1)/n)*110+3;}
-  if(!q.c.empty()){const int n=q.title=="GAIN"&&q.k.size()==2&&inner>=180?2:wide?juce::jmax(1,inner/140):(inner>=255?2:1);for(int i=0;i<(int)q.c.size();++i){auto r=cell(i,n,45);auto& c=choices[q.c[i]];c.label.setBounds(r.removeFromTop(17));c.box.setBounds(r.removeFromTop(26));}top+=((int(q.c.size())+n-1)/n)*45+2;}
+  if(!q.c.empty()){const int n=q.title=="GAIN"&&q.k.size()==2&&inner>=160?2:wide?juce::jmax(1,inner/140):(inner>=255?2:1);for(int i=0;i<(int)q.c.size();++i){auto r=cell(i,n,45);auto& c=choices[q.c[i]];c.label.setBounds(r.removeFromTop(17));c.box.setBounds(r.removeFromTop(26));}top+=((int(q.c.size())+n-1)/n)*45+2;}
   if(!q.t.empty()){const int n=inner>=276?2:1;for(int i=0;i<(int)q.t.size();++i)toggles[q.t[i]].button.setBounds(cell(i,n,28));top+=((int(q.t.size())+n-1)/n)*28+3;}
   const int h=top-y+9;ampPanel.panels.push_back({q.title,{x,y,w,h}});return h;
  };
@@ -184,8 +185,8 @@ class Processor final : public juce::AudioProcessor {
  size_t first=1;
  auto row=[&](size_t begin,size_t count,const std::vector<int>& weights){int sum=0,offset=0,rowH=0;for(int a:weights)sum+=a;const int available=usable-gap*(int(count)-1);for(size_t j=0;j<count;++j){int x=margin+int(j)*gap+available*offset/sum;int w=available*(offset+weights[j])/sum-available*offset/sum;rowH=juce::jmax(rowH,place(sections[begin+j],x,y,w,false));offset+=weights[j];}y+=rowH+gap;};
  // Godzilla: two aligned gain/bright columns, three EQ knobs, saturation, then independent boost.
- if(hbe&&sections.size()>=5){
-  if(usable>=950)row(1,4,{24,30,16,24});else{row(1,2,{2,3});row(3,2,{2,3});}first=5;
+ if(hbe&&sections.size()>=6){
+  if(usable>=950)row(1,5,{22,28,12,16,22});else{row(1,2,{2,3});row(3,3,{1,2,2});}first=6;
  }
  for(size_t i=first;i<sections.size();){if(i==lowerRow&&afterLowerRow-lowerRow==4){if(usable>=950)row(i,4,hbe?std::vector<int>{24,30,16,24}:std::vector<int>{24,30,23,23});else{row(i,2,hbe?std::vector<int>{2,3}:std::vector<int>{1,1});row(i+2,2,{2,3});}i=afterLowerRow;continue;}if(i==lowerRow&&afterLowerRow-lowerRow==3){if(usable>=900)row(i,3,{29,36,35});else{row(i,2,{1,1});row(i+2,1,{1});}i=afterLowerRow;continue;}const bool wide=sections[i].title=="PROCESSING"||sections[i].title=="ADDITIONAL CIRCUIT CONTROLS";if(wide){y+=place(sections[i],margin,y,usable,true)+gap;++i;continue;}int rowH=0;for(int c=0;c<cols&&i<sections.size();++c){if((i==lowerRow&&c>0)||sections[i].title=="PROCESSING"||sections[i].title=="ADDITIONAL CIRCUIT CONTROLS")break;const int left=margin+c*(usable+gap)/cols,right=margin+(c+1)*(usable+gap)/cols-gap;rowH=juce::jmax(rowH,place(sections[i],left,y,right-left,false));++i;}y+=rowH+gap;}
  ampPanel.setSize(width,juce::jmax(y,ampViewport.getHeight()-2));ampPanel.repaint();
