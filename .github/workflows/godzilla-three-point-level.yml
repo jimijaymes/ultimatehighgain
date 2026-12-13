@@ -1,0 +1,26 @@
+name: Godzilla 0.4.36 three-point level and THD
+on:
+  push:
+    branches: [trial/godzilla-0436-three-point-level-thd]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [0, 1, 3]
+        voice: [0, 1, 2]
+        smooth: [0, 1, 2]
+        clip: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_three_point_level.cpp -o three-point
+      - run: |
+          set -o pipefail
+          ./three-point ${{ matrix.mode }} ${{ matrix.voice }} ${{ matrix.smooth }} ${{ matrix.clip }} > result.csv
+          python -c "import csv,math; r=list(csv.DictReader(open('result.csv'))); assert len(r)==(135 if ${{ matrix.mode }}==0 else 405),len(r); assert len(r[0])==159,len(r[0]); assert all(None not in x and all(math.isfinite(float(v)) for v in x.values()) for x in r); assert all(float(x['preamp_out_v_rms_ac'])>1e-9 and float(x['recovery_grid_v_rms_ac'])>1e-9 and float(x['digital_out_rms_ac'])>1e-10 for x in r); print(len(r),'valid renders')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: level-${{ matrix.mode }}-${{ matrix.voice }}-${{ matrix.smooth }}-${{ matrix.clip }}
+          path: result.csv

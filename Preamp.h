@@ -403,6 +403,9 @@ struct AC50Preamp {
  }
 };
 struct Preamp {
+#ifdef UHG_THREE_POINT_AUDIT
+ double auditToneBeforeMaster=0.;
+#endif
  double kongBoostLevel=.5;
  int kongSlope=0;int kongSmooth=0;bool kongCrunch=false,kongCrunchActive=false;bool kongLowHT=false,kongLowHTActive=false;
  ForkSupply roadHT; bool roadSupplyActive=false; double rectoPiRail=0.;
@@ -596,7 +599,11 @@ struct Preamp {
   if(!tone.cached||!std::equal(tone.key,tone.key+15,probe.key)){std::copy(probe.key,probe.key+15,tone.key);for(int k=0;k<6;++k)std::copy(probe.inverse[k],probe.inverse[k]+6,tone.inverse[k]);tone.cached=true;}
   double follower=0.;const double position=masterPosition>=0.?masterPosition:1.;
   const double w=kongEra.loaded(v,hbeDriverRail,dt,era,position,eqG,i0,[&](double vp,double vg){return eco?marshallKoren(vp,vg):triodeCurrent(vp,vg);},follower,hbeFollowerCurrent,10000.,0.,0.,godzilla||postJose,postJose?100000.:godzilla&&kongCrunch?100000.:0.,model==PreampModel::Jose&&arch==JoseArchitecture::HBE,postJose,(godzilla||postJose)?0.:33000.);
-  return tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,1e6)*((godzilla||postJose)?position:1.)*(postJose?volume:1.);
+  const double toneOut=tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,1e6);
+#ifdef UHG_THREE_POINT_AUDIT
+  auditToneBeforeMaster=toneOut;
+#endif
+  return toneOut*((godzilla||postJose)?position:1.)*(postJose?volume:1.);
  }
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
  if(model==PreampModel::Peavey5150)v=peaveyCondition(v,supply,dt,peaveyKorenMask);
