@@ -15,7 +15,7 @@ inline PreampModel resolveRecto(PreampModel m, RectoVoice v){if(m!=PreampModel::
 enum class JoseArchitecture { Legacy, Classic, HBE, Snorkler, Stock, JosePostEQ, Molecular };
 enum class ColdBias { Native, Warm, Modified, Marshall, Cold, Soldano, Custom47k };
 enum class CathodeBypass { Native, Off, Small, Medium, Large };
-struct StageSpec { double rp,rk,ck,cc,rg,atten,peakC; double plateC=0.; double seriesR=-1.,stopR=-1.,gridC=0.,wiperPadR=0.,wiperPadShunt=0.,potTopFixed=0.,potBottomFixed=0.,potTrackOverride=0.; double plateTapUpper=0.; };
+struct StageSpec { double rp,rk,ck,cc,rg,atten,peakC; double plateC=0.; double seriesR=-1.,stopR=-1.,gridC=0.,wiperPadR=0.,wiperPadShunt=0.,potTopFixed=0.,potBottomFixed=0.,potTrackOverride=0.; double plateTapUpper=0.,platePartialR=0.,platePartialC=0.; };
 struct PreampSpec { std::array<StageSpec,5> stages; int count; int gainAfter; double slope,ct,cb,cm,clip; };
 // Marshall values are reference-based; other configurations are provisional engineering seeds, not schematic transcriptions.
 inline PreampSpec preampSpec(PreampModel m){
@@ -170,7 +170,7 @@ struct AuditAA {
 inline double aaInputFc(){return aaTrial==1?12000.:aaTrial==2?10000.:8000.;}
 inline double aaStageFc(){return aaTrial==1?18000.:aaTrial==2?14000.:12000.;}
 struct PreampStage { AuditAA aa;
- double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0, lastPlate=0; bool init=false;
+ double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0, lastPlate=0,partialV=0.; bool init=false;
  // Local Koren differential plate conductance at the last solved operating point.
  // Retain cathode degeneration for unbypassed triodes; bypassed cathodes use the
  // fixed-cathode approximation already employed by Vintage's mixer.
@@ -223,14 +223,19 @@ struct PreampStage { AuditAA aa;
  const double bottom=sc[0],cp=sc[1],cb=sc[2],zp=sc[3],zb=sc[4],zc=sc[5],gstop=sc[6],cm=sc[7];
  const double postHistory=peakerAfterPot?cp*peak*zp:0.;
  if(!init){coupling=in;peak=0;brightHistory=0;gridHistory=0;}
+ // Backward-Euler companion for the capacitor across only one plate resistor.
+ const bool partial=s.platePartialR>0.&&s.platePartialR<s.rp&&s.platePartialC>0.;
+ const double partialZ=partial?1./(1./s.platePartialR+s.platePartialC/dt):0.;
+ const double partialHistory=partial?partialZ*s.platePartialC/dt:0.;
+ double loadR=s.rp,loadB=supply;
  auto solve=[&](double grid,double fixedCath,bool bypass){
- double lo=0,hi=std::max(0.,(supply-(bypass?fixedCath:0.))/(s.rp+(bypass?0.:s.rk)));
- auto residual=[&](double cur){double k=bypass?fixedCath:cur*s.rk;return (koren?marshallKoren(supply-cur*s.rp-k,grid-k):triodeCurrent(supply-cur*s.rp-k,grid-k))-cur;};
+ double lo=0,hi=std::max(0.,(loadB-(bypass?fixedCath:0.))/(loadR+(bypass?0.:s.rk)));
+ auto residual=[&](double cur){double k=bypass?fixedCath:cur*s.rk;return (koren?marshallKoren(loadB-cur*loadR-k,grid-k):triodeCurrent(loadB-cur*loadR-k,grid-k))-cur;};
  constexpr double K=.0012/(1.125*1.0606601717798212);
  double k=bypass?fixedCath:0.;
- double u=std::max(0.,1.125+grid-k+2+(supply-k-250)/100);
- double a=K*(s.rp/100+(bypass?0.:s.rk*1.01));
- const double slopeFactor=s.rp/100+(bypass?0.:s.rk*1.01);const double plateResistance=s.rp+(bypass?0.:s.rk);
+ double u=std::max(0.,1.125+grid-k+2+(loadB-k-250)/100);
+ double a=K*(loadR/100+(bypass?0.:s.rk*1.01));
+ const double slopeFactor=loadR/100+(bypass?0.:s.rk*1.01);const double plateResistance=loadR+(bypass?0.:s.rk);
  double cur=std::clamp(lastCurrent,lo,hi);
  if(eco && std::abs(residual(cur))>2e-5)cur=std::clamp(K*triodeLoad.get(u,a),lo,hi);
  for(int n=0;n<24;++n){
@@ -240,7 +245,7 @@ struct PreampStage { AuditAA aa;
  if((topologyOptTrial&4)&&koren){double eps=1e-8;double d=(residual(cur+eps)-f)/eps;next=d<0.?cur-f/d:(lo+hi)*.5;}
  else{
  double k=bypass?fixedCath:cur*s.rk;
- double vp=supply-cur*s.rp-k;
+ double vp=loadB-cur*loadR-k;
  double u=std::max(0.,1.125+grid-k+2+(vp-250)/100);
  double slope=1.5*K*std::sqrt(u)*slopeFactor*std::clamp(vp/10.,0.,1.);
  if(vp>0&&vp<10)slope+=K*u*std::sqrt(u)*plateResistance/10.;
@@ -250,7 +255,8 @@ struct PreampStage { AuditAA aa;
  cur=(next>lo&&next<hi)?next:(lo+hi)*.5;
  }
  lastCurrent=cur;return cur;};
- if(!init){cath=solve(0,0,false)*s.rk;init=true;}
+ if(!init){cath=solve(0,0,false)*s.rk;partialV=lastCurrent*s.platePartialR;init=true;}
+ if(partial){loadR=s.rp-s.platePartialR+partialZ;loadB=supply-partialHistory*partialV;}
  const double gd=1./68000., threshold=cath+.5;
  // Separate pot wiper and grid; eliminate upstream series companions.
  const double shunt=inputShunt+(peaveyPot?1e-6:rectoStage==3?1./330000.:rectoGain?1./2200000.:0.);
@@ -287,13 +293,13 @@ struct PreampStage { AuditAA aa;
  if(s.ck>0 && eco){
  // Eliminate the implicit capacitor unknown analytically: cath = base + effectiveR * current.
  const double h=dt/s.ck, den=1+h/s.rk, base=cath/den, effectiveR=h/den;
- const double R=s.rp+effectiveR;
+ const double R=loadR+effectiveR;
  constexpr double K=.0012/(1.125*1.0606601717798212);
- const double u=1.125+vg-base+2+(supply-base-250)/100;
- const double slopeU=s.rp/100+1.01*effectiveR;
- double lo=0,hi=std::max(0.,(supply-base)/R);i=std::clamp(i,lo,hi);
+ const double u=1.125+vg-base+2+(loadB-base-250)/100;
+ const double slopeU=loadR/100+1.01*effectiveR;
+ double lo=0,hi=std::max(0.,(loadB-base)/R);i=std::clamp(i,lo,hi);
  for(int n=0;n<24;++n){
- double vp=supply-base-R*i,w=std::max(0.,u-slopeU*i),root=std::sqrt(w),knee=std::clamp(vp/10.,0.,1.);
+ double vp=loadB-base-R*i,w=std::max(0.,u-slopeU*i),root=std::sqrt(w),knee=std::clamp(vp/10.,0.,1.);
  double f=K*w*root*knee-i;if(std::abs(f)<1e-8)break;
  if(f>0)lo=i;else hi=i;
  double derivative=1+1.5*K*root*slopeU*knee;
@@ -302,11 +308,11 @@ struct PreampStage { AuditAA aa;
  }
  cath=base+effectiveR*i;lastCurrent=i;
  }else if(s.ck>0 && unifiedCathode){
-   const double h=dt/s.ck, den=1+h/s.rk, base=cath/den, cr=h/den, R=s.rp+cr;
-   double lo=0.,hi=std::max(0.,(supply-base)/R);
+   const double h=dt/s.ck, den=1+h/s.rk, base=cath/den, cr=h/den, R=loadR+cr;
+   double lo=0.,hi=std::max(0.,(loadB-base)/R);
    i=std::clamp(lastCurrent,lo,hi);
    for(int n=0;n<24;++n){
-     double vp=supply-base-R*i, g=vg-base-cr*i;
+     double vp=loadB-base-R*i, g=vg-base-cr*i;
      const bool reuseKoren=(stageOptTrial&1)&&koren&&vp>0.;
      double qShared=0.,xShared=0.,zShared=0.,lShared=0.;
      double current;
@@ -335,7 +341,7 @@ struct PreampStage { AuditAA aa;
    cath=base+cr*i;lastCurrent=i;
   }else if(s.ck>0){
  // Implicit cathode capacitor update; monotonic current decreases with cathode voltage.
- double h=dt/s.ck, old=cath, lo=0,hi=std::max(old,supply);
+ double h=dt/s.ck, old=cath, lo=0,hi=std::max(old,loadB);
  const double cathDen=1+h/s.rk;double next=std::clamp((old+h*i)/cathDen,lo,hi);
  for(int n=0;n<16;++n){
  i=solve(vg,next,true);double f=old+h*i-next*cathDen;
@@ -346,7 +352,7 @@ struct PreampStage { AuditAA aa;
  }
  cath=next;i=solve(vg,cath,true);
  }else cath=i*s.rk;
- double plate=supply-i*s.rp;lastPlate=plate;const double plateTau=s.plateC>0.? (s.rp*62000./(s.rp+62000.))*s.plateC : (s.rk==39000&&s.rp==100000?100000*1e-9:0.);if(plateTau>0.){if(plateFiltered==0)plateFiltered=plate;plateFiltered+=(dt/(dt+plateTau))*(plate-plateFiltered);return s.plateTapUpper>0.?supply+(plateFiltered-supply)*s.plateTapUpper/s.rp:plateFiltered;}return s.plateTapUpper>0.?supply+(plate-supply)*s.plateTapUpper/s.rp:plate;
+ double plate=loadB-i*loadR;if(partial)partialV=partialZ*i+partialHistory*partialV;lastPlate=plate;const double plateTau=s.plateC>0.? (s.rp*62000./(s.rp+62000.))*s.plateC : (s.rk==39000&&s.rp==100000?100000*1e-9:0.);if(plateTau>0.){if(plateFiltered==0)plateFiltered=plate;plateFiltered+=(dt/(dt+plateTau))*(plate-plateFiltered);return s.plateTapUpper>0.?supply+(plateFiltered-supply)*s.plateTapUpper/s.rp:plateFiltered;}return s.plateTapUpper>0.?supply+(plate-supply)*s.plateTapUpper/s.rp:plate;
  }
 };
 // AC50 OS/072-inspired circuit, independent implementation. Custom/Hot are provisional modifications.
@@ -478,7 +484,7 @@ struct AC50Preamp {
 struct Preamp {
  std::array<int,12> topologyKey{};PreampSpec topologyBase{};bool topologyReady=false;
  double kongBoostLevel=.5;
- int kongSlope=0;int kongSmooth=0;bool kongCrunch=false,kongCrunchActive=false,kongTitan=false,kongTitanActive=false;bool kongLowHT=false,kongLowHTActive=false;
+ int kongSlope=0;int kongSmooth=0;unsigned titanTrial=0,titanTrialActive=0;bool kongCrunch=false,kongCrunchActive=false,kongTitan=false,kongTitanActive=false;bool kongLowHT=false,kongLowHTActive=false;
  ForkSupply roadHT; bool roadSupplyActive=false; double rectoPiRail=0.;
  ForkSupply rectoHT; double rectoFollowerCurrent=.00216;
  SupplyNetwork<2> htLadder; bool circuitSupply=false;
@@ -499,7 +505,7 @@ struct Preamp {
  bool evhFamily=model==PreampModel::EVH5150III; if(!evhFamily)evh=model==PreampModel::EVHRed?EVHVoice::Red:EVHVoice::Blue; model=resolveEVH(model,evh);
  model=resolveRecto(model,recto);
  if(arch==JoseArchitecture::Legacy)arch=extraStage?JoseArchitecture::HBE:JoseArchitecture::Classic;
- if(!initialized||joseCoupledActive!=joseCoupledClip||kongCrunchActive!=kongCrunch||kongTitanActive!=kongTitan||kongLowHTActive!=(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&kongLowHT)||stageModeActive!=stageMode||(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&extraActive!=extraStage)||addActive!=joseAdd||lowActive!=lowInput||active!=model||evhActive!=evh||(biasActive!=bias||bypassActive!=bypass||(model==PreampModel::Jose && archActive!=arch))){const bool lowHT=kongLowHT,crunch=kongCrunch,titan=kongTitan;const int smooth=kongSmooth,slope=kongSlope;const double boostLevel=kongBoostLevel;*this=Preamp{};kongBoostLevel=boostLevel;kongSlope=slope;kongCrunch=kongCrunchActive=crunch;kongTitan=kongTitanActive=titan;kongLowHT=lowHT;kongLowHTActive=model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&lowHT;kongSmooth=smooth;active=model;evhActive=evh;extraActive=extraStage;stageModeActive=stageMode;addActive=joseAdd;lowActive=lowInput;archActive=arch;biasActive=bias;bypassActive=bypass;initialized=true;joseCoupledActive=joseCoupledClip;}
+ if(!initialized||joseCoupledActive!=joseCoupledClip||kongCrunchActive!=kongCrunch||kongTitanActive!=kongTitan||titanTrialActive!=titanTrial||kongLowHTActive!=(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&kongLowHT)||stageModeActive!=stageMode||(model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&extraActive!=extraStage)||addActive!=joseAdd||lowActive!=lowInput||active!=model||evhActive!=evh||(biasActive!=bias||bypassActive!=bypass||(model==PreampModel::Jose && archActive!=arch))){const bool lowHT=kongLowHT,crunch=kongCrunch,titan=kongTitan;const int smooth=kongSmooth,slope=kongSlope;const unsigned tt=titanTrial;const double boostLevel=kongBoostLevel;*this=Preamp{};kongBoostLevel=boostLevel;kongSlope=slope;kongCrunch=kongCrunchActive=crunch;kongTitan=kongTitanActive=titan;titanTrial=titanTrialActive=tt;kongLowHT=lowHT;kongLowHTActive=model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&lowHT;kongSmooth=smooth;active=model;evhActive=evh;extraActive=extraStage;stageModeActive=stageMode;addActive=joseAdd;lowActive=lowInput;archActive=arch;biasActive=bias;bypassActive=bypass;initialized=true;joseCoupledActive=joseCoupledClip;}
  const bool godzilla=model==PreampModel::Jose&&arch==JoseArchitecture::HBE&&stageMode!=-1;
  const bool boostRequested=godzilla&&(stageMode==1||(stageMode==2&&extraStage));
  const bool inserted=boostRequested, redesign=inserted, earlyGain=inserted, front=false;
@@ -507,6 +513,12 @@ struct Preamp {
  auto makeSpec=[&](){return model==PreampModel::Jose?joseSpec(arch,bias,bypass,joseAdd,godzilla?false:extraStage,godzilla?0:stageMode,kongLowHT,godzilla&&kongCrunch,godzilla&&kongTitan):(evhFamily?evhSpec(evh,bias,bypass):modifiedSpec(model,bias,bypass));};
  PreampSpec p;
  if(topologyOptTrial&1){const std::array<int,12> key={int(model),int(arch),int(bias),int(bypass),int(joseAdd),int(extraStage),stageMode,int(kongLowHT),int(kongCrunch),int(kongTitan),int(evhFamily),int(evh)};if(!topologyReady||topologyKey!=key){topologyBase=makeSpec();topologyKey=key;topologyReady=true;}p=topologyBase;}else p=makeSpec();
+ // Test-only overlays, after topology-cache retrieval and before boost routing.
+ if(godzilla&&kongTitan){auto& a=p.stages[0];auto& b=p.stages[1];
+  if(titanTrial&1u)a.plateTapUpper=0.;
+  if(titanTrial&2u){a.plateC=0.;a.platePartialR=100e3;a.platePartialC=500e-12;}
+  if((titanTrial&4u)&&!joseAdd)b.ck=680e-9;
+ }
  double v=input;
  if(inserted){p.stages[3]=p.stages[2];p.stages[2]=p.stages[1];p.stages[1]=StageSpec{100e3,2700.,680e-9,2.2e-9,1e6,1.,0.};p.stages[1].stopR=470000.;p.stages[1].seriesR=470e3;p.stages[1].peakC=470e-12;p.stages[2].seriesR=470e3;p.stages[2].peakC=0.;p.count=4;}
  // Boost II: preserve the normal Gain 2, peaker and saturation-trim network before the added triode; independent Boost Level feeds recovery.
@@ -666,7 +678,7 @@ struct Preamp {
  v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?(postJose&&joseAdd?3:2):((stageMode==-1?1:2)+(inserted?1:0)))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second||fixedRecoveryPot||fixedEarlyPot,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?(joseFront?(i==0?-1:i-1):i):-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,titanDivider?1./100000.+(kongSmooth?1./470000.:0.):modernJose&&first&&kongSmooth?1./470000.:molecular&&i==1&&!low?1./500000.:0.);
  }
 
- if(godzilla)p.slope=kongSlope==1?56000.:kongSlope==2?18000.:39000.;
+ if(godzilla){p.slope=kongSlope==1?56000.:kongSlope==2?18000.:39000.;if(kongTitan&&(titanTrial&24u)){if(kongSlope==0)p.slope=33000.;p.ct=(titanTrial&16u)?1000e-12:500e-12;}}
  // Kong-specific coupled follower, era node, loaded master and tone stack.
  // Probe the linear EQ port without advancing its real capacitor state.
  if(coupledJose||(postJose&&joseCoupledClip&&era!=JoseEra::Open)){
