@@ -484,7 +484,8 @@ struct AC50Preamp {
 struct Preamp {
  std::array<int,12> topologyKey{};PreampSpec topologyBase{};bool topologyReady=false;
  double kongBoostLevel=.5;
- int kongSlope=0;int kongSmooth=0;unsigned titanTrial=0,titanTrialActive=0;bool kongCrunch=false,kongCrunchActive=false,kongTitan=false,kongTitanActive=false;bool kongLowHT=false,kongLowHTActive=false;
+ int kongSlope=0;int kongSmooth=0;// Default listening configuration: untapped plate + partial 500pF + Leviathan EQ + 10nF warm coupling.
+ unsigned titanTrial=51u,titanTrialActive=51u;bool kongCrunch=false,kongCrunchActive=false,kongTitan=false,kongTitanActive=false;bool kongLowHT=false,kongLowHTActive=false;
  ForkSupply roadHT; bool roadSupplyActive=false; double rectoPiRail=0.;
  ForkSupply rectoHT; double rectoFollowerCurrent=.00216;
  SupplyNetwork<2> htLadder; bool circuitSupply=false;
