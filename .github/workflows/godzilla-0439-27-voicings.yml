@@ -14,11 +14,11 @@ jobs:
         smooth: [0, 1, 2]
     steps:
       - uses: actions/checkout@v4
-      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_0439_27_voicings.cpp -o audit
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_0439_27_voicings.cpp -o voicing-audit-bin
       - run: |
           set -e
           for tight in 0 1; do
-            ./audit ${{ matrix.mode }} ${{ matrix.voice }} ${{ matrix.smooth }} "$tight" > "tight$tight.csv"
+            ./voicing-audit-bin${{ matrix.mode }} ${{ matrix.voice }} ${{ matrix.smooth }} "$tight" > "tight$tight.csv"
           done
           cat tight0.csv > result.csv
           tail -n +2 tight1.csv >> result.csv
