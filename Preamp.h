@@ -655,14 +655,11 @@ struct Preamp {
  if(godzilla&&joseAdd&&i==(inserted?2:1))p.stages[i].stopR=bias==ColdBias::Soldano?91000.:110000.;
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
   // Gain 2 normally precedes the peaker; Smooth moves it ahead of Gain 2 when they share an interstage network.
-  // Same distributed snubbers in I, II and III; no recovery or follower changes.
+  // Three-way Smooth: no Warm/Cold plate overlay; Boost follows its triode role.
   if(godzilla&&kongSmooth>0){
    const int role=i==0?0:i==p.count-1?3:i==(inserted?2:1)?1:2;
-   if(role==0){
-    if(smoothSnubberTrial==2&&p.stages[i].rp>100e3){p.stages[i].plateBypassR=100e3;p.stages[i].plateC=470e-12;}
-    else p.stages[i].plateC=220e-12;
-   }
-   if(role==1||role==2)p.stages[i].plateC=(smoothSnubberTrial==1?680.:470.)*1e-12;
+   if(role==0)p.stages[i].plateC=220e-12;
+   if(role==2)p.stages[i].plateC=(kongSmooth==1?470.:680.)*1e-12;
   }
   const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
   const bool kongFinal=modernJose&&i==p.count-1;
@@ -687,7 +684,7 @@ struct Preamp {
   // Reuse the cached matrix but retain the original capacitor histories.
   if(!tone.cached||!std::equal(tone.key,tone.key+15,probe.key)){std::copy(probe.key,probe.key+15,tone.key);for(int k=0;k<6;++k)std::copy(probe.inverse[k],probe.inverse[k]+6,tone.inverse[k]);tone.cached=true;}
   double follower=0.;const double position=masterPosition>=0.?masterPosition:1.;
-  const double w=kongEra.loaded(v,hbeDriverRail,dt,era,position,eqG,i0,[&](double vp,double vg){return eco?marshallKoren(vp,vg):triodeCurrent(vp,vg);},follower,hbeFollowerCurrent,10000.,0.,0.,godzilla||postJose,postJose?100000.:godzilla&&kongCrunch?100000.:0.,model==PreampModel::Jose&&arch==JoseArchitecture::HBE,postJose,(godzilla||postJose)?0.:33000.);
+  const double w=kongEra.loaded(v,hbeDriverRail,dt,era,position,eqG,i0,[&](double vp,double vg){return eco?marshallKoren(vp,vg):triodeCurrent(vp,vg);},follower,hbeFollowerCurrent,10000.,0.,0.,godzilla||postJose,postJose?100000.:godzilla&&kongCrunch?100000.:0.,model==PreampModel::Jose&&arch==JoseArchitecture::HBE,postJose,(godzilla||postJose)?0.:33000.,godzilla&&kongSmooth>0?(smoothSnubberTrial==1?220e-12:smoothSnubberTrial==2?470e-12:smoothSnubberTrial==3?680e-12:0.):0.);
   return tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,1e6)*((godzilla||postJose)?position:1.)*(postJose?volume:1.);
  }
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.

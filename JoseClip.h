@@ -49,7 +49,7 @@ struct KongEraClip {
  double cap=0.; bool loadedReady=false; double loadedCap=0., cathHistory=0.;
  // Physical order: CF -> 10k / 330nF -> era shunt and master top -> wiper -> EQ.
  // EQ is represented by its current-sample Norton port (including cap history).
- template<class TubeCurrent> double loaded(double grid,double supply,double dt,JoseEra mode,double position,double eqG,double eqHistory,TubeCurrent tube,double& follower,double& followerCurrent,double series=10000.,double isolation=0.,double shunt=0.,bool post=false,double followerR=0.,bool soft=false,bool joseThresholds=false,double openIsolation=33000.){
+ template<class TubeCurrent> double loaded(double grid,double supply,double dt,JoseEra mode,double position,double eqG,double eqHistory,TubeCurrent tube,double& follower,double& followerCurrent,double series=10000.,double isolation=0.,double shunt=0.,bool post=false,double followerR=0.,bool soft=false,bool joseThresholds=false,double openIsolation=33000.,double extraCathodeC=0.){
   if(post)supply+=0.;const double rk=followerR>0.?followerR:post?56000.:100000.;
   constexpr double C=.33e-6, pot=1e6;
   const double a=dt/C, t=std::clamp(position,0.,1.);
@@ -69,7 +69,7 @@ struct KongEraClip {
   if(!loadedReady){double lo=0.,hi=supply;for(int j=0;j<28;++j){double k=(lo+hi)*.5;if(tube(supply-k,grid-k)>k/rk)lo=k;else hi=k;}loadedCap=(lo+hi)*.5;cathHistory=loadedCap;loadedReady=true;}
   auto wiper=[&](double v){return (v-upper*eqHistory)/den;};
   auto branch=[&](double v){return (gl*v+eqHistory)/den+clip(v)+(shunt>0.?v/shunt:0.);};
-  auto residual=[&](double v){const double i=branch(v), k=loadedCap+v+(R+a)*i;return tube(std::max(0.,supply-k),grid-k)-k/rk-i-(post&&!joseThresholds?470e-12/dt*(k-cathHistory):0.);};
+  auto residual=[&](double v){const double i=branch(v), k=loadedCap+v+(R+a)*i;return tube(std::max(0.,supply-k),grid-k)-k/rk-i-((post&&!joseThresholds?470e-12:0.)+extraCathodeC)/dt*(k-cathHistory);};
   double lo=-2.*supply-std::abs(loadedCap),hi=2.*supply+std::abs(loadedCap);
   for(int j=0;j<40;++j){double v=(lo+hi)*.5;if(residual(v)>0.)lo=v;else hi=v;}
   const double v=(lo+hi)*.5,i=branch(v);follower=loadedCap+v+(R+a)*i;followerCurrent=tube(std::max(0.,supply-follower),grid-follower);loadedCap+=a*i;cathHistory=follower;
