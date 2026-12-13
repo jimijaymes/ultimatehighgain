@@ -22,6 +22,7 @@ int main(){
     auto check=[&](juce::Component& c){if(!c.isVisible())return;auto r=c.getBounds();const bool digital=c.getParentComponent()==e;auto& list=digital?digitalBounds:bounds;auto area=digital?juce::Rectangle<int>(12,52,e->getWidth()-24,108):e->ampPanel.getLocalBounds();if((!digital&&c.getParentComponent()!=&e->ampPanel)||r.isEmpty()||!area.contains(r))throw std::runtime_error("visible control outside panel");for(auto a:list)if(a.intersects(r))throw std::runtime_error("overlapping visible controls");list.push_back(r);};
     for(auto& k:e->knobs){check(k.label);check(k.slider);}for(auto& c:e->choices){check(c.label);check(c.box);}for(auto& t:e->toggles)check(t.button);
     if(bounds.empty()||digitalBounds.size()!=13)throw std::runtime_error("empty or incomplete amplifier editor");
+    if(e->knobs[9].slider.getBounds().getRight()>=e->choices[10].box.getX()||e->knobs[7].slider.getX()<=e->choices[11].box.getRight()||!bool(e->knobs[9].slider.getProperties().getWithDefault("digitalTrim",false))||!bool(e->knobs[7].slider.getProperties().getWithDefault("digitalTrim",false)))throw std::runtime_error("digital trim placement");
     const bool volumeExpected=(amp>=1&&amp<=4)||(amp==0&&(voice==1||voice==4));if(e->knobs[8].slider.isVisible()!=volumeExpected)throw std::runtime_error("inactive volume visibility");
     for(auto& q:e->ampPanel.panels)if(q.title=="CLIPPING"){for(int ci:{9,56,63,12})if(e->choices[ci].box.isVisible()&&!q.bounds.contains(e->choices[ci].box.getBounds()))throw std::runtime_error("clipping outside clipping section");}
 
