@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.38 — Modern cold clipper grid stopper
+- Reduce only Godzilla Modern Cold's dedicated grid stopper from 150k to 68k in Normal, Boost I and Boost II across Smooth settings. Retain both Boost I peakers, existing routing, gain pot tapers, Feel/Tight loading and 220k recovery plate resistor. Warm and Vintage unchanged. Listening and production verification pending.
+
 ## 0.4.37 — Godzilla Modern recovery plate load
 - Increase Modern Cold recovery plate resistance from 150k to 220k only. Preserve Vintage 100k, Warm, existing cold compensation attenuation, cathode values, boost drive and Smooth. Listening and level/THD verification pending.
 
