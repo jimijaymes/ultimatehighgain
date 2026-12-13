@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.45 — Topology and redundant preamp solver optimisations
+- Enable cached base topology, master/AC50 taper caching and removal of unused Koren residual work in all CPU modes, including Economy. Economy also uses the existing exact taper cache for this master calculation. Enable previous-current implicit cathode seed in Standard, Light and Economy where the existing unified cathode solver is used; Max retains its original preliminary fixed-cathode solve. No changes to circuit values, solver tolerances or iteration budgets. Standard/Light/Max trial exact group sample-identical; seed group has small measured differences. Economy and production integration verification pending.
+
 ## 0.4.44 — Second exact shared CPU optimisation batch
 - Enable Koren current/derivative intermediate reuse, cached static interstage coefficients, and mirrored FIR history in Standard, Light and Max. Preserve Economy calculations. Synchronize mirrored history on re-entry after Economy. All 6,000 trial cases report zero waveform error. No circuit values, filter coefficients or solver tolerances changed; production build and host verification pending.
 
