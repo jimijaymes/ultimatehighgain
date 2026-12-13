@@ -133,7 +133,7 @@ class Processor final : public juce::AudioProcessor {
   add("02   BRIGHT / MIXER",{1},{67,68,69,70,72},{});
   add("03   TONE STACK",{2,3,4},{71,73},{});
  }else{
-  add("01   INPUT / FIRST GAIN",{9,0},{hbe?53:13,26,30},{1,10,12});
+  add("01   INPUT / FIRST GAIN",{0,9},{hbe?53:13,26,30},{1,10,12});
   if(amp==5){add("02   CASCADE / DRIVE",{1},{19,20,21,22,46,41,42,23,24,25,39,40,35},{6,7});}
   else if(hbe){
    // The two boost positions share controls; position their level and voicing by the actual stage selection.
@@ -143,8 +143,9 @@ class Processor final : public juce::AudioProcessor {
   else add("02   DRIVE / RECOVERY",{1},{7,8,9,63,12},{0,6,7,15,16});
   add(hbe?"04   TONE STACK":"03   TONE STACK",{2,3,4},{58,27,28,29,32,33,34,36},{8,9});
  }
- add("MASTER / LEVEL",{8,6},{0,37,77},{});
- add("POWER AMP / FEEDBACK",{5,17,10,13,15,16,27},{5,6,50,43,44,64,17,51,52,61,62,74,75,76,78},{2,11,17,3,4});
+ add("MASTER / PHASE INVERTER",{8,6,27},{0,37,77,78},{17});
+ add("POWER AMP / VALVES",{},{5,6,50,43,44,17,62,76},{2,3,4});
+ add("FEEDBACK / PRESENCE",{5,17,10,13,15,16},{64,51,52,61,74,75},{11});
  add("OUTPUT / CABINET",{7},{},{5});
  add("PROCESSING",{},{10,48,47,11,38},{});
  Section misc{"ADDITIONAL CIRCUIT CONTROLS",{},{},{}};for(int i=0;i<(int)knobs.size();++i)if(knobs[i].slider.isVisible()&&!usedK[i])misc.k.push_back(i);for(int i=0;i<(int)choices.size();++i)if(choices[i].box.isVisible()&&!usedC[i])misc.c.push_back(i);for(int i=0;i<(int)toggles.size();++i)if(toggles[i].button.isVisible()&&!usedT[i])misc.t.push_back(i);if(!misc.k.empty()||!misc.c.empty()||!misc.t.empty())sections.push_back(std::move(misc));
