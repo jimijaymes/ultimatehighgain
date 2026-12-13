@@ -1,7 +1,7 @@
 name: Signal-path GUI layout and snapshots
 on:
   push:
-    branches: [trial/godzilla-gui-0450]
+    branches: [trial/godzilla-gui-0450, trial/clean-parameter-names-0453]
   workflow_dispatch:
 jobs:
   layout:
