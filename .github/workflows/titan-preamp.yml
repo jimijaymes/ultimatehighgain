@@ -1,7 +1,7 @@
 name: Titan preamp isolation
 on:
   push:
-    branches: [trial/godzilla-titan-ceriatone, trial/godzilla-titan-10nf]
+    branches: [trial/godzilla-titan-ceriatone, trial/godzilla-titan-10nf, release/0.4.54, main]
   workflow_dispatch:
 jobs:
   measure:
@@ -16,6 +16,13 @@ jobs:
           set -o pipefail
           ./titan-preamp-test | tee titan-preamp.log
           sed -n '/^trial,boost/,$p' titan-preamp.log > titan-preamp.csv
+      - name: Verify Mid Boost switches in integrated engine
+        if: github.ref_name == 'release/0.4.54' || github.ref_name == 'main'
+        shell: bash
+        run: |
+          set -o pipefail
+          g++ -std=c++17 -O2 -pthread midboost_test.cpp -o midboost-test
+          ./midboost-test | tee midboost-integrated.csv
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -23,3 +30,4 @@ jobs:
           path: |
             titan-preamp.log
             titan-preamp.csv
+            midboost-integrated.csv
