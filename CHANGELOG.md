@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.39 — Godzilla cold-voicing grid stoppers
+- Warm retains 150k; Vintage Cold uses 68k; Modern Cold uses 33k at the actual cold triode input in Normal, Boost I and Boost II. Preserve existing recovery compensation (100k Vintage / 220k Modern plate loads), boost triodes, gain locations, peakers, Smooth and Tight routing. Listening and production verification pending.
+
 ## 0.4.38 — Modern cold clipper grid stopper
 - Reduce only Godzilla Modern Cold's dedicated grid stopper from 150k to 68k in Normal, Boost I and Boost II across Smooth settings. Retain both Boost I peakers, existing routing, gain pot tapers, Feel/Tight loading and 220k recovery plate resistor. Warm and Vintage unchanged. Listening and production verification pending.
 
