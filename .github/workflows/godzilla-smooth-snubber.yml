@@ -1,7 +1,7 @@
-name: Godzilla split plate snubber comparison
+name: Godzilla three Smooth settings
 on:
   push:
-    branches: [trial/godzilla-split-plate-smooth]
+    branches: [trial/godzilla-three-smooth]
 jobs:
   sweep:
     runs-on: ubuntu-latest
@@ -15,8 +15,8 @@ jobs:
       - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_smooth_snubber.cpp -o smooth-test
       - run: |
           ./smooth-test ${{ matrix.mode }} ${{ matrix.voice }} > smooth.csv
-          python -c "import csv,math; r=list(csv.DictReader(open('smooth.csv'))); assert len(r)==156 and all(all(math.isfinite(float(v)) for v in x.values()) and x['finite']=='1' for x in r); print(len(r),'finite renders')"
+          python -c "import csv,math; r=list(csv.DictReader(open('smooth.csv'))); assert len(r)==120 and all(all(math.isfinite(float(v)) for v in x.values()) and x['finite']=='1' for x in r); print(len(r),'finite renders')"
       - uses: actions/upload-artifact@v4
         with:
-          name: split-plate-mode-${{ matrix.mode }}-voice-${{ matrix.voice }}
+          name: three-smooth-mode-${{ matrix.mode }}-voice-${{ matrix.voice }}
           path: smooth.csv
