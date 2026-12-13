@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.42 — Godzilla three-way stage voicing selector
+- Combine the Cold Clipper Replace toggle and Cold Voicing dropdown into one Warm / Cold Vintage / Cold Modern choice for Godzilla. Default Warm; migrate older saved state from the toggle and legacy bias selector. Keep legacy parameter IDs for state compatibility and other amps; existing Godzilla automation of the old two controls must be reassigned to the new parameter. No DSP changes from 0.4.41. Build and host-state verification pending.
+
 ## 0.4.41 — Restore original Godzilla Cold recovery attenuation
 - Restore the additional 100k series source resistance before Cold recovery in Normal and Boost I. Restore Boost II Cold Boost Level fixed upper resistor from 511k to 1.022M. Retain 220k Modern recovery plate, 100k Vintage recovery plate, 110k Vintage / 91k Modern cold grid stoppers, and unchanged Warm and Boost architectures. No other circuit or control changes.
 
