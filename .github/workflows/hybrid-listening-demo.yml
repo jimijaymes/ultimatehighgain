@@ -1,0 +1,104 @@
+name: 0.4.56 Hybrid listening demo
+on:
+  push:
+    branches: [demo/0456-hybrid-listening]
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate synthetic DI and compile actual production engine
+        run: |
+          python -m pip install numpy scipy
+          cat > generate.py <<'PY'
+          import numpy as np
+          from scipy import signal
+          from scipy.io import wavfile
+          from pathlib import Path
+          fs=48000
+          rng=np.random.default_rng(456)
+          x=np.zeros(fs*10)
+          def note(at,dur,midi,amp,muted=False):
+              f=440*2**((midi-69)/12)
+              n=int((dur+.12)*fs); t=np.arange(n)/fs
+              y=np.zeros(n)
+              # Band-limited plucked string with frequency-dependent decay and pickup-position comb.
+              for h in range(1,min(70,int(14000/f))+1):
+                  phase=rng.uniform(-.07,.07)
+                  decay=(13 if muted else 2.0)+(0.35 if muted else .12)*h
+                  y+=np.sin(2*np.pi*f*h*t+phase)*np.sin(np.pi*.19*h)*np.sin(np.pi*.13*h)/(h**.8)*np.exp(-t*decay)
+              y+=.12*signal.sosfilt(signal.butter(2,[900,5500],fs=fs,btype='bandpass',output='sos'),rng.normal(size=n))*np.exp(-t*180)
+              y*=np.minimum(1,t/.0015)*np.clip((dur+.1-t)/.08,0,1)
+              j=int(at*fs); n=min(n,len(x)-j)
+              if n>0:x[j:j+n]+=amp*y[:n]
+          for k in range(8):note(.2+k*.17,.12,40,.85,True)
+          for at,root in [(1.7,40),(2.35,43),(3.0,45),(3.65,38)]:
+              for j,m in enumerate([root,root+7,root+12]):note(at+j*.004,.47,m,.65)
+          for k,m in enumerate([52,55,57,59,62,59,57,55,52]):note(4.45+k*.2,.18,m,.75)
+          for k in range(8):
+              root=[40,40,43,40,45,40,38,43][k]
+              note(6.5+k*.19,.13,root,.85,True)
+          for j,m in enumerate([40,47,52,55,59]):note(8.2+j*.007,1.35,m,.7)
+          x=signal.sosfilt(signal.butter(2,35,fs=fs,btype='highpass',output='sos'),x)
+          x=(x/max(abs(x))*.18).astype('<f4')
+          x.tofile('dry.f32')
+          Path('audio').mkdir(exist_ok=True)
+          def write(name,z):
+              wavfile.write('audio/'+name,fs,np.int16(np.clip(z,-.999,.999)*32767))
+          write('00-synthetic-DI.wav',x)
+          if Path('standard.f32').exists():
+              raise RuntimeError('Unexpected stale output')
+          PY
+          python generate.py
+          cat > render.cpp <<'CPP'
+          #include "Amp.h"
+          #include <fstream>
+          #include <vector>
+          #include <cmath>
+          #include <cstdint>
+          #include <iostream>
+          using namespace uhg;
+          int main(){
+           std::ifstream f("dry.f32",std::ios::binary);
+           std::vector<float> x;float v;while(f.read(reinterpret_cast<char*>(&v),4))x.push_back(v);if(x.empty())return 1;
+           for(bool titan:{false,true}){
+            Engine e;auto& c=e.controls;c.preamp=PreampModel::BritishGold;c.joseArchitecture=BritishGoldArchitecture::Godzilla;c.kongTitan=titan;
+            c.joseStageMode=0;c.joseExtraStage=false;c.joseAdd=true;c.kongHybrid=true;c.joseBias=ColdBias::Marshall;c.joseEra=JoseEra::Open;
+            c.gain=.5;c.joseGain2=.7;c.master=.25;c.bass=c.mid=c.treble=.5;c.brightMode=c.kongBright2=10;c.kongTight=true;c.marshallModern=true;
+            c.presence=.5;c.resonance=.3;e.oversampling=2;e.prepare(48000.);
+            for(int i=0;i<48000;++i)e.process(0.);
+            std::ofstream o(titan?"titan.f32":"standard.f32",std::ios::binary);
+            for(float a:x){float y=e.process(a);if(!std::isfinite(y))return 2;o.write(reinterpret_cast<char*>(&y),4);}
+           }
+          }
+          CPP
+          g++ -O3 -std=c++17 -pthread render.cpp -o render
+          ./render
+      - name: Prepare listening WAVs
+        run: |
+          cat > post.py <<'PY'
+          import numpy as np
+          from scipy import signal
+          from scipy.io import wavfile
+          fs=48000
+          def write(name,x):wavfile.write('audio/'+name,fs,np.int16(np.clip(x,-.999,.999)*32767))
+          def cab(x):
+              # Deliberately simple shared speaker-band filter; not a measured IR.
+              x=signal.sosfilt(signal.butter(2,75,fs=fs,btype='highpass',output='sos'),x)
+              x=signal.sosfilt(signal.butter(4,5200,fs=fs,btype='lowpass',output='sos'),x)
+              return x
+          raw=[np.fromfile(k+'.f32',dtype='<f4').astype(float) for k in ('standard','titan')]
+          z=[cab(x) for x in raw];r=[np.sqrt(np.mean(x*x)) for x in z];p=max(np.max(np.abs(x)) for x in z)
+          print('Same-input RMS Titan minus Standard dB:',20*np.log10(r[1]/r[0]))
+          for k,x in zip(('Standard','Titan'),z):write(k+'-Hybrid-natural.wav',x*.85/max(p,1e-12))
+          m=[x/max(a,1e-12) for x,a in zip(z,r)];s=.85/max(np.max(np.abs(x)) for x in m)
+          m=[x*s for x in m]
+          for k,x in zip(('Standard','Titan'),m):write(k+'-Hybrid-level-matched.wav',x)
+          write('AB-Standard-then-Titan.wav',np.concatenate([m[0],np.zeros(fs//2),m[1]]))
+          PY
+          python post.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hybrid-Standard-vs-Titan-WAV
+          path: audio/
+          if-no-files-found: error
