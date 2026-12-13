@@ -1,0 +1,28 @@
+name: Godzilla Smooth I post-peaker plate snubber
+on:
+  push:
+    branches: [trial/godzilla-smooth1-warm-cold-snubber]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [0, 1, 3]
+        pad: [0, 1]
+        cold: [0, 1]
+        exclude:
+          - mode: 0
+            pad: 1
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_smooth1_snubber.cpp -o snubber-audit
+      - run: |
+          set -o pipefail
+          ./snubber-audit ${{ matrix.mode }} ${{ matrix.pad }} ${{ matrix.cold }} > result.csv
+          python -c "import csv,math; r=list(csv.DictReader(open('result.csv'))); assert len(r)==150 and len(r[0])==100; assert all(math.isfinite(float(v)) for x in r for v in x.values()); assert all(float(x['preamp_rms_ac'])>1e-7 for x in r); print(len(r),'valid rows')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smooth1-${{ matrix.mode }}-${{ matrix.pad }}-${{ matrix.cold }}
+          path: result.csv
