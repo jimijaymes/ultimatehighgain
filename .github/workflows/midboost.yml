@@ -1,0 +1,35 @@
+name: Global mid boost verification
+on:
+  push:
+    branches: [trial/godzilla-titan-10nf]
+  workflow_dispatch:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Compile previous and current engines
+        run: |
+          git worktree add --detach ../midboost-baseline 41a1bd95ffcafa4fdc04860b3c9114e8079151dd
+          cp midboost_test.cpp ../midboost-baseline/
+          g++ -std=c++17 -O2 -pthread -DMIDBOOST_BASELINE ../midboost-baseline/midboost_test.cpp -o baseline-mid
+          g++ -std=c++17 -O2 -pthread midboost_test.cpp -o current-mid
+      - name: Run comparison
+        shell: bash
+        run: |
+          set -o pipefail
+          ./baseline-mid | tee baseline-mid.csv
+          ./current-mid | tee current-mid.csv
+          grep '^STOCK,' current-mid.csv > current-stock.csv
+          diff -u baseline-mid.csv current-stock.csv
+          echo 'All stock sample hashes match.'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: midboost-regression
+          path: |
+            baseline-mid.csv
+            current-mid.csv
+            current-stock.csv
