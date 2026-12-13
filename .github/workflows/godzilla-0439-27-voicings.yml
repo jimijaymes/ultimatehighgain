@@ -18,7 +18,7 @@ jobs:
       - run: |
           set -e
           for tight in 0 1; do
-            ./voicing-audit-bin${{ matrix.mode }} ${{ matrix.voice }} ${{ matrix.smooth }} "$tight" > "tight$tight.csv"
+            ./voicing-audit-bin ${{ matrix.mode }} ${{ matrix.voice }} ${{ matrix.smooth }} "$tight" > "tight$tight.csv"
           done
           cat tight0.csv > result.csv
           tail -n +2 tight1.csv >> result.csv
