@@ -1,0 +1,25 @@
+name: Titan preamp isolation
+on:
+  push:
+    branches: [trial/godzilla-titan-ceriatone]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile standalone preamp test
+        run: g++ -std=c++17 -O2 -pthread preamp_test.cpp -o titan-preamp-test
+      - name: Measure
+        shell: bash
+        run: |
+          set -o pipefail
+          ./titan-preamp-test | tee titan-preamp.log
+          sed -n '/^trial,boost/,$p' titan-preamp.log > titan-preamp.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: titan-preamp-isolation
+          path: |
+            titan-preamp.log
+            titan-preamp.csv
