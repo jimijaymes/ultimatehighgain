@@ -89,7 +89,7 @@ class Processor final : public juce::AudioProcessor {
  auto t=[&](int i){toggles[i].button.setVisible(true);};
  t(5);k(7);k(9);for(int i:{10,11,47,48})c(i);
  if(!cabinetPage){
- for(int i:{0,2,4,5,6,7,9})k(i);if(amp!=5){if(!chemistry)k(8);k(3);}if((jose&&!chemistry&&(arch!=4||p.v("Modded 80s extra stage")>.5f))||amp==5)k(1);
+ for(int i:{0,2,4,5,6,7,9})k(i);if(amp!=5){k(3);}if((amp>=1&&amp<=4)||(amp==0&&(arch==1||arch==4)))k(8);if((jose&&!chemistry&&(arch!=4||p.v("Modded 80s extra stage")>.5f))||amp==5)k(1);
  for(int i:{0,1,5,6,10,11,47,48})c(i);t(2);
  if(amp==0){c(2);if(vintage){for(int i=65;i<79;++i)c(i);c(62);t(4);k(1);knobs[8].label.setVisible(false);knobs[8].slider.setVisible(false);}else if(chemistry){c(55);c(56);t(1);t(12);}else{if(hbe)c(53);else c(13);if(jose){if(hbe)c(79);else{c(7);t(0);}c(8);c(9);if(arch==4){t(1);t(15);t(16);c(61);c(62);c(63);}if(hbe){c(45);c(49);c(54);k(14);k(28);t(10);c(57);c(58);}}else{t(1);t(15);t(16);c(61);c(62);}}}
  if(amp==1){c(7);c(8);c(13);}
@@ -105,7 +105,7 @@ class Processor final : public juce::AudioProcessor {
  knobs[11].label.setText("Brilliant Bass",juce::dontSendNotification);knobs[12].label.setText("Brilliant Treble",juce::dontSendNotification);
  if(amp==5){c(18);c(37);for(int i=26;i<=30;++i)c(i);if(ac==0){for(int i=31;i<=36;++i)c(i);k(11);k(12);}if(ac==1){c(19);c(20);c(21);c(40);}if(ac==2){for(int i:{22,40,41,42,46})c(i);choices[22].label.setText("Early Tight",juce::dontSendNotification);}
  for(int n=0;n<2;++n){const bool hot=(int)p.v(n==0?"British Diamond EQ 1":"British Diamond EQ 2")==2;const char* normalDepth[]={"5.6k","6.8k","8.2k","10k (Native)","12k"};const char* hotDepth[]={"15k","20k","26k","33k (Native)","42k"};for(int j=0;j<5;++j)choices[28+n*5].box.changeItemText(j+1,hot?hotDepth[j]:normalDepth[j]);} const char* names[]={"Bright","Shift","Depth","EQ","Bypass"};for(int i=0;i<5;++i){choices[26+i].label.setText(juce::String(ac==0?"Normal ":"")+names[i],juce::dontSendNotification);choices[31+i].label.setText(juce::String("Brilliant ")+names[i],juce::dontSendNotification);}}
- toggles[0].button.setButtonText("Extra gain stage");toggles[10].button.setButtonText("Feel / Tight");choices[79].label.setText("Stage voicing",juce::dontSendNotification);choices[57].label.setText("Smooth",juce::dontSendNotification);choices[58].label.setText("Slope",juce::dontSendNotification);choices[45].label.setText("Gain stages",juce::dontSendNotification);choices[54].label.setText("Circuit / HT",juce::dontSendNotification);choices[9].label.setText(hbe?"Era":"Clip",juce::dontSendNotification);choices[9].box.changeItemText(1,hbe?"60s / Off":"Off");choices[9].box.changeItemText(2,hbe?"80s / 24V":"20V");choices[9].box.changeItemText(3,hbe?"Modern / 15V":"12V");choices[9].box.changeItemText(4,hbe?"Custom asymmetric":"Asymmetric");choices[9].box.changeItemText(5,hbe?"Soft Asymmetric":"Reverse asymmetric");choices[9].box.setItemEnabled(6,amp==0&&(arch==1||arch==4));choices[13].label.setText(hbe?"Gain 1 Bright":"Bright cap",juce::dontSendNotification);choices[53].label.setText("Gain 1 Bright",juce::dontSendNotification);choices[49].label.setText("Gain 2 Bright",juce::dontSendNotification);knobs[14].label.setText("Saturation Trim",juce::dontSendNotification);toggles[1].button.setButtonText("Low input");choices[55].label.setText("Edge",juce::dontSendNotification);choices[56].label.setText("Era",juce::dontSendNotification);toggles[12].button.setButtonText("Feel / Bleed");knobs[15].label.setText("Modern NFB",juce::dontSendNotification);knobs[16].label.setText("Modern Resonance",juce::dontSendNotification);
+ toggles[0].button.setButtonText("Extra gain stage");toggles[10].button.setButtonText("Feel / Tight");choices[79].label.setText("Stage voicing",juce::dontSendNotification);choices[57].label.setText("Smooth",juce::dontSendNotification);choices[58].label.setText("Slope",juce::dontSendNotification);choices[45].label.setText("Gain stages",juce::dontSendNotification);choices[54].label.setText("Circuit / HT",juce::dontSendNotification);choices[9].label.setText("Clipping",juce::dontSendNotification);choices[9].box.changeItemText(1,hbe?"60s / Off":"Off");choices[9].box.changeItemText(2,hbe?"80s / 24V":"20V");choices[9].box.changeItemText(3,hbe?"Modern / 15V":"12V");choices[9].box.changeItemText(4,hbe?"Custom asymmetric":"Asymmetric");choices[9].box.changeItemText(5,hbe?"Soft Asymmetric":"Reverse asymmetric");choices[9].box.setItemEnabled(6,amp==0&&(arch==1||arch==4));choices[13].label.setText(hbe?"Gain 1 Bright":"Bright cap",juce::dontSendNotification);choices[53].label.setText("Gain 1 Bright",juce::dontSendNotification);choices[49].label.setText("Gain 2 Bright",juce::dontSendNotification);knobs[14].label.setText("Saturation Trim",juce::dontSendNotification);toggles[1].button.setButtonText("Low input");choices[55].label.setText("Edge",juce::dontSendNotification);choices[56].label.setText("Clipping",juce::dontSendNotification);toggles[12].button.setButtonText("Feel / Bleed");knobs[15].label.setText("Modern NFB",juce::dontSendNotification);knobs[16].label.setText("Modern Resonance",juce::dontSendNotification);
  knobs[8].label.setText(amp==0?"Volume":"Channel volume",juce::dontSendNotification);
  }
  if(cabinetPage){for(int i=18;i<27;++i)k(i);c(59);c(60);t(13);t(14);}
@@ -149,20 +149,22 @@ class Processor final : public juce::AudioProcessor {
  }else if(hbe){
   add("GAIN",{0,1},{53,49},{});
   add("TONE STACK",{2,3,4},{58},{});
-  add("SATURATION",{14},{9},{});
+  add("SATURATION",{14},{},{});
   add("BOOST / SMOOTH",{28},{45,57},{});
-  add("INPUT / STAGE VOICING",{},{79,8,54},{1,10,12});
  }else{
   add("GAIN",{0,1},{13,26,30,19,20,21},{});
   add("TONE STACK",{2,3,4},{27,28,29,32,33,34,36},{8,9});
   if(amp==5)add("BOOST / DRIVE",{},{22,46,41,42,23,24,25,39,40,35},{6,7});
-  else if(chemistry)add("DRIVE / CLIP",{},{55,56,8,7},{});
-  else add("DRIVE / RECOVERY",{},{7,8,9,63,12},{0,6,7,15,16});
+  else if(chemistry)add("DRIVE / EDGE",{},{55,8,7},{});
+  else add("DRIVE / RECOVERY",{},{7,8},{0,6,7,15,16});
   add("INPUT / FEEL",{},{},{1,10,12});
  }
- add("MASTER / PHASE INVERTER",{8,6,27},{0,37,77,78},{17});
- add("POWER AMP / VALVES",{},{5,6,50,43,44,17,62,76},{2,3,4});
- add("FEEDBACK / PRESENCE",{5,17,10,13,15,16},{64,51,52,61,74,75},{11});
+ const size_t lowerRow=sections.size();
+ add("MASTER / CLIPPING",{6,8,27},{9,56,63,12,0,37,77,78},{17});
+ add("PRESENCE / RESONANCE",{5,17,10,13,15,16},{64,51,52,61,74,75},{11});
+ add("POWER AMP",{},{5,6,50,43,44,17,62,76},{2,3,4});
+ const size_t afterLowerRow=sections.size();
+ if(hbe)add("INPUT / STAGE VOICING",{},{79,8,54},{1,10,12});
  add("CIRCUIT OPTIONS",{},{38},{});
  Section misc{"ADDITIONAL CIRCUIT CONTROLS",{},{},{}};for(int i=0;i<(int)knobs.size();++i)if(knobs[i].slider.isVisible()&&!usedK[i])misc.k.push_back(i);for(int i=0;i<(int)choices.size();++i)if(choices[i].box.isVisible()&&!usedC[i])misc.c.push_back(i);for(int i=0;i<(int)toggles.size();++i)if(toggles[i].button.isVisible()&&!usedT[i])misc.t.push_back(i);if(!misc.k.empty()||!misc.c.empty()||!misc.t.empty())sections.push_back(std::move(misc));
  const int width=juce::jmax(100,ampViewport.getWidth()-ampViewport.getScrollBarThickness()-2),gap=10,margin=8;
@@ -179,12 +181,12 @@ class Processor final : public juce::AudioProcessor {
  int y=margin;
  if(!sections.empty()){y+=place(sections.front(),margin,y,usable,true)+gap;}
  size_t first=1;
+ auto row=[&](size_t begin,size_t count,const std::vector<int>& weights){int sum=0,offset=0,rowH=0;for(int a:weights)sum+=a;const int available=usable-gap*(int(count)-1);for(size_t j=0;j<count;++j){int x=margin+int(j)*gap+available*offset/sum;int w=available*(offset+weights[j])/sum-available*offset/sum;rowH=juce::jmax(rowH,place(sections[begin+j],x,y,w,false));offset+=weights[j];}y+=rowH+gap;};
  // Godzilla: two aligned gain/bright columns, three EQ knobs, saturation, then independent boost.
  if(hbe&&sections.size()>=5){
-  auto row=[&](size_t begin,size_t count,const std::vector<int>& weights){int sum=0,offset=0,rowH=0;for(int a:weights)sum+=a;const int available=usable-gap*(int(count)-1);for(size_t j=0;j<count;++j){int x=margin+int(j)*gap+available*offset/sum;int w=available*(offset+weights[j])/sum-available*offset/sum;rowH=juce::jmax(rowH,place(sections[begin+j],x,y,w,false));offset+=weights[j];}y+=rowH+gap;};
   if(usable>=950)row(1,4,{24,30,16,24});else{row(1,2,{2,3});row(3,2,{2,3});}first=5;
  }
- for(size_t i=first;i<sections.size();){const bool wide=sections[i].title=="PROCESSING"||sections[i].title=="ADDITIONAL CIRCUIT CONTROLS";if(wide){y+=place(sections[i],margin,y,usable,true)+gap;++i;continue;}int rowH=0;for(int c=0;c<cols&&i<sections.size();++c){if(sections[i].title=="PROCESSING"||sections[i].title=="ADDITIONAL CIRCUIT CONTROLS")break;const int left=margin+c*(usable+gap)/cols,right=margin+(c+1)*(usable+gap)/cols-gap;rowH=juce::jmax(rowH,place(sections[i],left,y,right-left,false));++i;}y+=rowH+gap;}
+ for(size_t i=first;i<sections.size();){if(i==lowerRow&&afterLowerRow-lowerRow==3){if(usable>=900)row(i,3,{29,36,35});else{row(i,2,{1,1});row(i+2,1,{1});}i=afterLowerRow;continue;}const bool wide=sections[i].title=="PROCESSING"||sections[i].title=="ADDITIONAL CIRCUIT CONTROLS";if(wide){y+=place(sections[i],margin,y,usable,true)+gap;++i;continue;}int rowH=0;for(int c=0;c<cols&&i<sections.size();++c){if((i==lowerRow&&c>0)||sections[i].title=="PROCESSING"||sections[i].title=="ADDITIONAL CIRCUIT CONTROLS")break;const int left=margin+c*(usable+gap)/cols,right=margin+(c+1)*(usable+gap)/cols-gap;rowH=juce::jmax(rowH,place(sections[i],left,y,right-left,false));++i;}y+=rowH+gap;}
  ampPanel.setSize(width,juce::jmax(y,ampViewport.getHeight()-2));ampPanel.repaint();
  }
 
