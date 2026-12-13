@@ -1,0 +1,25 @@
+name: Godzilla THD matched Warm versus Modern Boost I
+on:
+  push:
+    branches: [trial/godzilla-matched-thd]
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        input: ['0.05', '0.15', '0.30']
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_matched_thd.cpp -o matched-thd
+      - run: |
+          ./matched-thd ${{ matrix.input }} > matched.csv
+          python tests/godzilla_matched_thd.py matched.csv | tee matched-summary.txt
+          cat matched-summary.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godzilla-matched-thd-${{ matrix.input }}
+          path: |
+            matched.csv
+            matches.csv
+            matched-summary.txt
