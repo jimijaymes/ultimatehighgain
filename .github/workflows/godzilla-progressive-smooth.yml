@@ -1,0 +1,25 @@
+name: Godzilla progressive Smooth harmonic and transient audit
+on:
+  push:
+    branches: [trial/godzilla-progressive-smooth-transients]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [0, 1, 3]
+        cold: [0, 1]
+        smooth: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_progressive_smooth.cpp -o smooth-audit
+      - run: |
+          set -o pipefail
+          ./smooth-audit ${{ matrix.mode }} ${{ matrix.cold }} ${{ matrix.smooth }} > result.csv
+          python -c "import csv,math; r=list(csv.DictReader(open('result.csv'))); mode=${{ matrix.mode }}; smooth=${{ matrix.smooth }}; expected=(1 if smooth==0 else 3)*54 if mode==0 else (2 if smooth==0 else 4)*108; assert len(r)==expected, (len(r),expected); assert len(r[0])==151; assert all(None not in x and all(math.isfinite(float(v)) for v in x.values()) for x in r); assert all(float(x['preamp_rms'])>1e-8 for x in r if x['kind']!='5'); assert all(float(x['preamp_win1_rms'])>1e-8 for x in r if x['kind']=='5'); print(len(r),'finite renders')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: progressive-smooth-${{ matrix.mode }}-${{ matrix.cold }}-${{ matrix.smooth }}
+          path: result.csv

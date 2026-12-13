@@ -402,6 +402,9 @@ struct AC50Preamp {
  return tone(0,driver(2,v),b1,t1);
  }
 };
+#ifdef UHG_PROGRESSIVE_SMOOTH_AUDIT
+inline thread_local int progressiveSmoothTrial=0;
+#endif
 struct Preamp {
  double kongBoostLevel=.5;
  int kongSlope=0;int kongSmooth=0;bool kongCrunch=false,kongCrunchActive=false;bool kongLowHT=false,kongLowHTActive=false;
@@ -564,13 +567,26 @@ struct Preamp {
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
   // Gain 2 normally precedes the peaker; Smooth moves it ahead of Gain 2 when they share an interstage network.
   if(modernJose&&kongSmooth&&stageMode!=-1&&i==0)p.stages[i].plateC=470e-12;
+#ifdef UHG_PROGRESSIVE_SMOOTH_AUDIT
+  // Preserve existing native Crunch voicing; trial changes the Standard Smooth overlay.
+  if(godzilla&&kongSmooth&&progressiveSmoothTrial>=2){
+   const bool medium=progressiveSmoothTrial==3;
+   if(i==0)p.stages[i].plateC=220e-12;
+   if(i==(inserted?2:1))p.stages[i].plateC=(kongSmooth==1?(medium?220.:100.):(medium?470.:220.))*1e-12;
+   if(kongSmooth==2&&((inserted&&i==1)||(lateBoost&&i==2)))p.stages[i].plateC=(medium?220.:100.)*1e-12;
+  }
+#endif
   const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
   const bool kongFinal=modernJose&&i==p.count-1;
   const bool trimNode=modernJose&&(lateBoost?i==2:kongFinal);
   if(trimNode){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=(joseAdd&&!(arch==JoseArchitecture::HBE&&(p.count==3||inserted||lateBoost)&&stageMode!=-1))?1./(1./trim+1./470000.):trim;}
   const bool fixedRecoveryPot=(inserted||lateBoost)&&kongFinal, fixedEarlyPot=false;
   // Both boosts use the same 220k series / 470k shunt pad at Gain 1's wiper.
+#ifdef UHG_PROGRESSIVE_SMOOTH_AUDIT
+  if(progressiveSmoothTrial==0&&(inserted||lateBoost)&&i==1){p.stages[i].wiperPadR=220e3;p.stages[i].wiperPadShunt=470e3;}
+#else
   if((inserted||lateBoost)&&i==1){p.stages[i].wiperPadR=220e3;p.stages[i].wiperPadShunt=470e3;}
+#endif
   // Linear 1M track, 22k permanent lower resistor; preserve the previous nominal maximum ratios with switched upper resistors. Nonzero floor, nominal 33.34 dB sweep.
   if(fixedRecoveryPot){pos=std::clamp(kongBoostLevel,0.,1.);p.stages[i].potTrackOverride=1e6;p.stages[i].potBottomFixed=22e3;p.stages[i].potTopFixed=lateBoost?(joseAdd?1022e3:1533e3):(joseAdd?0.:255.5e3);}
   const bool afterPot=godzilla&&(inserted||kongSmooth>0)?((kongSmooth==1||(inserted&&kongSmooth==0))&&i==(inserted?2:1))||(inserted&&first?false:fixedRecoveryPot||first||second):fixedEarlyPot?true:fixedRecoveryPot?!kongSmooth:(!(inserted&&first)&&((modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first)));
