@@ -1,0 +1,26 @@
+name: Godzilla Gain 2 distribution with independent Smooth
+on:
+  push:
+    branches: [trial/godzilla-gain2-distribution-0434]
+    paths: ['Preamp.h','tests/godzilla_gain2_distribution.cpp','.github/workflows/godzilla-gain2-distribution.yml']
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [1, 3]
+        top: [-220, 0, 220, 330, 470]
+        cold: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_gain2_distribution.cpp -o gain2-audit
+      - run: |
+          set -o pipefail
+          ./gain2-audit ${{ matrix.mode }} ${{ matrix.top }} ${{ matrix.cold }} > result.csv
+          python -c "import csv,math; r=list(csv.DictReader(open('result.csv'))); assert len(r)==270 and len(r[0])==100; assert all(math.isfinite(float(v)) for x in r for v in x.values()); assert all(float(x['preamp_rms_ac'])>1e-7 for x in r); print(len(r),'valid rows')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gain2-${{ matrix.mode }}-${{ matrix.top }}-${{ matrix.cold }}
+          path: result.csv
