@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(UltimateHighGainDSP VERSION 0.4.55 LANGUAGES C CXX)
+project(UltimateHighGainDSP VERSION 0.4.56 LANGUAGES C CXX)
 add_executable(uhg_test test.cpp)
 target_compile_features(uhg_test PRIVATE cxx_std_17)
 enable_testing()
