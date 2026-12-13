@@ -17,9 +17,10 @@ int main(){
   for(int boost: (amp==0&&voice==2?std::vector<int>{0,1,2,3}:std::vector<int>{1})){
    set("Godzilla gain stages",boost);
    for(int width:{760,1120,1500}){
-    e->setSize(width,880);e->cabinetPage=false;e->timerCallback();
+    std::cout<<"Checking amp="<<amp<<" voice="<<voice<<" boost="<<boost<<" width="<<width<<std::endl;
+    try {e->setSize(width,880);e->cabinetPage=false;e->timerCallback();
     std::vector<juce::Rectangle<int>> bounds,digitalBounds;
-    auto check=[&](juce::Component& c){if(!c.isVisible())return;auto r=c.getBounds();const bool digital=c.getParentComponent()==e;auto& list=digital?digitalBounds:bounds;auto area=digital?juce::Rectangle<int>(12,52,e->getWidth()-24,108):e->ampPanel.getLocalBounds();if((!digital&&c.getParentComponent()!=&e->ampPanel)||r.isEmpty()||!area.contains(r))throw std::runtime_error("visible control outside panel");for(auto a:list)if(a.intersects(r))throw std::runtime_error("overlapping visible controls");list.push_back(r);};
+    auto check=[&](juce::Component& c){if(!c.isVisible())return;auto r=c.getBounds();const bool digital=c.getParentComponent()==e;auto& list=digital?digitalBounds:bounds;auto area=digital?juce::Rectangle<int>(12,52,e->getWidth()-24,108):e->ampPanel.getLocalBounds();if((!digital&&c.getParentComponent()!=&e->ampPanel)||r.isEmpty()||!area.contains(r))throw std::runtime_error("visible control outside panel");for(auto a:list)if(a.intersects(r)){std::cerr<<"Overlap "<<c.getName()<<" "<<r.toString()<<" with "<<a.toString()<<std::endl;throw std::runtime_error("overlapping visible controls");}list.push_back(r);};
     for(auto& k:e->knobs){check(k.label);check(k.slider);}for(auto& c:e->choices){check(c.label);check(c.box);}for(auto& t:e->toggles)check(t.button);
     if(bounds.empty()||digitalBounds.size()!=12)throw std::runtime_error("empty or incomplete amplifier editor");
     if(e->knobs[9].slider.getBounds().getRight()>=e->choices[10].box.getX()||e->knobs[7].slider.getX()<=e->choices[11].box.getRight()||!bool(e->knobs[9].slider.getProperties().getWithDefault("digitalTrim",false))||!bool(e->knobs[7].slider.getProperties().getWithDefault("digitalTrim",false)))throw std::runtime_error("digital trim placement");
@@ -30,6 +31,7 @@ int main(){
     ++cases;
     if(width==1120){auto image=e->createComponentSnapshot(e->getLocalBounds());auto f=output.getChildFile(juce::String("amp-")+juce::String(amp)+"-voice-"+juce::String(voice)+"-boost-"+juce::String(boost)+".png");auto stream=f.createOutputStream();if(stream)juce::PNGImageFormat().writeImageToStream(image,*stream);}
     if(e->toggles[5].button.isVisible())throw std::runtime_error("cabinet enable on amp page");const float cabEnabled=p.v("Cabinet");e->irTab.onClick();if(!e->toggles[5].button.isVisible()||e->toggles[5].button.getY()<168)throw std::runtime_error("cabinet enable missing on cabinet page");if(!e->cabinetPage||e->ampViewport.isVisible()||e->knobs[18].slider.getParentComponent()!=e||!e->irTab.getToggleState()||e->ampTab.getToggleState()||p.v("Cabinet")!=cabEnabled)throw std::runtime_error("cabinet tab routing");e->ampTab.onClick();if(e->cabinetPage||!e->ampViewport.isVisible()||!e->ampTab.getToggleState()||e->irTab.getToggleState()||p.v("Cabinet")!=cabEnabled)throw std::runtime_error("amp tab routing");
+    } catch(const std::exception& ex){std::cerr<<"GUI AUDIT FAILED: "<<ex.what()<<std::endl;return 1;}
    }
   }
  }
