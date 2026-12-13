@@ -402,6 +402,9 @@ struct AC50Preamp {
  return tone(0,driver(2,v),b1,t1);
  }
 };
+#ifdef UHG_MODERN_DRIVE_AUDIT
+inline thread_local int modernDriveTrial=0;
+#endif
 struct Preamp {
  double kongBoostLevel=.5;
  int kongSlope=0;int kongSmooth=0;bool kongCrunch=false,kongCrunchActive=false;bool kongLowHT=false,kongLowHTActive=false;
@@ -572,7 +575,24 @@ struct Preamp {
    if(i==(inserted?2:1))p.stages[i].plateC=(kongSmooth==1?100.:220.)*1e-12;
    if(kongSmooth==2&&((inserted&&i==1)||(lateBoost&&i==2)))p.stages[i].plateC=100e-12;
   }
-  const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
+  double feelR=82000., smoothInputR=470000.;
+#ifdef UHG_MODERN_DRIVE_AUDIT
+  if(godzilla&&joseAdd&&bias==ColdBias::Soldano){
+   const int k=modernDriveTrial;
+   const int coldIndex=inserted?2:1;
+   if(i==coldIndex){
+    if(k==1||k==4||k==5)p.stages[i].stopR=k==5?33000.:68000.;
+    // Preserve nominal peaker RC product; the loaded response still needs measurement.
+    if((k==3||k==4||k==5)&&p.stages[i].seriesR==470e3){
+     const double newR=k==5?220e3:330e3;
+     p.stages[i].peakC*=p.stages[i].seriesR/newR;
+     p.stages[i].seriesR=newR;
+    }
+   }
+   if(k==2||k==4||k==5){feelR=k==5?220e3:150e3;smoothInputR=k==5?2.2e6:1e6;}
+  }
+#endif
+  const double feelLoad=modernJose&&first?1./(kongTight?feelR:10000000.):0.;
   const bool kongFinal=modernJose&&i==p.count-1;
   const bool trimNode=modernJose&&(lateBoost?i==2:kongFinal);
   if(trimNode){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=(joseAdd&&!(arch==JoseArchitecture::HBE&&(p.count==3||inserted||lateBoost)&&stageMode!=-1))?1./(1./trim+1./470000.):trim;}
@@ -581,7 +601,7 @@ struct Preamp {
   // Linear 1M track, 22k permanent lower resistor; preserve the previous nominal maximum ratios with switched upper resistors. Nonzero floor, nominal 33.34 dB sweep.
   if(fixedRecoveryPot){pos=std::clamp(kongBoostLevel,0.,1.);p.stages[i].potTrackOverride=1e6;p.stages[i].potBottomFixed=22e3;p.stages[i].potTopFixed=lateBoost?(joseAdd?511e3:1533e3):(joseAdd?0.:255.5e3);}
   const bool afterPot=godzilla&&(inserted||kongSmooth>0)?((kongSmooth==1||(inserted&&kongSmooth==0))&&i==(inserted?2:1))||(inserted&&first?false:fixedRecoveryPot||first||second):fixedEarlyPot?true:fixedRecoveryPot?!kongSmooth:(!(inserted&&first)&&((modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first)));
- v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?(postJose&&joseAdd?3:2):((stageMode==-1?1:2)+(inserted?1:0)))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second||fixedRecoveryPot||fixedEarlyPot,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?(joseFront?(i==0?-1:i-1):i):-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:molecular&&i==1&&!low?1./500000.:0.);
+ v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?(postJose&&joseAdd?3:2):((stageMode==-1?1:2)+(inserted?1:0)))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second||fixedRecoveryPot||fixedEarlyPot,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?(joseFront?(i==0?-1:i-1):i):-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./smoothInputR:molecular&&i==1&&!low?1./500000.:0.);
  }
 
  if(godzilla)p.slope=kongSlope==1?56000.:kongSlope==2?18000.:39000.;
