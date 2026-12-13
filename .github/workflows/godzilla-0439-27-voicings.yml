@@ -1,0 +1,29 @@
+name: Godzilla 0.4.39 exact 27 voicings at gains 7.5 trim 6 boost 7
+on:
+  push:
+    branches: [trial/godzilla-0439-27-voicings]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [0, 1, 3]
+        voice: [0, 1, 2]
+        smooth: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_0439_27_voicings.cpp -o audit
+      - run: |
+          set -e
+          for tight in 0 1; do
+            ./audit ${{ matrix.mode }} ${{ matrix.voice }} ${{ matrix.smooth }} "$tight" > "tight$tight.csv"
+          done
+          cat tight0.csv > result.csv
+          tail -n +2 tight1.csv >> result.csv
+          python -c "import csv,math; r=list(csv.DictReader(open('result.csv'))); assert len(r)==48,len(r); assert len(r[0])==328,len(r[0]); assert all(None not in x and all(math.isfinite(float(v)) for v in x.values()) for x in r); assert all(float(x['gain1'])==.75 and float(x['gain2'])==.75 and float(x['trim'])==.6 and float(x['boost_level'])==.7 for x in r); assert all(float(x['recovery_grid_v_rms_ac'])>1e-9 and float(x['preamp_out_v_rms_ac'])>1e-9 and float(x['power_out_v_rms_ac'])>1e-10 for x in r); print(len(r),'valid renders')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voicing-${{ matrix.mode }}-${{ matrix.voice }}-${{ matrix.smooth }}
+          path: result.csv
