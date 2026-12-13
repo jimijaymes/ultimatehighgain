@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.40 — Intermediate Godzilla cold grid stoppers
+- Vintage Cold 68k to 110k; Modern Cold 33k to 91k (rounded arithmetic midpoints toward the previous 150k). Warm remains 150k. Apply at the actual cold triode in Normal, Boost I and Boost II. Recovery compensation, boost routing, Smooth, Tight and other components unchanged. Target comparable driven distortion to Warm; confirmation requires matched-setting measurements and listening.
+
 ## 0.4.39 — Godzilla cold-voicing grid stoppers
 - Warm retains 150k; Vintage Cold uses 68k; Modern Cold uses 33k at the actual cold triode input in Normal, Boost I and Boost II. Preserve existing recovery compensation (100k Vintage / 220k Modern plate loads), boost triodes, gain locations, peakers, Smooth and Tight routing. Listening and production verification pending.
 
