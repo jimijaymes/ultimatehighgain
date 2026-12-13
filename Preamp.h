@@ -566,8 +566,8 @@ struct Preamp {
  if(godzilla&&(redesign?i==p.count-1:second))sourceR+=joseAdd?100000.:180000.;
 #ifdef UHG_COLD_COMP_AUDIT
  if(godzilla&&joseAdd&&bias==ColdBias::Soldano){
-  // First stage after the cold clipper: Boost I recovery, Boost II boost, Normal recovery.
-  const int next=inserted?3:2;
+  // Makeup only at the final voltage-gain (recovery) triode in all modes.
+  const int next=p.count-1;
   if(i==next){
    if((coldCompTrial==3||coldCompTrial==4)&&(redesign?i==p.count-1:second))sourceR-=100000.;
    if(coldCompTrial==2||coldCompTrial==4)p.stages[i].rp=220e3;
@@ -592,6 +592,12 @@ struct Preamp {
   // No extra early boost pad; Gain 1, Gain 2 and Boost Level regulate stage drive.
   // Linear 1M track, 22k permanent lower resistor; preserve the previous nominal maximum ratios with switched upper resistors. Nonzero floor, nominal 33.34 dB sweep.
   if(fixedRecoveryPot){pos=std::clamp(kongBoostLevel,0.,1.);p.stages[i].potTrackOverride=1e6;p.stages[i].potBottomFixed=22e3;p.stages[i].potTopFixed=lateBoost?(joseAdd?1022e3:1533e3):(joseAdd?0.:255.5e3);}
+#ifdef UHG_COLD_COMP_AUDIT
+  // Boost II's existing 100k added source resistance is before the boost triode,
+  // so do not remove it. Reduce only the recovery pot's fixed upper resistance.
+  if(godzilla&&joseAdd&&bias==ColdBias::Soldano&&lateBoost&&fixedRecoveryPot&&(coldCompTrial==3||coldCompTrial==4))
+   p.stages[i].potTopFixed=511e3;
+#endif
   const bool afterPot=godzilla&&(inserted||kongSmooth>0)?((kongSmooth==1||(inserted&&kongSmooth==0))&&i==(inserted?2:1))||(inserted&&first?false:fixedRecoveryPot||first||second):fixedEarlyPot?true:fixedRecoveryPot?!kongSmooth:(!(inserted&&first)&&((modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first)));
  v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?(postJose&&joseAdd?3:2):((stageMode==-1?1:2)+(inserted?1:0)))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second||fixedRecoveryPot||fixedEarlyPot,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?(joseFront?(i==0?-1:i-1):i):-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:molecular&&i==1&&!low?1./500000.:0.);
  }
