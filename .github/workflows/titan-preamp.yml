@@ -1,7 +1,7 @@
 name: Titan preamp isolation
 on:
   push:
-    branches: [trial/godzilla-titan-ceriatone]
+    branches: [trial/godzilla-titan-ceriatone, trial/godzilla-titan-10nf]
   workflow_dispatch:
 jobs:
   measure:
