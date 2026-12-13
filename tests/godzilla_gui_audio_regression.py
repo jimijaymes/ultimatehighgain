@@ -21,7 +21,7 @@ out=[]
 for i,r in enumerate(new):
  stim=int(r['stimulus']); bm,om,nm=[metrics(z[i],stim) for z in [b,o,n]]
  expected=int(r['voice'])==2 or int(r['tight'])==1
- out.append(dict(**r,expected_change=int(expected),baseline_thd=bm[0],new_thd=nm[0],baseline_imd=bm[1],new_imd=nm[1],rms_delta_db=nm[2]-bm[2],peak_delta_db=nm[3]-bm[3],baseline_null_db=db(rms(n[i]-b[i])/max(rms(b[i]),1e-15)),gui_only_null_db=db(rms(n[i]-o[i])/max(rms(o[i]),1e-15)),baseline_max_abs=float(np.max(np.abs(n[i]-b[i]))),gui_only_max_abs=float(np.max(np.abs(n[i]-o[i]))),baseline_latency=base[i]['latency'],old_latency=old[i]['latency']))
+ out.append(dict(**r,expected_change=int(expected),baseline_h2_dbc=db(spec(b[i])[200]/max(spec(b[i])[100],1e-15)) if stim==0 else 0,new_h2_dbc=db(spec(n[i])[200]/max(spec(n[i])[100],1e-15)) if stim==0 else 0,baseline_thd=bm[0],new_thd=nm[0],baseline_imd=bm[1],new_imd=nm[1],rms_delta_db=nm[2]-bm[2],peak_delta_db=nm[3]-bm[3],baseline_null_db=db(rms(n[i]-b[i])/max(rms(b[i]),1e-15)),gui_only_null_db=db(rms(n[i]-o[i])/max(rms(o[i]),1e-15)),baseline_max_abs=float(np.max(np.abs(n[i]-b[i]))),gui_only_max_abs=float(np.max(np.abs(n[i]-o[i]))),baseline_latency=base[i]['latency'],old_latency=old[i]['latency']))
 with open('regression.csv','w',newline='') as f:
  w=csv.DictWriter(f,fieldnames=list(out[0]));w.writeheader();w.writerows(out)
 for label,rows in [('GUI-only all',out),('Unchanged Warm/Vintage Tight Off',[r for r in out if not r['expected_change']]),('Expected Modern/Tight changes',[r for r in out if r['expected_change']])]:

@@ -29,6 +29,12 @@ class Processor final : public juce::AudioProcessor {
  void loadEmbeddedIR(){cab.loadImpulseResponse(irData.getData(),irData.getSize(),juce::dsp::Convolution::Stereo::yes,juce::dsp::Convolution::Trim::no,0,juce::dsp::Convolution::Normalise::yes);hasIR.store(true);}
  void loadIR(const juce::File& f){juce::AudioFormatManager fm;fm.registerBasicFormats();std::unique_ptr<juce::AudioFormatReader> reader(fm.createReaderFor(f));if(!reader||reader->lengthInSamples<=0)return;juce::MemoryBlock data;if(f.loadFileAsData(data)&&data.getSize()<32*1024*1024){irName=f.getFileName();irData=data;loadEmbeddedIR();}}
  const juce::String getName() const override{return JucePlugin_Name;} bool acceptsMidi() const override{return false;} bool producesMidi() const override{return false;} bool isMidiEffect() const override{return false;} double getTailLengthSeconds() const override{return 2;} int getNumPrograms() override{return 1;} int getCurrentProgram() override{return 0;} void setCurrentProgram(int) override{} const juce::String getProgramName(int) override{return {};} void changeProgramName(int,const juce::String&) override{} bool hasEditor() const override{return true;}
+ struct Editor:juce::AudioProcessorEditor,private juce::Timer {
+ Processor& p;
+ using SA=AP::SliderAttachment;using CA=AP::ComboBoxAttachment;using BA=AP::ButtonAttachment;
+ struct Knob {juce::Label label;juce::Slider slider;std::unique_ptr<SA> attachment;};
+ struct Choice {juce::Label label;juce::ComboBox box;std::unique_ptr<CA> attachment;};
+ struct Toggle {juce::ToggleButton button;std::unique_ptr<BA> attachment;};
  struct AmpPanel final:juce::Component {
   struct Panel {juce::String title;juce::Rectangle<int> bounds;};
   std::vector<Panel> panels;
