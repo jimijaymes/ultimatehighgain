@@ -1,3 +1,6 @@
+#ifndef JucePlugin_Name
+#define JucePlugin_Name "Ultimate High Gain GUI audit"
+#endif
 #include "../Plugin.cpp"
 #include <iostream>
 #include <stdexcept>
