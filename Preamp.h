@@ -560,8 +560,8 @@ struct Preamp {
  if(modernJose&&(first||second)){const int selection=second?kongBright2:brightMode;bright=selection==10?750e-12:selection==9?270e-12:selection==8?1000e-12:selection==5?2700e-12:caps[std::clamp(selection,0,7)];}
  double sourceR=front&&i==0?nominalTriodeSource(100e3,2700.,680e-9):0.; if((model==PreampModel::Peavey5150||coupledJose||stockMarshall||traditional||(model==PreampModel::Jose&&arch==JoseArchitecture::Snorkler))&&i>0&&!(molecular&&low&&i==1)&&!(joseFront&&low&&i==2)){const auto& prev=p.stages[i-1];sourceR=(model==PreampModel::Marshall||model==PreampModel::Jose)?stages[i-1].plateSource(prev):nominalTriodeSource(prev.rp,prev.rk,prev.ck);}
  if(front&&first)sourceR+=1e6; // one 1M series resistor before Gain 1
- if(godzilla&&(redesign?i==p.count-1:second))sourceR+=joseAdd?(i==p.count-1?0.:100000.):180000.;
- // Cold-only makeup stays at recovery; Modern uses a higher plate load.
+ if(godzilla&&(redesign?i==p.count-1:second))sourceR+=joseAdd?100000.:180000.;
+ // Original interstage attenuation restored; Modern retains the higher recovery plate load.
  if(godzilla&&joseAdd&&bias==ColdBias::Soldano&&i==p.count-1)p.stages[i].rp=220e3;
  // Cold voicing selects only the cold triode's dedicated grid stopper; Boost routing unchanged.
  if(godzilla&&joseAdd&&i==(inserted?2:1))p.stages[i].stopR=bias==ColdBias::Soldano?91000.:110000.;
@@ -581,7 +581,7 @@ struct Preamp {
   const bool fixedRecoveryPot=(inserted||lateBoost)&&kongFinal, fixedEarlyPot=false;
   // No extra early boost pad; Gain 1, Gain 2 and Boost Level regulate stage drive.
   // Linear 1M track, 22k permanent lower resistor; preserve the previous nominal maximum ratios with switched upper resistors. Nonzero floor, nominal 33.34 dB sweep.
-  if(fixedRecoveryPot){pos=std::clamp(kongBoostLevel,0.,1.);p.stages[i].potTrackOverride=1e6;p.stages[i].potBottomFixed=22e3;p.stages[i].potTopFixed=lateBoost?(joseAdd?511e3:1533e3):(joseAdd?0.:255.5e3);}
+  if(fixedRecoveryPot){pos=std::clamp(kongBoostLevel,0.,1.);p.stages[i].potTrackOverride=1e6;p.stages[i].potBottomFixed=22e3;p.stages[i].potTopFixed=lateBoost?(joseAdd?1022e3:1533e3):(joseAdd?0.:255.5e3);}
   const bool afterPot=godzilla&&(inserted||kongSmooth>0)?((kongSmooth==1||(inserted&&kongSmooth==0))&&i==(inserted?2:1))||(inserted&&first?false:fixedRecoveryPot||first||second):fixedEarlyPot?true:fixedRecoveryPot?!kongSmooth:(!(inserted&&first)&&((modernJose&&(first||(second&&!(kongSmooth&&kongFinal))))||(molecular&&first)));
  v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||molecular)?(postJose&&joseAdd?3:2):((stageMode==-1?1:2)+(inserted?1:0)))?hbeRail:hbeDriverRail):supply,dt,p.stages[i],pos,bright,first||second||fixedRecoveryPot||fixedEarlyPot,eco,1.,false,revF&&first,(revF||model==PreampModel::RectoMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::RectoMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?(joseFront?(i==0?-1:i-1):i):-1,low,model==PreampModel::Peavey5150&&first,model!=PreampModel::Peavey5150||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::EVHRed,afterPot,feelLoad,modernJose&&first&&kongSmooth?1./470000.:molecular&&i==1&&!low?1./500000.:0.);
  }

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.41 — Restore original Godzilla Cold recovery attenuation
+- Restore the additional 100k series source resistance before Cold recovery in Normal and Boost I. Restore Boost II Cold Boost Level fixed upper resistor from 511k to 1.022M. Retain 220k Modern recovery plate, 100k Vintage recovery plate, 110k Vintage / 91k Modern cold grid stoppers, and unchanged Warm and Boost architectures. No other circuit or control changes.
+
 ## 0.4.40 — Intermediate Godzilla cold grid stoppers
 - Vintage Cold 68k to 110k; Modern Cold 33k to 91k (rounded arithmetic midpoints toward the previous 150k). Warm remains 150k. Apply at the actual cold triode in Normal, Boost I and Boost II. Recovery compensation, boost routing, Smooth, Tight and other components unchanged. Target comparable driven distortion to Warm; confirmation requires matched-setting measurements and listening.
 
