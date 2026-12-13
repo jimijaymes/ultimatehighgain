@@ -1,7 +1,7 @@
-name: Godzilla isolated middle-stage snubber comparison
+name: Godzilla split plate snubber comparison
 on:
   push:
-    branches: [trial/godzilla-smooth-snubbers]
+    branches: [trial/godzilla-split-plate-smooth]
 jobs:
   sweep:
     runs-on: ubuntu-latest
@@ -18,5 +18,5 @@ jobs:
           python -c "import csv,math; r=list(csv.DictReader(open('smooth.csv'))); assert len(r)==156 and all(all(math.isfinite(float(v)) for v in x.values()) and x['finite']=='1' for x in r); print(len(r),'finite renders')"
       - uses: actions/upload-artifact@v4
         with:
-          name: smooth-mode-${{ matrix.mode }}-voice-${{ matrix.voice }}
+          name: split-plate-mode-${{ matrix.mode }}-voice-${{ matrix.voice }}
           path: smooth.csv

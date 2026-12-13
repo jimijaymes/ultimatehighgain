@@ -17,7 +17,7 @@ inline PreampModel resolveRecto(PreampModel m, RectoVoice v){if(m!=PreampModel::
 enum class JoseArchitecture { Legacy, Classic, HBE, Snorkler, Stock, JosePostEQ, Molecular };
 enum class ColdBias { Native, Warm, Modified, Marshall, Cold, Soldano, Custom47k };
 enum class CathodeBypass { Native, Off, Small, Medium, Large };
-struct StageSpec { double rp,rk,ck,cc,rg,atten,peakC; double plateC=0.; double seriesR=-1.,stopR=-1.,gridC=0.,wiperPadR=0.,wiperPadShunt=0.,potTopFixed=0.,potBottomFixed=0.,potTrackOverride=0.; };
+struct StageSpec { double rp,rk,ck,cc,rg,atten,peakC; double plateC=0.; double seriesR=-1.,stopR=-1.,gridC=0.,wiperPadR=0.,wiperPadShunt=0.,potTopFixed=0.,potBottomFixed=0.,potTrackOverride=0.; double plateBypassR=0.; };
 struct PreampSpec { std::array<StageSpec,5> stages; int count; int gainAfter; double slope,ct,cb,cm,clip; };
 // Marshall values are reference-based; other configurations are provisional engineering seeds, not schematic transcriptions.
 inline PreampSpec preampSpec(PreampModel m){
@@ -345,7 +345,18 @@ struct PreampStage { AuditAA aa;
  }
  cath=next;i=solve(vg,cath,true);
  }else cath=i*s.rk;
- double plate=supply-i*s.rp;lastPlate=plate;const double plateTau=s.plateC>0.? (s.rp*62000./(s.rp+62000.))*s.plateC : (s.rk==39000&&s.rp==100000?100000*1e-9:0.);if(plateTau>0.){if(plateFiltered==0)plateFiltered=plate;plateFiltered+=(dt/(dt+plateTau))*(plate-plateFiltered);return plateFiltered;}return plate;
+ double plate=supply-i*s.rp;lastPlate=plate;
+ // Experimental partial plate-load bypass: nominal 62k triode plate impedance.
+ // Preserve DC and total plate resistance. The unbypassed resistor leaves a finite HF shelf.
+ if(s.plateBypassR>0.&&s.plateC>0.&&s.plateBypassR<s.rp){
+  const double r=62000.,rb=s.plateBypassR,rs=s.rp-rb;
+  const double shelf=(rs/(rs+r))/(s.rp/(s.rp+r));
+  const double tau=s.plateC*rb*(rs+r)/(s.rp+r);
+  if(plateFiltered==0.)plateFiltered=plate;
+  plateFiltered+=(dt/(dt+tau))*(plate-plateFiltered);
+  return shelf*plate+(1.-shelf)*plateFiltered;
+ }
+ const double plateTau=s.plateC>0.? (s.rp*62000./(s.rp+62000.))*s.plateC : (s.rk==39000&&s.rp==100000?100000*1e-9:0.);if(plateTau>0.){if(plateFiltered==0)plateFiltered=plate;plateFiltered+=(dt/(dt+plateTau))*(plate-plateFiltered);return plateFiltered;}return plate;
  }
 };
 // AC50 OS/072-inspired circuit, independent implementation. Custom/Hot are provisional modifications.
@@ -655,6 +666,17 @@ struct Preamp {
    const int role=i==0?0:i==p.count-1?3:i==(inserted?2:1)?1:2;
    constexpr double caps[3][2][4]={{{330,220,100,100},{470,330,220,220}},{{470,330,220,220},{680,470,330,330}},{{220,220,220,330},{330,330,330,470}}};
    if(smoothSnubberTrial<=3)p.stages[i].plateC=caps[smoothSnubberTrial-1][kongSmooth==2?1:0][role]*1e-12;
+   else if(smoothSnubberTrial>=9){
+    // Split-plate-inspired trials retain existing total Rp and the recovery circuit.
+    if(role==0&&s.rp>100e3){
+     p.stages[i].plateBypassR=100e3;
+     p.stages[i].plateC=(kongSmooth==1?470.:680.)*1e-12;
+    }
+    if(smoothSnubberTrial>=10&&(role==1||role==2))
+     p.stages[i].plateC=(kongSmooth==1?330.:470.)*1e-12;
+    if(smoothSnubberTrial==11&&(role==1||role==2))
+     p.stages[i].plateC=(kongSmooth==1?470.:680.)*1e-12;
+   }
    else if(role==1||role==2){
     // Isolate the middle voltage stages; never alter input or recovery.
     // Columns: warm/cold, boost. Zero means retain production.
