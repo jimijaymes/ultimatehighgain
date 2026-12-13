@@ -51,6 +51,9 @@ class Processor final : public juce::AudioProcessor {
  };
  AmpLook ampLook;AmpPanel ampPanel;juce::Viewport ampViewport;
  bool controlsInPanel=false;
+ static bool digitalKnob(int i){return i==7||i==9;}
+ static bool digitalChoice(int i){return i==10||i==11||i==47||i==48;}
+ static bool digitalToggle(int i){return i==5;}
  std::array<Knob,29> knobs;std::array<Choice,80> choices;std::array<Toggle,18> toggles;
  juce::TextButton load{"Import IR"}, ampTab{"Amplifier"}, irTab{"Cabinet / IR"}, previous{"<"}, next{">"}, rename{"Rename"}, remove{"Delete"}; juce::ComboBox browser; juce::Array<juce::File> files; bool cabinetPage=false; std::vector<float> spectrum; double graphRate=48000;std::unique_ptr<juce::FileChooser> chooser;
  Editor(Processor& proc):AudioProcessorEditor(proc),p(proc){
@@ -84,11 +87,11 @@ class Processor final : public juce::AudioProcessor {
  auto k=[&](int i){knobs[i].label.setVisible(true);knobs[i].slider.setVisible(true);};
  auto c=[&](int i){choices[i].label.setVisible(true);choices[i].box.setVisible(true);};
  auto t=[&](int i){toggles[i].button.setVisible(true);};
- t(5);
+ t(5);k(7);k(9);for(int i:{10,11,47,48})c(i);
  if(!cabinetPage){
  for(int i:{0,2,4,5,6,7,9})k(i);if(amp!=5){if(!chemistry)k(8);k(3);}if((jose&&!chemistry&&(arch!=4||p.v("Modded 80s extra stage")>.5f))||amp==5)k(1);
  for(int i:{0,1,5,6,10,11,47,48})c(i);t(2);
- if(amp==0){c(2);if(vintage){for(int i=65;i<79;++i)c(i);c(62);t(4);k(1);knobs[8].label.setVisible(false);knobs[8].slider.setVisible(false);}else if(chemistry){c(55);c(56);t(1);t(12);}else{if(hbe)c(53);else c(13);if(jose){if(hbe)c(79);else{c(7);t(0);}c(8);c(9);if(arch==4){t(1);t(15);t(16);c(61);c(62);c(63);}if(hbe){c(45);c(49);c(54);k(14);if(p.v("Godzilla gain stages")>=2.f)k(28);t(10);c(57);c(58);}}else{t(1);t(15);t(16);c(61);c(62);}}}
+ if(amp==0){c(2);if(vintage){for(int i=65;i<79;++i)c(i);c(62);t(4);k(1);knobs[8].label.setVisible(false);knobs[8].slider.setVisible(false);}else if(chemistry){c(55);c(56);t(1);t(12);}else{if(hbe)c(53);else c(13);if(jose){if(hbe)c(79);else{c(7);t(0);}c(8);c(9);if(arch==4){t(1);t(15);t(16);c(61);c(62);c(63);}if(hbe){c(45);c(49);c(54);k(14);k(28);t(10);c(57);c(58);}}else{t(1);t(15);t(16);c(61);c(62);}}}
  if(amp==1){c(7);c(8);c(13);}
  if(amp==2){c(14);c(16);if((int)p.v("American Diamond architecture")==0&&(int)p.v("American Diamond channel")==1&&(int)p.v("American Diamond voicing")==0&&power==2)k(17);c(15);int a=(int)p.v("American Diamond architecture");choices[15].box.changeItemText(1,a==0?"Orange":a==1?"Channel 2":"Channel 3");choices[15].box.changeItemText(2,a==0?"Red":a==1?"Channel 3":"Channel 4");choices[16].box.setItemEnabled(3,a==1);}
  if(amp!=2&&power==6){c(16);choices[16].box.setItemEnabled(3,false);}if(amp==4||power==5)c(4);if(amp==3)for(int i=6;i<10;++i)t(i);
@@ -107,47 +110,63 @@ class Processor final : public juce::AudioProcessor {
  }
  if(cabinetPage){for(int i=18;i<27;++i)k(i);c(59);c(60);t(13);t(14);}
  for(auto* b:{&load,&previous,&next,&rename,&remove})b->setVisible(cabinetPage);browser.setVisible(cabinetPage);
+ const bool boostLevelEnabled=hbe&&p.v("Godzilla gain stages")>=2.f;
+ knobs[28].slider.setEnabled(boostLevelEnabled);knobs[28].label.setEnabled(boostLevelEnabled);knobs[28].slider.setAlpha(boostLevelEnabled?1.f:.35f);knobs[28].label.setAlpha(boostLevelEnabled?1.f:.55f);
+ choices[45].label.setText("Boost mode",juce::dontSendNotification);choices[45].box.changeItemText(1,"Reduced");choices[45].box.changeItemText(2,"Off / Normal");choices[45].box.changeItemText(3,"Boost I");choices[45].box.changeItemText(4,"Boost II");
  choices[5].box.setEnabled(p.v("Link power")<.5f);choices[5].box.setSelectedItemIndex(p.v("Link power")>.5f?power:(int)p.v("Power amp"),juce::dontSendNotification);
  ampTab.setToggleState(!cabinetPage,juce::dontSendNotification);irTab.setToggleState(cabinetPage,juce::dontSendNotification);
- if(controlsInPanel==cabinetPage){juce::Component* dest=cabinetPage?static_cast<juce::Component*>(this):static_cast<juce::Component*>(&ampPanel);for(auto& q:knobs){dest->addChildComponent(q.label);dest->addChildComponent(q.slider);}for(auto& q:choices){dest->addChildComponent(q.label);dest->addChildComponent(q.box);}for(auto& q:toggles)dest->addChildComponent(q.button);controlsInPanel=!cabinetPage;}
+ if(controlsInPanel==cabinetPage){juce::Component* dest=cabinetPage?static_cast<juce::Component*>(this):static_cast<juce::Component*>(&ampPanel);for(int i=0;i<(int)knobs.size();++i){auto& q=knobs[i];auto* d=digitalKnob(i)?static_cast<juce::Component*>(this):dest;d->addChildComponent(q.label);d->addChildComponent(q.slider);}for(int i=0;i<(int)choices.size();++i){auto& q=choices[i];auto* d=digitalChoice(i)?static_cast<juce::Component*>(this):dest;d->addChildComponent(q.label);d->addChildComponent(q.box);}for(int i=0;i<(int)toggles.size();++i){auto* d=digitalToggle(i)?static_cast<juce::Component*>(this):dest;d->addChildComponent(toggles[i].button);}controlsInPanel=!cabinetPage;}
  ampViewport.setVisible(!cabinetPage);resized();repaint();
  }
- void paint(juce::Graphics& g) override {g.fillAll(juce::Colour(0xff171b20));g.setColour(juce::Colour(0xffe2b77b));g.setFont(24.f);g.drawText(juce::String(JucePlugin_Name).toUpperCase(),20,8,getWidth()-40,40,juce::Justification::centredLeft);g.setFont(14.f);if(cabinetPage){auto area=juce::Rectangle<float>(55,200,(float)getWidth()-90,(float)getHeight()-540);g.setColour(juce::Colour(0xff101418));g.fillRect(area);g.setColour(juce::Colours::grey);for(int db=0;db>=-60;db-=10){float y=area.getY()-db*area.getHeight()/60;g.drawHorizontalLine((int)y,area.getX(),area.getRight());g.drawText(juce::String(db),10,(int)y-8,40,16,juce::Justification::centredRight);}for(int f:{20,50,100,200,500,1000,2000,5000,10000,20000}){float x=area.getX()+area.getWidth()*(float)(std::log10(f/20.)/3.);g.drawVerticalLine((int)x,area.getY(),area.getBottom());g.drawText(juce::String(f),(int)x-20,(int)area.getBottom()+4,40,18,juce::Justification::centred);}if(!spectrum.empty()){float peak=*std::max_element(spectrum.begin(),spectrum.end());juce::Path path;for(int i=0;i<(int)area.getWidth();++i){double f=20*std::pow(1000.,i/area.getWidth());double bin=f*32768/graphRate;if(bin>=spectrum.size()-1)break;int k=(int)bin;float mag=spectrum[k]+(spectrum[k+1]-spectrum[k])*(float)(bin-k);float db=juce::Decibels::gainToDecibels(mag/std::max(peak,1e-12f),-60.f);float y=area.getY()-juce::jlimit(-60.f,0.f,db)*area.getHeight()/60;if(i==0)path.startNewSubPath(area.getX()+i,y);else path.lineTo(area.getX()+i,y);}g.setColour(juce::Colour(0xffe2b77b));g.strokePath(path,juce::PathStrokeType(1.5f));}g.drawText(p.irName,20,115,getWidth()-220,30,juce::Justification::centredLeft);return;}}
+ void paint(juce::Graphics& g) override {g.fillAll(juce::Colour(0xff171b20));g.setColour(juce::Colour(0xffe2b77b));g.setFont(24.f);g.drawText(juce::String(JucePlugin_Name).toUpperCase(),20,8,getWidth()-40,40,juce::Justification::centredLeft);g.setColour(juce::Colour(0xff202b33));g.fillRoundedRectangle(12.f,52.f,float(getWidth()-24),108.f,6.f);g.setColour(juce::Colour(0xff4a5b68));g.drawRoundedRectangle(12.f,52.f,float(getWidth()-24),108.f,6.f,1.f);g.setColour(juce::Colour(0xffa9bdcc));g.setFont(juce::FontOptions(12.f,juce::Font::bold));g.drawText("PLUGIN / DIGITAL",24,54,160,19,juce::Justification::centredLeft);g.setFont(14.f);if(cabinetPage){auto area=juce::Rectangle<float>(55,310,(float)getWidth()-90,(float)juce::jmax(80,getHeight()-650));g.setColour(juce::Colour(0xff101418));g.fillRect(area);g.setColour(juce::Colours::grey);for(int db=0;db>=-60;db-=10){float y=area.getY()-db*area.getHeight()/60;g.drawHorizontalLine((int)y,area.getX(),area.getRight());g.drawText(juce::String(db),10,(int)y-8,40,16,juce::Justification::centredRight);}for(int f:{20,50,100,200,500,1000,2000,5000,10000,20000}){float x=area.getX()+area.getWidth()*(float)(std::log10(f/20.)/3.);g.drawVerticalLine((int)x,area.getY(),area.getBottom());g.drawText(juce::String(f),(int)x-20,(int)area.getBottom()+4,40,18,juce::Justification::centred);}if(!spectrum.empty()){float peak=*std::max_element(spectrum.begin(),spectrum.end());juce::Path path;for(int i=0;i<(int)area.getWidth();++i){double f=20*std::pow(1000.,i/area.getWidth());double bin=f*32768/graphRate;if(bin>=spectrum.size()-1)break;int k=(int)bin;float mag=spectrum[k]+(spectrum[k+1]-spectrum[k])*(float)(bin-k);float db=juce::Decibels::gainToDecibels(mag/std::max(peak,1e-12f),-60.f);float y=area.getY()-juce::jlimit(-60.f,0.f,db)*area.getHeight()/60;if(i==0)path.startNewSubPath(area.getX()+i,y);else path.lineTo(area.getX()+i,y);}g.setColour(juce::Colour(0xffe2b77b));g.strokePath(path,juce::PathStrokeType(1.5f));}g.drawText(p.irName,20,215,getWidth()-40,30,juce::Justification::centredLeft);return;}}
  void resized() override {
  ampTab.setBounds(getWidth()-260,12,110,30);irTab.setBounds(getWidth()-145,12,125,30);
- if(cabinetPage){load.setBounds(20,65,110,32);browser.setBounds(140,65,getWidth()-260,32);previous.setBounds(getWidth()-110,65,40,32);next.setBounds(getWidth()-65,65,40,32);rename.setBounds(20,150,90,30);remove.setBounds(120,150,90,30);toggles[5].button.setBounds(getWidth()-180,110,160,30);int y=getHeight()-310,w=getWidth()-40;for(int i=0;i<9;++i){auto r=juce::Rectangle<int>(20+(i%5)*w/5,y+(i/5)*105,w/5,105).reduced(4,0);knobs[18+i].label.setBounds(r.removeFromTop(22));knobs[18+i].slider.setBounds(r);}for(int i=0;i<2;++i){auto r=juce::Rectangle<int>(20+i*w/4,y+210,w/4,52).reduced(4,0);choices[59+i].label.setBounds(r.removeFromTop(20));choices[59+i].box.setBounds(r);}for(int i=0;i<2;++i)toggles[13+i].button.setBounds(20+i*w/2,y+270,w/2,30);return;}
- ampViewport.setBounds(8,55,getWidth()-16,getHeight()-63);
+ // Fixed digital strip: independent of amp, channel, boost or cabinet selection.
+ const int digitalW=getWidth()-48,knobW=86,comboW=(digitalW-2*knobW-12)/4;
+ for(int j=0;j<2;++j){auto& k=knobs[j==0?9:7];auto r=juce::Rectangle<int>(24+j*knobW,74,knobW,82).reduced(4,0);k.label.setBounds(r.removeFromTop(18));k.slider.setBounds(r);}
+ const int digitalChoices[]={10,48,47,11};for(int j=0;j<4;++j){auto& c=choices[digitalChoices[j]];auto r=juce::Rectangle<int>(24+2*knobW+j*comboW,76,comboW,48).reduced(4,0);c.label.setBounds(r.removeFromTop(18));c.box.setBounds(r.removeFromTop(28));}
+ toggles[5].button.setBounds(24+2*knobW,127,180,26);
+ if(cabinetPage){load.setBounds(20,174,110,32);browser.setBounds(140,174,getWidth()-260,32);previous.setBounds(getWidth()-110,174,40,32);next.setBounds(getWidth()-65,174,40,32);rename.setBounds(20,254,90,30);remove.setBounds(120,254,90,30);int y=getHeight()-310,w=getWidth()-40;for(int i=0;i<9;++i){auto r=juce::Rectangle<int>(20+(i%5)*w/5,y+(i/5)*105,w/5,105).reduced(4,0);knobs[18+i].label.setBounds(r.removeFromTop(22));knobs[18+i].slider.setBounds(r);}for(int i=0;i<2;++i){auto r=juce::Rectangle<int>(20+i*w/4,y+210,w/4,52).reduced(4,0);choices[59+i].label.setBounds(r.removeFromTop(20));choices[59+i].box.setBounds(r);}for(int i=0;i<2;++i)toggles[13+i].button.setBounds(20+i*w/2,y+270,w/2,30);return;}
+ ampViewport.setBounds(8,168,getWidth()-16,getHeight()-176);
  const int amp=(int)p.v("Amp"),arch=(int)p.v("British Gold voicing"),ac=(int)p.v("British Diamond architecture");
  const bool vintage=amp==0&&arch==6,hbe=amp==0&&arch==2,chemistry=amp==0&&arch==5,dual=amp==5&&ac==0;
  struct Section {juce::String title;std::vector<int> k,c,t;};
  std::vector<Section> sections;std::array<bool,29> usedK{};std::array<bool,80> usedC{};std::array<bool,18> usedT{};
+ for(int i=0;i<(int)usedK.size();++i)usedK[i]=digitalKnob(i);for(int i=0;i<(int)usedC.size();++i)usedC[i]=digitalChoice(i);for(int i=0;i<(int)usedT.size();++i)usedT[i]=digitalToggle(i);
  auto add=[&](const char* title,std::initializer_list<int> ks,std::initializer_list<int> cs,std::initializer_list<int> ts){
   Section q{title,{},{},{}};for(int i:ks)if(knobs[i].slider.isVisible()&&!usedK[i]){q.k.push_back(i);usedK[i]=true;}for(int i:cs)if(choices[i].box.isVisible()&&!usedC[i]){q.c.push_back(i);usedC[i]=true;}for(int i:ts)if(toggles[i].button.isVisible()&&!usedT[i]){q.t.push_back(i);usedT[i]=true;}if(!q.k.empty()||!q.c.empty()||!q.t.empty())sections.push_back(std::move(q));
  };
  add("AMPLIFIER / CHANNEL",{},{1,2,14,15,16,4,18},{});
  if(dual){
-  add("01   INPUT / NORMAL",{9,0,2,4},{26,30,27,28,29},{});
-  add("02   BRILLIANT CHANNEL",{1,11,12},{31,35,32,33,34,36},{});
+  add("NORMAL CHANNEL",{0,2,4},{26,30,27,28,29},{});
+  add("BRILLIANT CHANNEL",{1,11,12},{31,35,32,33,34,36},{});
  }else if(vintage){
-  add("01   INPUT / NORMAL",{9,0},{65,66},{});
-  add("02   BRIGHT / MIXER",{1},{67,68,69,70,72},{});
-  add("03   TONE STACK",{2,3,4},{71,73},{});
+  add("NORMAL VOLUME",{0},{65,66},{});
+  add("BRIGHT VOLUME",{1},{67},{});
+  add("MIXER / SECOND STAGE",{},{68,69,70,72},{});
+  add("TONE STACK",{2,3,4},{71,73},{});
  }else{
-  add("01   INPUT / FIRST GAIN",{0,9},{hbe?53:13,26,30},{1,10,12});
-  if(amp==5){add("02   CASCADE / DRIVE",{1},{19,20,21,22,46,41,42,23,24,25,39,40,35},{6,7});}
-  else if(hbe){
-   // The two boost positions share controls; position their level and voicing by the actual stage selection.
-   if((int)p.v("Godzilla gain stages")==3){add("02   COLD / WARM STAGE",{1},{45,79,49,8,57,54},{});add("03   BOOST / RECOVERY",{28,14},{9},{});}
-   else{add("02   DRIVE / BOOST",{1,28},{45,79,49,8,57,54},{});add("03   RECOVERY / CLIP",{14},{9},{});}
-  }else if(chemistry){add("02   DRIVE / CLIP",{1},{55,56,8,7},{});}
-  else add("02   DRIVE / RECOVERY",{1},{7,8,9,63,12},{0,6,7,15,16});
-  add(hbe?"04   TONE STACK":"03   TONE STACK",{2,3,4},{58,27,28,29,32,33,34,36},{8,9});
+  add("INPUT / FEEL",{},{},{1,10,12});
+  add("GAIN 1",{0},{hbe?53:13,26,30},{});
+  if(hbe){
+   add("GAIN 2",{1},{49},{});
+   add("STAGE VOICING",{},{79,8,54},{});
+   add("BOOST",{28},{45,57},{});
+   add("RECOVERY / CLIP",{14},{9},{});
+  }else if(amp==5){
+   add("GAIN 2",{1},{19,20,21},{});
+   add("BOOST / DRIVE",{},{22,46,41,42,23,24,25,39,40,35},{6,7});
+  }else if(chemistry){add("DRIVE / CLIP",{1},{55,56,8,7},{});}
+  else{
+   add("GAIN 2",{1},{},{});
+   add("DRIVE / RECOVERY",{},{7,8,9,63,12},{0,6,7,15,16});
+  }
+  add("TONE STACK",{2,3,4},{58,27,28,29,32,33,34,36},{8,9});
  }
  add("MASTER / PHASE INVERTER",{8,6,27},{0,37,77,78},{17});
  add("POWER AMP / VALVES",{},{5,6,50,43,44,17,62,76},{2,3,4});
  add("FEEDBACK / PRESENCE",{5,17,10,13,15,16},{64,51,52,61,74,75},{11});
- add("OUTPUT / CABINET",{7},{},{5});
- add("PROCESSING",{},{10,48,47,11,38},{});
+ add("CIRCUIT OPTIONS",{},{38},{});
  Section misc{"ADDITIONAL CIRCUIT CONTROLS",{},{},{}};for(int i=0;i<(int)knobs.size();++i)if(knobs[i].slider.isVisible()&&!usedK[i])misc.k.push_back(i);for(int i=0;i<(int)choices.size();++i)if(choices[i].box.isVisible()&&!usedC[i])misc.c.push_back(i);for(int i=0;i<(int)toggles.size();++i)if(toggles[i].button.isVisible()&&!usedT[i])misc.t.push_back(i);if(!misc.k.empty()||!misc.c.empty()||!misc.t.empty())sections.push_back(std::move(misc));
  const int width=juce::jmax(100,ampViewport.getWidth()-ampViewport.getScrollBarThickness()-2),gap=10,margin=8;
  const int cols=width>=960?3:2;const int usable=width-2*margin;

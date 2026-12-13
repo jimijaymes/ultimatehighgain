@@ -18,12 +18,13 @@ int main(){
    set("Godzilla gain stages",boost);
    for(int width:{760,1120,1500}){
     e->setSize(width,880);e->cabinetPage=false;e->timerCallback();
-    std::vector<juce::Rectangle<int>> bounds;
-    auto check=[&](juce::Component& c){if(!c.isVisible())return;auto r=c.getBounds();if(c.getParentComponent()!=&e->ampPanel||r.isEmpty()||!e->ampPanel.getLocalBounds().contains(r))throw std::runtime_error("visible control outside panel");for(auto a:bounds)if(a.intersects(r))throw std::runtime_error("overlapping visible controls");bounds.push_back(r);};
+    std::vector<juce::Rectangle<int>> bounds,digitalBounds;
+    auto check=[&](juce::Component& c){if(!c.isVisible())return;auto r=c.getBounds();const bool digital=c.getParentComponent()==e;auto& list=digital?digitalBounds:bounds;auto area=digital?juce::Rectangle<int>(12,52,e->getWidth()-24,108):e->ampPanel.getLocalBounds();if((!digital&&c.getParentComponent()!=&e->ampPanel)||r.isEmpty()||!area.contains(r))throw std::runtime_error("visible control outside panel");for(auto a:list)if(a.intersects(r))throw std::runtime_error("overlapping visible controls");list.push_back(r);};
     for(auto& k:e->knobs){check(k.label);check(k.slider);}for(auto& c:e->choices){check(c.label);check(c.box);}for(auto& t:e->toggles)check(t.button);
-    if(bounds.empty())throw std::runtime_error("empty amplifier editor");
+    if(bounds.empty()||digitalBounds.size()!=13)throw std::runtime_error("empty or incomplete amplifier editor");
+    if(amp==0&&voice==2){if(!e->knobs[28].slider.isVisible()||e->knobs[28].slider.isEnabled()!=(boost>=2))throw std::runtime_error("boost level gating");auto section=[&](juce::Component& c,const juce::String& title){for(const auto& q:e->ampPanel.panels)if(q.title==title&&q.bounds.contains(c.getBounds()))return true;return false;};if(!section(e->knobs[0].slider,"GAIN 1")||!section(e->choices[53].box,"GAIN 1")||!section(e->knobs[1].slider,"GAIN 2")||!section(e->choices[49].box,"GAIN 2")||!section(e->knobs[28].slider,"BOOST")||!section(e->choices[45].box,"BOOST")||!section(e->choices[57].box,"BOOST"))throw std::runtime_error("Godzilla control grouping");}
     ++cases;
-    if(width==1120){auto image=e->ampPanel.createComponentSnapshot(e->ampPanel.getLocalBounds());auto f=output.getChildFile(juce::String("amp-")+juce::String(amp)+"-voice-"+juce::String(voice)+"-boost-"+juce::String(boost)+".png");auto stream=f.createOutputStream();if(stream)juce::PNGImageFormat().writeImageToStream(image,*stream);}
+    if(width==1120){auto image=e->createComponentSnapshot(e->getLocalBounds());auto f=output.getChildFile(juce::String("amp-")+juce::String(amp)+"-voice-"+juce::String(voice)+"-boost-"+juce::String(boost)+".png");auto stream=f.createOutputStream();if(stream)juce::PNGImageFormat().writeImageToStream(image,*stream);}
     e->cabinetPage=true;e->timerCallback();if(e->ampViewport.isVisible()||e->knobs[18].slider.getParentComponent()!=e)throw std::runtime_error("cabinet tab routing");
    }
   }
