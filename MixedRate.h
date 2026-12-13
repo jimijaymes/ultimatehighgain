@@ -18,8 +18,9 @@ struct FIR {
 struct Half {
   FIR f{2}; double z[129]{}; int pos=0;
   Half(){double sum=0;for(int i=-64;i<=64;++i){double w=.42+.5*cos(pi*i/64)+.08*cos(2*pi*i/64);f.h[i+64]=(i?sin(pi*i/2)/(pi*i):.5)*w;sum+=f.h[i+64];}for(auto &v:f.h)v/=sum;}
-  double push(double x,bool output){z[pos]=x;double y=0;if(output){for(int k=1;k<129;k+=2)y+=f.h[k]*z[(pos-k+129)%129];y+=f.h[64]*z[(pos-64+129)%129];}pos=(pos+1)%129;return y;}
-  template<class F> void up(double x,F emit){z[pos]=2*x;double a=f.h[64]*z[(pos-64+129)%129];pos=(pos+1)%129;z[pos]=0;double b=0;for(int k=1;k<129;k+=2)b+=f.h[k]*z[(pos-k+129)%129];pos=(pos+1)%129;emit(a);emit(b);}
+  double oddSum() const {double y=0;if(realtimeOptTrial&8){int j=pos-1;if(j<0)j+=129;for(int k=1;k<129;k+=2){y+=f.h[k]*z[j];j-=2;if(j<0)j+=129;}}else for(int k=1;k<129;k+=2)y+=f.h[k]*z[(pos-k+129)%129];return y;}
+  double push(double x,bool output){z[pos]=x;double y=0;if(output){y=oddSum();y+=f.h[64]*z[(pos-64+129)%129];}pos=(pos+1)%129;return y;}
+  template<class F> void up(double x,F emit){z[pos]=2*x;double a=f.h[64]*z[(pos-64+129)%129];pos=(pos+1)%129;z[pos]=0;double b=oddSum();pos=(pos+1)%129;emit(a);emit(b);}
   template<class F> void down(double a,double b,F emit){push(a,false);emit(push(b,true));}
 };
 struct AP {double x=0,y=0;double tick(double v,double a){double o=a*(v-y)+x;x=v;y=o;return o;}};
