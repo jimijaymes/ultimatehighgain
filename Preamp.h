@@ -655,12 +655,13 @@ struct Preamp {
  if(godzilla&&joseAdd&&i==(inserted?2:1))p.stages[i].stopR=bias==ColdBias::Soldano?91000.:110000.;
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
   // Gain 2 normally precedes the peaker; Smooth moves it ahead of Gain 2 when they share an interstage network.
-  // Three-way Smooth: no Warm/Cold plate overlay; Boost follows its triode role.
+  // Three-way Smooth: common 500pF Warm/Cold plate snubber; Boost follows its triode role.
   if(godzilla&&kongSmooth>0){
    const int role=i==0?0:i==p.count-1?3:i==(inserted?2:1)?1:2;
    if(role==0)p.stages[i].plateC=220e-12;
+   if(role==1&&smoothSnubberTrial==0)p.stages[i].plateC=500e-12; // trial 1: matched control, no added Warm/Cold cap
    if(role==2)p.stages[i].plateC=(kongSmooth==1?470.:680.)*1e-12;
-   if(role==3&&kongSmooth>=2&&smoothSnubberTrial==0)p.stages[i].plateC=(kongSmooth==2?470.:1000.)*1e-12; // trial 1: matched no-added-recovery control
+   if(role==3&&kongSmooth>=2)p.stages[i].plateC=(kongSmooth==2?470.:1000.)*1e-12;
   }
   const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
   const bool kongFinal=modernJose&&i==p.count-1;
