@@ -15,7 +15,7 @@ inline PreampModel resolveRecto(PreampModel m, RectoVoice v){if(m!=PreampModel::
 enum class JoseArchitecture { Legacy, Classic, HBE, Snorkler, Stock, JosePostEQ, Molecular };
 enum class ColdBias { Native, Warm, Modified, Marshall, Cold, Soldano, Custom47k };
 enum class CathodeBypass { Native, Off, Small, Medium, Large };
-struct StageSpec { double rp,rk,ck,cc,rg,atten,peakC; double plateC=0.; double seriesR=-1.,stopR=-1.,gridC=0.,wiperPadR=0.,wiperPadShunt=0.,potTopFixed=0.,potBottomFixed=0.,potTrackOverride=0.; };
+struct StageSpec { double rp,rk,ck,cc,rg,atten,peakC; double plateC=0.; double seriesR=-1.,stopR=-1.,gridC=0.,wiperPadR=0.,wiperPadShunt=0.,potTopFixed=0.,potBottomFixed=0.,potTrackOverride=0.; bool suppressImplicitColdPlate=false; };
 struct PreampSpec { std::array<StageSpec,5> stages; int count; int gainAfter; double slope,ct,cb,cm,clip; };
 // Marshall values are reference-based; other configurations are provisional engineering seeds, not schematic transcriptions.
 inline PreampSpec preampSpec(PreampModel m){
@@ -343,7 +343,7 @@ struct PreampStage { AuditAA aa;
  }
  cath=next;i=solve(vg,cath,true);
  }else cath=i*s.rk;
- double plate=supply-i*s.rp;lastPlate=plate;const double plateTau=s.plateC>0.? (s.rp*62000./(s.rp+62000.))*s.plateC : (s.rk==39000&&s.rp==100000?100000*1e-9:0.);if(plateTau>0.){if(plateFiltered==0)plateFiltered=plate;plateFiltered+=(dt/(dt+plateTau))*(plate-plateFiltered);return plateFiltered;}return plate;
+ double plate=supply-i*s.rp;lastPlate=plate;const double plateTau=s.plateC>0.? (s.rp*62000./(s.rp+62000.))*s.plateC : (s.rk==39000&&s.rp==100000&&!s.suppressImplicitColdPlate?100000*1e-9:0.);if(plateTau>0.){if(plateFiltered==0)plateFiltered=plate;plateFiltered+=(dt/(dt+plateTau))*(plate-plateFiltered);return plateFiltered;}return plate;
  }
 };
 // AC50 OS/072-inspired circuit, independent implementation. Custom/Hot are provisional modifications.
@@ -638,7 +638,7 @@ struct Preamp {
  // Original interstage attenuation restored; Modern retains the higher recovery plate load.
  if(godzilla&&joseAdd&&bias==ColdBias::Soldano&&i==p.count-1)p.stages[i].rp=220e3;
  // Cold voicing selects only the cold triode's dedicated grid stopper; Boost routing unchanged.
- if(godzilla&&joseAdd&&i==(inserted?2:1))p.stages[i].stopR=bias==ColdBias::Soldano?91000.:110000.;
+ if(godzilla&&joseAdd&&i==(inserted?2:1)){p.stages[i].stopR=bias==ColdBias::Soldano?91000.:110000.;p.stages[i].suppressImplicitColdPlate=true;} // Godzilla only: no implicit cold plate filter; explicit Smooth caps still apply
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
   // Gain 2 normally precedes the peaker; Smooth moves it ahead of Gain 2 when they share an interstage network.
   if(modernJose&&kongSmooth&&stageMode!=-1&&i==0)p.stages[i].plateC=470e-12;
