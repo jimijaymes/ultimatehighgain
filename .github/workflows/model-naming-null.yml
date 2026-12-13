@@ -1,0 +1,20 @@
+name: Model naming-only audio null
+on:
+  push:
+    branches: [trial/gui-model-names-0452]
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 4b47fef4adef0f558d8d5a702c7386248fe4a5ca
+          path: baseline
+      - run: |
+          g++ -O3 -std=c++17 -pthread -Ibaseline tests/model_naming_null.cpp -o old
+          g++ -O3 -std=c++17 -pthread -I. tests/model_naming_null.cpp -o new
+          ./old > old.csv
+          ./new > new.csv
+          cmp old.csv new.csv
+          echo "All $(wc -l < new.csv) output samples identical across preamp architectures and power models"
