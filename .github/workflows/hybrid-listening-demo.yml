@@ -1,4 +1,4 @@
-name: 0.4.56 Hybrid listening demo
+name: Boost I Tight Off listening and measurements
 on:
   push:
     branches: [demo/0456-hybrid-listening]
@@ -63,8 +63,8 @@ jobs:
            std::vector<float> x;float v;while(f.read(reinterpret_cast<char*>(&v),4))x.push_back(v);if(x.empty())return 1;
            for(bool titan:{false,true}){
             Engine e;auto& c=e.controls;c.preamp=PreampModel::BritishGold;c.joseArchitecture=BritishGoldArchitecture::Godzilla;c.kongTitan=titan;
-            c.joseStageMode=0;c.joseExtraStage=false;c.joseAdd=true;c.kongHybrid=true;c.joseBias=ColdBias::Marshall;c.joseEra=JoseEra::Open;
-            c.gain=.5;c.joseGain2=.7;c.master=.25;c.bass=c.mid=c.treble=.5;c.brightMode=c.kongBright2=10;c.kongTight=true;c.marshallModern=true;
+            c.joseStageMode=1;c.joseExtraStage=true;c.joseAdd=titan;c.kongHybrid=titan;c.joseBias=ColdBias::Marshall;c.joseEra=JoseEra::Open;
+            c.gain=.5;c.joseGain2=.7;c.master=.25;c.bass=c.mid=c.treble=.5;c.brightMode=c.kongBright2=10;c.kongTight=false;c.marshallModern=true;
             c.presence=.5;c.resonance=.3;e.oversampling=2;e.prepare(48000.);
             for(int i=0;i<48000;++i)e.process(0.);
             std::ofstream o(titan?"titan.f32":"standard.f32",std::ios::binary);
@@ -97,8 +97,29 @@ jobs:
           write('AB-Standard-then-Titan.wav',np.concatenate([m[0],np.zeros(fs//2),m[1]]))
           PY
           python post.py
+      - name: Measure preamp response and distortion with exact requested settings
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          s=Path('preamp_test.cpp').read_text()
+          s=s.replace('c.kongTight=true','c.kongTight=false')
+          s=s[:s.index('int main(){if(int x=originalPreampSmoke())')]+'''
+          int main(){
+           std::cout<<std::setprecision(9)<<"trial,boost,stage,gain,input_peak,signal,hz,rms,peak,fundamental_peak,thd_or_selected_imd_pct,bin1_dbc,bin2_dbc,bin3_dbc,bin4_dbc,bin5_dbc,bin6_dbc,bin7_dbc,bin8_dbc,bin9_dbc,match\\n";
+           for(auto t:trials){if(std::string(t.name)!="Normal"&&std::string(t.name)!="TitanRevised")continue;int stage=t.titan?3:0;
+            for(double gain:{.5,.75}){
+             for(double hz:{80.,100.,150.,200.,300.,400.,500.,700.,800.,1000.,1500.,2000.,3000.,4000.,5000.,6000.})if(int x=probe(t,1,stage,gain,hz,.0001))return x;
+             for(double hz:{100.,400.,1000.,2000.})if(int x=probe(t,1,stage,gain,hz,.05))return x;
+             if(int x=probe(t,1,stage,gain,700.,.05,true))return x;
+            }
+           }return 0;}
+          '''
+          Path('compare.cpp').write_text(s)
+          PY
+          g++ -O3 -std=c++17 -pthread compare.cpp -o compare
+          ./compare | tee audio/measurements.csv
       - uses: actions/upload-artifact@v4
         with:
-          name: Hybrid-Standard-vs-Titan-WAV
+          name: Boost-I-Tight-Off-WAV
           path: audio/
           if-no-files-found: error
