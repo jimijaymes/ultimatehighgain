@@ -668,7 +668,7 @@ struct Preamp {
    if(smoothSnubberTrial<=3)p.stages[i].plateC=caps[smoothSnubberTrial-1][kongSmooth==2?1:0][role]*1e-12;
    else if(smoothSnubberTrial>=9){
     // Split-plate-inspired trials retain existing total Rp and the recovery circuit.
-    if(role==0&&s.rp>100e3){
+    if(role==0&&p.stages[i].rp>100e3){
      p.stages[i].plateBypassR=100e3;
      p.stages[i].plateC=(kongSmooth==1?470.:680.)*1e-12;
     }
