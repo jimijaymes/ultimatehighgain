@@ -166,8 +166,8 @@ class Processor final : public juce::AudioProcessor {
  add("POWER AMP",{},{5,6,50,43,44,17,62,76},{2,3,4});
  add("CLIPPING",{},{9,56,63,12},{});
  const size_t afterLowerRow=sections.size();
- if(hbe)add("INPUT / STAGE VOICING",{},{79,8,54},{1,10,12});
- add("CIRCUIT OPTIONS",{},{38},{});
+ if(hbe)add("ADDITIONAL CIRCUIT CONTROLS",{},{79,8,54},{1,10,12});
+ else add("CIRCUIT OPTIONS",{},{38},{});
  Section misc{"ADDITIONAL CIRCUIT CONTROLS",{},{},{}};for(int i=0;i<(int)knobs.size();++i)if(knobs[i].slider.isVisible()&&!usedK[i])misc.k.push_back(i);for(int i=0;i<(int)choices.size();++i)if(choices[i].box.isVisible()&&!usedC[i])misc.c.push_back(i);for(int i=0;i<(int)toggles.size();++i)if(toggles[i].button.isVisible()&&!usedT[i])misc.t.push_back(i);if(!misc.k.empty()||!misc.c.empty()||!misc.t.empty())sections.push_back(std::move(misc));
  const int width=juce::jmax(100,ampViewport.getWidth()-ampViewport.getScrollBarThickness()-2),gap=10,margin=8;
  const int cols=width>=960?3:2;const int usable=width-2*margin;
@@ -176,8 +176,8 @@ class Processor final : public juce::AudioProcessor {
   const int inner=w-16;int top=y+32;
   auto cell=[&](int slot,int count,int height){const int a=slot%count;return juce::Rectangle<int>(x+8+a*inner/count,top+slot/count*height,(a+1)*inner/count-a*inner/count,height).reduced(4,0);};
   if(!q.k.empty()){const int n=juce::jmin((int)q.k.size(),juce::jmax(1,inner/80));for(int i=0;i<(int)q.k.size();++i){auto r=cell(i,n,110);auto& k=knobs[q.k[i]];k.label.setBounds(r.removeFromTop(19));k.slider.setBounds(r.reduced(0,1).withSizeKeepingCentre(juce::jmin(80,r.getWidth()),89));}top+=((int(q.k.size())+n-1)/n)*110+3;}
-  if(!q.c.empty()){const int n=q.title=="GAIN"&&q.k.size()==2&&inner>=160?2:wide?juce::jmax(1,inner/140):(inner>=255?2:1);for(int i=0;i<(int)q.c.size();++i){auto r=cell(i,n,45);auto& c=choices[q.c[i]];c.label.setBounds(r.removeFromTop(17));c.box.setBounds(r.removeFromTop(26));}top+=((int(q.c.size())+n-1)/n)*45+2;}
-  if(!q.t.empty()){const int n=inner>=276?2:1;for(int i=0;i<(int)q.t.size();++i)toggles[q.t[i]].button.setBounds(cell(i,n,28));top+=((int(q.t.size())+n-1)/n)*28+3;}
+  if(!q.c.empty()){const int n=q.title=="GAIN"&&q.k.size()==2&&inner>=160?2:q.title=="ADDITIONAL CIRCUIT CONTROLS"?juce::jmax(1,juce::jmin(4,inner/200)):wide?juce::jmax(1,inner/140):(inner>=255?2:1);for(int i=0;i<(int)q.c.size();++i){const int ch=q.title=="ADDITIONAL CIRCUIT CONTROLS"?56:45;auto r=cell(i,n,ch);auto& c=choices[q.c[i]];c.label.setBounds(r.removeFromTop(ch==56?22:17));c.box.setBounds(r.removeFromTop(ch==56?30:26));}top+=((int(q.c.size())+n-1)/n)*(q.title=="ADDITIONAL CIRCUIT CONTROLS"?56:45)+2;}
+  if(!q.t.empty()){const bool extra=q.title=="ADDITIONAL CIRCUIT CONTROLS";const int n=extra?juce::jmax(1,juce::jmin(4,inner/200)):(inner>=276?2:1);const int th=extra?34:28;for(int i=0;i<(int)q.t.size();++i)toggles[q.t[i]].button.setBounds(cell(i,n,th));top+=((int(q.t.size())+n-1)/n)*th+3;}
   const int h=top-y+9;ampPanel.panels.push_back({q.title,{x,y,w,h}});return h;
  };
  int y=margin;
