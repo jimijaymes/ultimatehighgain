@@ -650,7 +650,7 @@ struct Preamp {
    if(role==2)p.stages[i].plateC=(kongSmooth==1?470.:680.)*1e-12;
    if(role==3&&kongSmooth>=2)p.stages[i].plateC=(kongSmooth==2?470.:1000.)*1e-12;
   }
-  const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
+  const double feelLoad=modernJose&&first?1./(kongTight?(godzilla?164000.:82000.):10000000.):0.; // Godzilla: halve Tight shunt conductance
   const bool kongFinal=modernJose&&i==p.count-1;
   const bool trimNode=modernJose&&(lateBoost?i==2:kongFinal);
   if(trimNode){const double trim=std::max(1.,2e6*audioPot(kongTrim));p.stages[i].rg=(joseAdd&&!(arch==JoseArchitecture::HBE&&(p.count==3||inserted||lateBoost)&&stageMode!=-1))?1./(1./trim+1./470000.):trim;}

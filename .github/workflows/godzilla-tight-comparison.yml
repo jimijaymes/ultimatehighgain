@@ -1,0 +1,29 @@
+name: Godzilla Tight half conductance comparison
+on:
+  push:
+    branches: [trial/godzilla-soft-tight-listening]
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        revision: [old, new]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        if: matrix.revision == 'old'
+        with:
+          ref: fdbd771a6ebba3adcd36c73914b521f9188ff408
+          path: baseline
+      - run: |
+          if [ "${{ matrix.revision }}" = old ]; then
+            g++ -O3 -std=c++17 -pthread -Ibaseline tests/godzilla_tight_comparison.cpp -o tight-test
+          else
+            g++ -O3 -std=c++17 -pthread -I. tests/godzilla_tight_comparison.cpp -o tight-test
+          fi
+          ./tight-test > tight.csv
+          python -c "import csv,math; r=list(csv.DictReader(open('tight.csv'))); assert len(r)==864 and all(all(math.isfinite(float(v)) for v in x.values()) for x in r)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godzilla-tight-${{ matrix.revision }}
+          path: tight.csv

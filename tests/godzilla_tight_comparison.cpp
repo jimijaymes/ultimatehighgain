@@ -1,0 +1,7 @@
+#include "Amp.h"
+#include <cmath>
+#include <iostream>
+#include <array>
+#include <algorithm>
+using namespace uhg;
+int main(){constexpr double pi=3.141592653589793,fs=48000.,cal=.775*1.4142135623730951/.19952623149688797;constexpr int W=9600,N=4800;std::cout<<"mode,voice,smooth,tight,gain,input,freq,fund,thd,first_grid_fund\n";for(int mode:{0,1,3})for(int voice:{0,2})for(int smooth:{0,1})for(int tight:{0,1})for(double gain:{.5,.8,1.})for(double input:{.015,.15})for(double f:{80.,200.,500.,1000.,3000.,5000.}){Engine e;auto&c=e.controls;c.preamp=PreampModel::Jose;c.joseArchitecture=JoseArchitecture::HBE;c.joseStageMode=mode;c.joseExtraStage=true;c.joseAdd=voice!=0;c.joseBias=voice?ColdBias::Soldano:ColdBias::Native;c.kongSmooth=smooth;c.gain=c.joseGain2=gain;c.kongTrim=.5;c.kongBoostLevel=.2;c.joseEra=JoseEra::Open;c.brightMode=c.kongBright2=10;c.master=.25;c.kongTight=tight;e.oversampling=2;e.prepare(fs);std::array<double,11> re{},im{};double gr=0,gi=0;for(int i=0;i<W+N;i++){double ph=2*pi*f*i/fs,y=e.processPreampOnly(input/cal*std::sin(ph)),g=e.preamp.stages[1].gridHistory;if(!std::isfinite(y)||!std::isfinite(g))return 2;if(i<W)continue;gr+=g*std::cos(ph);gi+=g*std::sin(ph);for(int h=1;h<=10&&h*f<fs/2;h++){re[h]+=y*std::cos(h*ph);im[h]+=y*std::sin(h*ph);}}double fund=std::hypot(re[1],im[1]),hs=0;for(int h=2;h<=10;h++)hs+=re[h]*re[h]+im[h]*im[h];std::cout<<mode<<','<<voice<<','<<smooth<<','<<tight<<','<<gain<<','<<input<<','<<f<<','<<2*fund/N<<','<<100*std::sqrt(hs)/std::max(1e-15,fund)<<','<<2*std::hypot(gr,gi)/N<<'\n';}}
