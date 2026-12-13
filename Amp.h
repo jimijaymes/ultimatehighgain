@@ -48,36 +48,38 @@ struct PresenceNetwork {
  }
 };
 struct Circuit {double B=450, screen=440, primary=1700, load=8, pairs=2, reservoir=50e-6, supplyR=65, screenR=1000, feedbackR=100000, feedbackGround=4700, presenceR=25000, presenceC=100e-9, feedbackTap=4, transformerL=20, leakage=.001, fluxLimit=.65;};
-enum class PowerModel { Marshall, Peavey, RectoVintage, RectoModern, VHT, EVH, MiniRecto, AC30, AC50, SLO };
+enum class PowerModel { BritishGold, AmericanWhite, AmericanDiamondVintage, AmericanDiamondModern, AmericanTight, AmericanWhiteModern, AmericanDiamondMini, BritishDiamond30, BritishDiamond50, AmericanGrey,
+ // Compatibility aliases for historical revision comparison harnesses; do not use in new DSP code.
+ Marshall=BritishGold, Peavey=AmericanWhite, RectoVintage=AmericanDiamondVintage, RectoModern=AmericanDiamondModern, VHT=AmericanTight, EVH=AmericanWhiteModern, MiniRecto=AmericanDiamondMini, AC30=BritishDiamond30, AC50=BritishDiamond50, SLO=AmericanGrey };
 // Provisional architecture seeds; not verified schematic transcriptions.
 inline Circuit powerCircuit(PowerModel m){ Circuit q; switch(m){
-case PowerModel::Peavey: q.B=490;q.screen=475;q.primary=1900;q.feedbackR=39000;q.presenceR=10000;q.presenceC=133e-9;q.reservoir=100e-6;q.supplyR=35;break;
-case PowerModel::RectoVintage: case PowerModel::RectoModern: q.B=460;q.screen=450;q.primary=1900;q.reservoir=100e-6;q.feedbackR=47000;q.supplyR=45;break;
-case PowerModel::VHT: q.B=500;q.screen=480;q.primary=1900;q.feedbackR=33000;q.supplyR=25;q.reservoir=150e-6;break;
-case PowerModel::EVH: q.B=480;q.screen=465;q.primary=1900;q.feedbackR=47000;q.supplyR=35;q.reservoir=100e-6;break;
-case PowerModel::MiniRecto: q.B=433;q.screen=321;q.primary=8000;q.pairs=1;q.reservoir=47e-6;q.supplyR=85;q.screenR=470;break;
-case PowerModel::AC30: q.B=320;q.screen=310;q.primary=4000;q.reservoir=32e-6;q.supplyR=90;q.screenR=100;break;
-case PowerModel::AC50: q.B=440;q.screen=420;q.primary=3400;q.pairs=1;q.feedbackR=56000;q.reservoir=50e-6;break;
-case PowerModel::SLO: q.B=500;q.screen=480;q.primary=1900;q.feedbackR=39000;q.reservoir=100e-6;q.supplyR=35;break;
+case PowerModel::AmericanWhite: q.B=490;q.screen=475;q.primary=1900;q.feedbackR=39000;q.presenceR=10000;q.presenceC=133e-9;q.reservoir=100e-6;q.supplyR=35;break;
+case PowerModel::AmericanDiamondVintage: case PowerModel::AmericanDiamondModern: q.B=460;q.screen=450;q.primary=1900;q.reservoir=100e-6;q.feedbackR=47000;q.supplyR=45;break;
+case PowerModel::AmericanTight: q.B=500;q.screen=480;q.primary=1900;q.feedbackR=33000;q.supplyR=25;q.reservoir=150e-6;break;
+case PowerModel::AmericanWhiteModern: q.B=480;q.screen=465;q.primary=1900;q.feedbackR=47000;q.supplyR=35;q.reservoir=100e-6;break;
+case PowerModel::AmericanDiamondMini: q.B=433;q.screen=321;q.primary=8000;q.pairs=1;q.reservoir=47e-6;q.supplyR=85;q.screenR=470;break;
+case PowerModel::BritishDiamond30: q.B=320;q.screen=310;q.primary=4000;q.reservoir=32e-6;q.supplyR=90;q.screenR=100;break;
+case PowerModel::BritishDiamond50: q.B=440;q.screen=420;q.primary=3400;q.pairs=1;q.feedbackR=56000;q.reservoir=50e-6;break;
+case PowerModel::AmericanGrey: q.B=500;q.screen=480;q.primary=1900;q.feedbackR=39000;q.reservoir=100e-6;q.supplyR=35;break;
 default: break;}return q;}
-inline bool nativeDepth(PowerModel m,EVHVoice voice){return m==PowerModel::VHT||m==PowerModel::Peavey||m==PowerModel::SLO||(m==PowerModel::EVH&&(voice==EVHVoice::BlueEL34||voice==EVHVoice::BlueStealth||voice==EVHVoice::RedStealth));}
-inline Tube nativeTube(PowerModel m){switch(m){case PowerModel::VHT:return Tube::KT88;case PowerModel::AC30:case PowerModel::MiniRecto:return Tube::EL84;case PowerModel::Peavey:case PowerModel::RectoVintage:case PowerModel::RectoModern:case PowerModel::EVH:case PowerModel::SLO:return Tube::L6;default:return Tube::EL34;}}
+inline bool nativeDepth(PowerModel m,AmericanWhiteModernVoice voice){return m==PowerModel::AmericanTight||m==PowerModel::AmericanWhite||m==PowerModel::AmericanGrey||(m==PowerModel::AmericanWhiteModern&&(voice==AmericanWhiteModernVoice::EL34Blue||voice==AmericanWhiteModernVoice::CovertBlue||voice==AmericanWhiteModernVoice::CovertRed));}
+inline Tube nativeTube(PowerModel m){switch(m){case PowerModel::AmericanTight:return Tube::KT88;case PowerModel::BritishDiamond30:case PowerModel::AmericanDiamondMini:return Tube::EL84;case PowerModel::AmericanWhite:case PowerModel::AmericanDiamondVintage:case PowerModel::AmericanDiamondModern:case PowerModel::AmericanWhiteModern:case PowerModel::AmericanGrey:return Tube::L6;default:return Tube::EL34;}}
 // plate1, plate2, total cathode/tail resistance, bias resistor, output coupling, branch grid leak, grid stopper.
 // EVH 100W values remain provisional pending original power-board schematic.
 inline PhaseInverterSpec inverterSpec(PowerModel m){switch(m){
-case PowerModel::Marshall:return {82000,100000,10470,470,22e-9,220000,5600};
-case PowerModel::Peavey:return {82000,100000,10470,470,47e-9,220000,2200};
-case PowerModel::RectoVintage:return {82000,100000,10470,470,100e-9,220000,1500};
-case PowerModel::RectoModern:return {82000,100000,10470,470,100e-9,220000,1500};
-case PowerModel::EVH:return {82000,100000,10470,470,47e-9,220000,1500};
-case PowerModel::SLO:return {82000,100000,10470,470,47e-9,220000,2200};
-case PowerModel::AC30:return {100000,100000,48200,1200,150e-9,220000,1500};
-case PowerModel::MiniRecto:return {82000,120000,10470,470,47e-9,220000,1500};
-case PowerModel::VHT:return {82000,100000,10470,470,100e-9,220000,2200};
-case PowerModel::AC50:return {82000,100000,10470,470,22e-9,220000,5600};
+case PowerModel::BritishGold:return {82000,100000,10470,470,22e-9,220000,5600};
+case PowerModel::AmericanWhite:return {82000,100000,10470,470,47e-9,220000,2200};
+case PowerModel::AmericanDiamondVintage:return {82000,100000,10470,470,100e-9,220000,1500};
+case PowerModel::AmericanDiamondModern:return {82000,100000,10470,470,100e-9,220000,1500};
+case PowerModel::AmericanWhiteModern:return {82000,100000,10470,470,47e-9,220000,1500};
+case PowerModel::AmericanGrey:return {82000,100000,10470,470,47e-9,220000,2200};
+case PowerModel::BritishDiamond30:return {100000,100000,48200,1200,150e-9,220000,1500};
+case PowerModel::AmericanDiamondMini:return {82000,120000,10470,470,47e-9,220000,1500};
+case PowerModel::AmericanTight:return {82000,100000,10470,470,100e-9,220000,2200};
+case PowerModel::BritishDiamond50:return {82000,100000,10470,470,22e-9,220000,5600};
 }return {};}
 // Standard and Light share the optimized numerical baseline. light identifies the experimental Light mode only.
-struct Controls {double kongBoostLevel=.5;VintageControls vintage;bool ppimv=false;double ppimvLevel=1.;double orangePresence=.5;bool marshallModern=false,modernDeep=false,modernPunchy=false;double modernNfb=.75,modernPresenceC=100e-9,modernResonanceC=4.7e-9,modernResonance=.3;bool nonlinearPowerGrid=true;bool kongTight=true;int kongSlope=0;int kongSmooth=0;bool kongLowHT=false,kongCrunch=false;double kongTrim=.67;int kongBright2=8;bool uniformMaster=false;unsigned powerTrial=0;int joseStageMode=2;bool stockGainPlus=false,stockV2Boost=false;int stockNfb=0;int stockHT=0;bool joseCoupledClip=false;bool joseAdd=false,marshallLow=false,ac50Modern=false,ac50Hundred=false;AC50Controls ac50;bool vhtBuffered=true;bool vhtCathodyne=true;bool vhtReferenceNetwork=false;double vhtGain=32.;double ac30CathodeR=47.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool maxAccuracy=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::Marshall;double ac50Damping=.5,resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::Marshall; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; JoseArchitecture joseArchitecture=JoseArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; RectoVoice rectoVoice=RectoVoice::EarlyRed; EVHVoice evhVoice=EVHVoice::Blue;};
+struct Controls {double kongBoostLevel=.5;VintageControls vintage;bool ppimv=false;double ppimvLevel=1.;double orangePresence=.5;bool marshallModern=false,modernDeep=false,modernPunchy=false;double modernNfb=.75,modernPresenceC=100e-9,modernResonanceC=4.7e-9,modernResonance=.3;bool nonlinearPowerGrid=true;bool kongTight=true;int kongSlope=0;int kongSmooth=0;int midBoost=0;bool kongHybrid=false;bool kongLowHT=false,kongCrunch=false,kongTitan=false;double kongTrim=.67;int kongBright2=8;bool uniformMaster=false;unsigned powerTrial=0;int joseStageMode=2;bool stockGainPlus=false,stockV2Boost=false;int stockNfb=0;int stockHT=0;bool joseCoupledClip=false;bool joseAdd=false,marshallLow=false,ac50Modern=false,ac50Hundred=false;AC50Controls ac50;bool vhtBuffered=true;bool vhtCathodyne=true;bool vhtReferenceNetwork=false;double vhtGain=32.;double ac30CathodeR=47.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool maxAccuracy=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::BritishGold;double ac50Damping=.5,resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::BritishGold80s; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; BritishGoldArchitecture joseArchitecture=BritishGoldArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; AmericanDiamondVoice rectoVoice=AmericanDiamondVoice::EarlyRed; AmericanWhiteModernVoice evhVoice=AmericanWhiteModernVoice::Blue;};
 struct Triode {
  double cap=0, blocking=0;
  double process(double input,double dt,double supply,double cathodeR){
@@ -106,23 +108,23 @@ template<bool LightSolver> struct EngineImpl {
  unsigned long long auditFeedbackCalls=0,auditFeedbackExhausted=0; double auditPiInput=0.,auditPreampVolts=0.,auditPiA=0.,auditPiB=0.;
  double testCath=10.,testScreen=310.,testSupply=320.,testGrid1=0.,testGrid2=0.,testPrimaryResidual=0.,testScreenResidual=0.;
 #endif
- struct Prepared {double dt=0;PowerModel model=PowerModel::Marshall;bool tubeRect=false,spongy=false,valid=false;double target=0;double invRatio,magStep,invFlux,capG,invG,coilG,invDen,indStep,rs,supplyStep,invSupplyR,screenAlpha,feedbackScale,reflectedZ,screenDrop,cathDen;PhaseInverterSpec ps;double cutA=0,cutDen=0,modernAlpha=0,outputAlpha=0;double presence=-1,modernGain=0,presenceR=0;Tube tube=Tube::EL34;bool tubeValid=false;TubeData tubeData{};double share=0,ref=0,u0=0,plateRef=0,plateSlopeDen=0,outputDen=0,magDen=0;}; Prepared coeff{};
- AuditAA auditInput,auditOutput; Circuit circuit; Controls controls; int oversampling=1; double fs=48000,dt=1./48000; Preamp preamp; VintagePreamp vintagePreamp; AC50Preamp ac50Preamp; PhaseInverter pi; double piSupplyNode=0., rectoPiInputCap=0., rectoFilterA=0., rectoFilterB=0.; GridCoupling grid1,grid2; double magI=0; PresenceNetwork presenceNet; double supply=450, screen=440,bias=-40, fb=0,fbLow=0,flux=0,leak=0,capV=0,indI=0,coilI=0, bassZ=0,trebleZ=0, prev=0,gridBlock=0; double sagCurrentSum=0, sagScreenSum=0; int sagCount=0; double debugPreamp=0; double outputDC=0; double screenEstimate1=440,screenEstimate2=440; double measuredPlate1=0,measuredPlate2=0,measuredScreen=0; double peakPlate=0,cathodeV=0,cutState=0,modernState=0; Tube active=Tube::EL34; bool ready=false,activeAC50Hundred=false,activeAC50Modern=false,activeRevF=false,activeChupa=false,activeMolecular=false; PowerModel activePower=PowerModel::Marshall;int activeStockHT=0;bool activeVintage50=false;
- PowerModel selectedPower() const {if(!controls.linkPower)return controls.power; switch(controls.preamp){case PreampModel::AC50:return PowerModel::AC50;case PreampModel::Peavey5150:return PowerModel::Peavey;case PreampModel::DualRectifier:return rectoModern(controls.rectoVoice)?PowerModel::RectoModern:PowerModel::RectoVintage;case PreampModel::VHT:return PowerModel::VHT;case PreampModel::EVH5150III:return PowerModel::EVH;default:return PowerModel::Marshall;}}
+ struct Prepared {double dt=0;PowerModel model=PowerModel::BritishGold;bool tubeRect=false,spongy=false,valid=false;double target=0;double invRatio,magStep,invFlux,capG,invG,coilG,invDen,indStep,rs,supplyStep,invSupplyR,screenAlpha,feedbackScale,reflectedZ,screenDrop,cathDen;PhaseInverterSpec ps;double cutA=0,cutDen=0,modernAlpha=0,outputAlpha=0;double presence=-1,modernGain=0,presenceR=0;Tube tube=Tube::EL34;bool tubeValid=false;TubeData tubeData{};double share=0,ref=0,u0=0,plateRef=0,plateSlopeDen=0,outputDen=0,magDen=0;}; Prepared coeff{};
+ AuditAA auditInput,auditOutput; Circuit circuit; Controls controls; int oversampling=1; double fs=48000,dt=1./48000; Preamp preamp; VintagePreamp vintagePreamp; AC50Preamp ac50Preamp; PhaseInverter pi; double piSupplyNode=0., rectoPiInputCap=0., rectoFilterA=0., rectoFilterB=0.; GridCoupling grid1,grid2; double magI=0; PresenceNetwork presenceNet; double supply=450, screen=440,bias=-40, fb=0,fbLow=0,flux=0,leak=0,capV=0,indI=0,coilI=0, bassZ=0,trebleZ=0, prev=0,gridBlock=0; double sagCurrentSum=0, sagScreenSum=0; int sagCount=0; double debugPreamp=0; double outputDC=0; double screenEstimate1=440,screenEstimate2=440; double measuredPlate1=0,measuredPlate2=0,measuredScreen=0; double peakPlate=0,cathodeV=0,cutState=0,modernState=0; Tube active=Tube::EL34; bool ready=false,activeAC50Hundred=false,activeAC50Modern=false,activeRevF=false,activeChupa=false,activeChemistry=false; PowerModel activePower=PowerModel::BritishGold;int activeStockHT=0;bool activeVintage50=false;
+ PowerModel selectedPower() const {if(!controls.linkPower)return controls.power; switch(controls.preamp){case PreampModel::BritishDiamond:return PowerModel::BritishDiamond50;case PreampModel::AmericanWhite:return PowerModel::AmericanWhite;case PreampModel::AmericanDiamond:return rectoModern(controls.rectoVoice)?PowerModel::AmericanDiamondModern:PowerModel::AmericanDiamondVintage;case PreampModel::AmericanTight:return PowerModel::AmericanTight;case PreampModel::AmericanWhiteModern:return PowerModel::AmericanWhiteModern;default:return PowerModel::BritishGold;}}
 
- bool molecularVoice() const {return controls.preamp==PreampModel::Jose&&controls.joseArchitecture==JoseArchitecture::Molecular;}
- bool molecularPower() const {return molecularVoice()&&controls.linkPower&&selectedPower()==PowerModel::Marshall;}
- bool miniModern() const {return selectedPower()==PowerModel::MiniRecto&&rectoModern(controls.rectoVoice);}
- bool chupaVoice() const {return controls.preamp==PreampModel::Jose&&controls.joseArchitecture==JoseArchitecture::HBE&&controls.kongLowHT;}
- bool chupaPower() const {return chupaVoice()&&controls.linkPower&&selectedPower()==PowerModel::Marshall;}
+ bool chemistryVoice() const {return controls.preamp==PreampModel::BritishGold&&controls.joseArchitecture==BritishGoldArchitecture::Chemistry;}
+ bool chemistryPower() const {return chemistryVoice()&&controls.linkPower&&selectedPower()==PowerModel::BritishGold;}
+ bool miniModern() const {return selectedPower()==PowerModel::AmericanDiamondMini&&rectoModern(controls.rectoVoice);}
+ bool chupaVoice() const {return controls.preamp==PreampModel::BritishGold&&controls.joseArchitecture==BritishGoldArchitecture::Godzilla&&controls.kongLowHT;}
+ bool chupaPower() const {return chupaVoice()&&controls.linkPower&&selectedPower()==PowerModel::BritishGold;}
  static constexpr double chupaRatio=325./350.;
  void prepare(double rate){fs=rate;dt=1/(oversampling*fs);reset();}
  void reset(){auditInput={};auditOutput={};sagCurrentSum=sagScreenSum=0;sagCount=0;preamp={};vintagePreamp={};ac50Preamp={};pi={};piSupplyNode=0.;rectoPiInputCap=rectoFilterA=rectoFilterB=0.;grid1={};grid2={};magI=0;presenceNet={};supply=circuit.B;screen=circuit.screen;fb=fbLow=flux=leak=capV=indI=coilI=bassZ=trebleZ=prev=gridBlock=peakPlate=0;active=controls.tube;outputDC=cathodeV=cutState=modernState=0;ready=false;economyLow=economyHigh=economyCap=economyInd=economyCoil=0;}
  // Provisional EL84 local rail conditioning; native EL84 hosts remain unchanged.
- double el84PlateDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::AC30&&m!=PowerModel::MiniRecto?std::max(0.,q.B-350.):0.;}
- double el84ScreenDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::AC30&&m!=PowerModel::MiniRecto?std::max(0.,q.screen-330.):0.;}
+ double el84PlateDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::BritishDiamond30&&m!=PowerModel::AmericanDiamondMini?std::max(0.,q.B-350.):0.;}
+ double el84ScreenDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::BritishDiamond30&&m!=PowerModel::AmericanDiamondMini?std::max(0.,q.screen-330.):0.;}
  // Provisional native idle dissipation targets; validate against revision-specific bench data.
- double nativeBiasFraction(PowerModel m) const {switch(m){case PowerModel::Peavey:return .35;case PowerModel::RectoVintage:case PowerModel::RectoModern:return .45;case PowerModel::VHT:return .50;case PowerModel::EVH:return .50;case PowerModel::MiniRecto:return .55;case PowerModel::AC50:return .60;case PowerModel::SLO:return .55;default:return .60;}}
+ double nativeBiasFraction(PowerModel m) const {switch(m){case PowerModel::AmericanWhite:return .35;case PowerModel::AmericanDiamondVintage:case PowerModel::AmericanDiamondModern:return .45;case PowerModel::AmericanTight:return .50;case PowerModel::AmericanWhiteModern:return .50;case PowerModel::AmericanDiamondMini:return .55;case PowerModel::BritishDiamond50:return .60;case PowerModel::AmericanGrey:return .55;default:return .60;}}
  double biasFor(TubeData t,double v,double s){double lo=-200,hi=0;double target=std::min(t.idle,.65*t.rating/std::max(1.,v));for(int i=0;i<32;++i){double m=(lo+hi)*.5;if(plate(t,v,m,s)>target)hi=m;else lo=m;}return (lo+hi)*.5;}
  double nativeFixedBias(PowerModel m,Tube chosen,TubeData t,const Circuit& q,double target){
   double lo=-200.,hi=0.;
@@ -132,14 +134,14 @@ template<bool LightSolver> struct EngineImpl {
     double vs=(sl+sh)*.5;ip=.5*ip+.5*plate(t,vp,vg,vs);is=.5*is+.5*screenCurrent(t,vp,vg,vs);b=.5*b+.5*std::clamp(target-q.supplyR*(2*q.pairs*(ip+is)+.008),target*.45,target);
    }
    double watts=ip*std::max(1.,b-el84PlateDrop(m,chosen,q));// AC50 Mk III reference: 2.2 V across each 47 ohm cathode sense resistor (plate + screen current).
-   const bool ac50EL34=m==PowerModel::AC50&&chosen==Tube::EL34;
+   const bool ac50EL34=m==PowerModel::BritishDiamond50&&chosen==Tube::EL34;
    // Modern is a proposed cooler fixed-bias variant of the same cathode-sense circuit.
    const double ac50SenseTarget=controls.ac50Modern?1.8:2.2;
    if(ac50EL34?(ip+is>ac50SenseTarget/47.):(watts>nativeBiasFraction(m)*t.rating))hi=vg;else lo=vg;
   }return (lo+hi)*.5;
  }
  mutable bool railValid=false,railSpongy=false,railRect=false;
- mutable PreampModel railModel=PreampModel::Marshall;
+ mutable PreampModel railModel=PreampModel::BritishGold80s;
  mutable double railValue=0.;
  bool rectoSupplySelected() const {
  const auto p=resolveRecto(controls.preamp,controls.rectoVoice);
@@ -149,44 +151,44 @@ template<bool LightSolver> struct EngineImpl {
  return isRecto(p);
 #endif
  }
- bool stockVoice() const {return controls.preamp==PreampModel::Marshall||(controls.preamp==PreampModel::Jose&&(controls.joseArchitecture==JoseArchitecture::Stock||controls.joseArchitecture==JoseArchitecture::JosePostEQ));}
+ bool stockVoice() const {return controls.preamp==PreampModel::BritishGold80s||(controls.preamp==PreampModel::BritishGold&&(controls.joseArchitecture==BritishGoldArchitecture::BritishGold80s||controls.joseArchitecture==BritishGoldArchitecture::Jose));}
  double stockB() const {return controls.stockHT==2?380.:470.;}
- double stockPreampCurrent() const {if(controls.vintage.enabled)return vintagePreamp.current+vintagePreamp.driver.current+vintagePreamp.tri[0].current+vintagePreamp.tri[1].current;return preamp.hbeFollowerCurrent+preamp.stages[0].lastCurrent+preamp.stages[1].lastCurrent+preamp.stages[2].lastCurrent+((controls.preamp==PreampModel::Jose&&controls.joseArchitecture==JoseArchitecture::JosePostEQ&&controls.joseAdd)?preamp.stages[3].lastCurrent:0.);}
+ double stockPreampCurrent() const {if(controls.vintage.enabled)return vintagePreamp.current+vintagePreamp.driver.current+vintagePreamp.tri[0].current+vintagePreamp.tri[1].current;return preamp.godzillaFollowerCurrent+preamp.stages[0].lastCurrent+preamp.stages[1].lastCurrent+preamp.stages[2].lastCurrent+((controls.preamp==PreampModel::BritishGold&&controls.joseArchitecture==BritishGoldArchitecture::Jose&&controls.joseAdd)?preamp.stages[3].lastCurrent:0.);}
  double preampSupply() const {
  if(stockVoice()&&controls.stockHT!=0){
-  if(controls.linkPower&&selectedPower()==PowerModel::Marshall&&activeStockHT==controls.stockHT&&piSupplyNode>0.)return piSupplyNode;
+  if(controls.linkPower&&selectedPower()==PowerModel::BritishGold&&activeStockHT==controls.stockHT&&piSupplyNode>0.)return piSupplyNode;
   return std::max(50.,(stockB()-10.)*(controls.spongy?.85:1.)-(controls.tubeRect?20.:0.)-10000.*(.002+stockPreampCurrent()));
  }
- if(controls.preamp==PreampModel::Marshall||(controls.preamp==PreampModel::Jose&&(controls.joseArchitecture==JoseArchitecture::Stock||controls.joseArchitecture==JoseArchitecture::JosePostEQ||controls.joseArchitecture==JoseArchitecture::HBE||controls.joseArchitecture==JoseArchitecture::Molecular))){
-  if(molecularVoice()){if(molecularPower()&&piSupplyNode>0.)return piSupplyNode;return powerCircuit(PowerModel::Marshall).B*.84*(360./350.)+(22000.-13300.)*.002;}
-  if(!chupaVoice())return piSupplyNode>0.?piSupplyNode:powerCircuit(PowerModel::Marshall).B*.84;
+ if(controls.preamp==PreampModel::BritishGold80s||(controls.preamp==PreampModel::BritishGold&&(controls.joseArchitecture==BritishGoldArchitecture::BritishGold80s||controls.joseArchitecture==BritishGoldArchitecture::Jose||controls.joseArchitecture==BritishGoldArchitecture::Godzilla||controls.joseArchitecture==BritishGoldArchitecture::Chemistry))){
+  if(chemistryVoice()){if(chemistryPower()&&piSupplyNode>0.)return piSupplyNode;return powerCircuit(PowerModel::BritishGold).B*.84*(360./350.)+(22000.-13300.)*.002;}
+  if(!chupaVoice())return piSupplyNode>0.?piSupplyNode:powerCircuit(PowerModel::BritishGold).B*.84;
   // Preamp-only and mixed-rate handoff use nominal PI rail; connected single-engine path uses live lower HT.
   if(chupaPower()&&piSupplyNode>0.)return piSupplyNode;
   // 325/350 secondary ratio, plus the smaller PI feed drop (2x5k1 vs model's 22k); 2mA nominal PI load.
-  return powerCircuit(PowerModel::Marshall).B*.84*chupaRatio+(22000.-10200.)*.002;
+  return powerCircuit(PowerModel::BritishGold).B*.84*chupaRatio+(22000.-10200.)*.002;
  }
  if(rectoSupplySelected()){
- const auto q=powerCircuit(PowerModel::RectoVintage);
- const bool later=resolveRecto(controls.preamp,controls.rectoVoice)==PreampModel::RectoMulti;
+ const auto q=powerCircuit(PowerModel::AmericanDiamondVintage);
+ const bool later=resolveRecto(controls.preamp,controls.rectoVoice)==PreampModel::AmericanDiamondMulti;
  return (later?471.:q.screen)*(controls.spongy?.85:1.)-(controls.tubeRect?20.:0.);
  }
  if(railValid&&railModel==controls.preamp&&railSpongy==controls.spongy&&railRect==controls.tubeRect)return railValue;
  // Independent nominal preamp rail; preserve native family voltage anchors.
- PowerModel native=PowerModel::Marshall;
+ PowerModel native=PowerModel::BritishGold;
  switch(controls.preamp){
- case PreampModel::AC50:native=PowerModel::AC50;break;
- case PreampModel::Peavey5150:native=PowerModel::Peavey;break;
- case PreampModel::RectoOrange:case PreampModel::RectoRed:case PreampModel::RectoMulti:case PreampModel::DualRectifier:native=PowerModel::RectoVintage;break;
- case PreampModel::VHT:native=PowerModel::VHT;break;
- case PreampModel::EVHBlue:case PreampModel::EVHRed:case PreampModel::EVH5150III:native=PowerModel::EVH;break;
+ case PreampModel::BritishDiamond:native=PowerModel::BritishDiamond50;break;
+ case PreampModel::AmericanWhite:native=PowerModel::AmericanWhite;break;
+ case PreampModel::AmericanDiamondOrange:case PreampModel::AmericanDiamondRed:case PreampModel::AmericanDiamondMulti:case PreampModel::AmericanDiamond:native=PowerModel::AmericanDiamondVintage;break;
+ case PreampModel::AmericanTight:native=PowerModel::AmericanTight;break;
+ case PreampModel::AmericanWhiteModernBlue:case PreampModel::AmericanWhiteModernRed:case PreampModel::AmericanWhiteModern:native=PowerModel::AmericanWhiteModern;break;
  default:break;
  }
  railModel=controls.preamp;railSpongy=controls.spongy;railRect=controls.tubeRect;railValid=true;
  return railValue=(powerCircuit(native).B*(controls.spongy?.85:1.)-(controls.tubeRect?20.:0.))*(isRecto(controls.preamp)?.90:.65);
  }
 
- double step(double x, bool externalPreamp=false, bool handoffOnly=false){realtimeOptTrial=15u;stageOptTrial=7u;topologyOptTrial=controls.maxAccuracy?7u:15u;auto m=selectedPower();const bool chupa=chupaPower(),molecular=molecularPower();const int stockHT=(stockVoice()&&controls.linkPower&&m==PowerModel::Marshall)?controls.stockHT:0;const bool hundred=m==PowerModel::AC50&&controls.ac50Hundred;const bool modern=m==PowerModel::AC50&&controls.ac50Modern;const bool revF=(m==PowerModel::RectoVintage||m==PowerModel::RectoModern)&&controls.preamp==PreampModel::DualRectifier&&resolveRecto(controls.preamp,controls.rectoVoice)!=PreampModel::RectoMulti;const bool vintage50=controls.vintage.enabled&&controls.linkPower&&m==PowerModel::Marshall&&controls.vintage.fifty;if(vintage50!=activeVintage50||m!=activePower||hundred!=activeAC50Hundred||modern!=activeAC50Modern||revF!=activeRevF||chupa!=activeChupa||molecular!=activeMolecular||stockHT!=activeStockHT){circuit=powerCircuit(m);activeVintage50=vintage50;if(vintage50){circuit.pairs=1;circuit.primary=3400.;circuit.supplyR=130.;}activeStockHT=stockHT;if(stockHT){circuit.B=stockB();circuit.screen=circuit.B-10.;}activeMolecular=molecular;if(molecular){circuit.B*=360./350.;circuit.screen*=360./350.;} /* Same Godzilla output stage, Molecular 100W secondary reference. */ if(chupa){circuit.B*=chupaRatio;circuit.screen*=chupaRatio;}activeChupa=chupa;if(revF){circuit.primary=2000.;circuit.feedbackTap=8.;}activeRevF=revF;if(hundred){circuit.pairs=2;circuit.primary=1700.;circuit.reservoir=100e-6;circuit.supplyR=32.5;}activePower=m;activeAC50Hundred=hundred;activeAC50Modern=modern;reset();coeff.valid=false;}auto &q=circuit;
- if((m==PowerModel::RectoVintage||m==PowerModel::RectoModern)&&(controls.powerTrial&512)){q.B=475.;q.screen=471.;}
+ double step(double x, bool externalPreamp=false, bool handoffOnly=false){realtimeOptTrial=15u;stageOptTrial=7u;topologyOptTrial=controls.maxAccuracy?7u:15u;auto m=selectedPower();const bool chupa=chupaPower(),chemistry=chemistryPower();const int stockHT=(stockVoice()&&controls.linkPower&&m==PowerModel::BritishGold)?controls.stockHT:0;const bool hundred=m==PowerModel::BritishDiamond50&&controls.ac50Hundred;const bool modern=m==PowerModel::BritishDiamond50&&controls.ac50Modern;const bool revF=(m==PowerModel::AmericanDiamondVintage||m==PowerModel::AmericanDiamondModern)&&controls.preamp==PreampModel::AmericanDiamond&&resolveRecto(controls.preamp,controls.rectoVoice)!=PreampModel::AmericanDiamondMulti;const bool vintage50=controls.vintage.enabled&&controls.linkPower&&m==PowerModel::BritishGold&&controls.vintage.fifty;if(vintage50!=activeVintage50||m!=activePower||hundred!=activeAC50Hundred||modern!=activeAC50Modern||revF!=activeRevF||chupa!=activeChupa||chemistry!=activeChemistry||stockHT!=activeStockHT){circuit=powerCircuit(m);activeVintage50=vintage50;if(vintage50){circuit.pairs=1;circuit.primary=3400.;circuit.supplyR=130.;}activeStockHT=stockHT;if(stockHT){circuit.B=stockB();circuit.screen=circuit.B-10.;}activeChemistry=chemistry;if(chemistry){circuit.B*=360./350.;circuit.screen*=360./350.;} /* Same Godzilla output stage, Molecular 100W secondary reference. */ if(chupa){circuit.B*=chupaRatio;circuit.screen*=chupaRatio;}activeChupa=chupa;if(revF){circuit.primary=2000.;circuit.feedbackTap=8.;}activeRevF=revF;if(hundred){circuit.pairs=2;circuit.primary=1700.;circuit.reservoir=100e-6;circuit.supplyR=32.5;}activePower=m;activeAC50Hundred=hundred;activeAC50Modern=modern;reset();coeff.valid=false;}auto &q=circuit;
+ if((m==PowerModel::AmericanDiamondVintage||m==PowerModel::AmericanDiamondModern)&&(controls.powerTrial&512)){q.B=475.;q.screen=471.;}
  const bool modelChanged=!coeff.valid||coeff.model!=m;
  const bool rateChanged=!coeff.valid||coeff.dt!=dt;
  const bool rectChanged=!coeff.valid||coeff.tubeRect!=controls.tubeRect;
@@ -210,15 +212,15 @@ template<bool LightSolver> struct EngineImpl {
  if(supplyChanged)coeff.target=q.B*(controls.spongy?.85:1.)-(controls.tubeRect?20:0);
  if(modelChanged||rateChanged||coeff.presence!=controls.presence){coeff.presence=controls.presence;const double pr=1-clamp(controls.presence,0.,1.);coeff.presenceR=q.presenceR*pr;coeff.cutDen=1000.+250000.*(1-controls.presence)+100000.+coeff.cutA;coeff.modernGain=.65*(1-controls.presence);}
  coeff.valid=true;coeff.dt=dt;coeff.model=m;coeff.tubeRect=controls.tubeRect;coeff.spongy=controls.spongy;
- auto chosen=controls.autoTube?(m==PowerModel::EVH&&controls.evhVoice==EVHVoice::BlueEL34?Tube::EL34:nativeTube(m)):controls.tube;
+ auto chosen=controls.autoTube?(m==PowerModel::AmericanWhiteModern&&controls.evhVoice==AmericanWhiteModernVoice::EL34Blue?Tube::EL34:nativeTube(m)):controls.tube;
  if(!coeff.tubeValid||coeff.tube!=chosen){coeff.tubeValid=true;coeff.tube=chosen;coeff.tubeData=data(chosen);const auto& t=coeff.tubeData;coeff.share=t.is/t.ia;coeff.ref=1+2*valveExp.get(t.va/t.knee);coeff.u0=1.5*t.ia/t.gm;coeff.plateRef=1-valveExp.get(t.va/t.knee);coeff.plateSlopeDen=t.rp*t.ia;}
- const auto& t=coeff.tubeData;auto ps=coeff.ps;if(m==PowerModel::Marshall&&(controls.marshallModern||activeMolecular)&&controls.modernPunchy){ps.coupling=47e-9;ps.gridStop=4700.;}if(m==PowerModel::VHT&&controls.vhtReferenceNetwork){ps.coupling=47e-9;ps.gridLeak=100000.;}bool cathodeBias=m==PowerModel::AC30;double target=coeff.target;if(!ready||active!=chosen){auto biasData=t;if(m==PowerModel::VHT&&chosen==Tube::EL34)biasData.idle=.035;bias=cathodeBias?biasFor(biasData,std::max(1.,target-el84PlateDrop(m,chosen,q)),std::max(1.,q.screen*target/q.B-el84ScreenDrop(m,chosen,q))):nativeFixedBias(m,chosen,t,q,target);if((m==PowerModel::RectoVintage||m==PowerModel::RectoModern)&&(controls.powerTrial&256)&&(chosen==Tube::L6||chosen==Tube::EL34))bias=(chosen==Tube::L6?-51.:-39.)*((controls.powerTrial&1024)&&controls.spongy?.85:1.);cathodeV=cathodeBias?-bias:0;grid1.charge=cathodeBias?0:-bias;grid2.charge=grid1.charge;active=chosen;ready=true;}
+ const auto& t=coeff.tubeData;auto ps=coeff.ps;if(m==PowerModel::BritishGold&&(controls.marshallModern||activeChemistry)&&controls.modernPunchy){ps.coupling=47e-9;ps.gridStop=4700.;}if(m==PowerModel::AmericanTight&&controls.vhtReferenceNetwork){ps.coupling=47e-9;ps.gridLeak=100000.;}bool cathodeBias=m==PowerModel::BritishDiamond30;double target=coeff.target;if(!ready||active!=chosen){auto biasData=t;if(m==PowerModel::AmericanTight&&chosen==Tube::EL34)biasData.idle=.035;bias=cathodeBias?biasFor(biasData,std::max(1.,target-el84PlateDrop(m,chosen,q)),std::max(1.,q.screen*target/q.B-el84ScreenDrop(m,chosen,q))):nativeFixedBias(m,chosen,t,q,target);if((m==PowerModel::AmericanDiamondVintage||m==PowerModel::AmericanDiamondModern)&&(controls.powerTrial&256)&&(chosen==Tube::L6||chosen==Tube::EL34))bias=(chosen==Tube::L6?-51.:-39.)*((controls.powerTrial&1024)&&controls.spongy?.85:1.);cathodeV=cathodeBias?-bias:0;grid1.charge=cathodeBias?0:-bias;grid2.charge=grid1.charge;active=chosen;ready=true;}
  // 0 dBu = .775 Vrms; -14 dBFS sine = .1995 peak.
  double v=externalPreamp?x:x*5.493063; if(!externalPreamp&&!controls.powerOnly&&!controls.inverterOnly)v=auditInput.run(v,dt,aaInputFc());
  if(!externalPreamp&&!controls.powerOnly&&!controls.inverterOnly){
- preamp.kongBoostLevel=controls.kongBoostLevel;preamp.kongSlope=controls.kongSlope;preamp.kongSmooth=controls.kongSmooth;preamp.kongLowHT=controls.kongLowHT;preamp.kongCrunch=controls.kongCrunch;
- v=controls.vintage.enabled?vintagePreamp.process(v,preampSupply(),dt,controls.gain,controls.joseGain2,controls.bass,controls.mid,controls.treble,controls.master,controls.vintage):controls.preamp==PreampModel::AC50?ac50Preamp.process(v,preampSupply(),dt,controls.gain,controls.joseGain2,controls.bass,controls.treble,controls.ac50,false,((controls.eco||LightSolver)?(controls.ac50.architecture==0?12:controls.ac50.architecture==1?6:20):(controls.ac50.architecture==0?13:controls.ac50.architecture==1?7:22))):preamp.process(v,preampSupply(),dt,controls.preamp,controls.gain,controls.bass,controls.mid,controls.treble,controls.joseEra,controls.joseExtraStage,controls.joseGain2,controls.joseArchitecture,controls.preamp==PreampModel::Jose?controls.joseBias:controls.coldBias,controls.preamp==PreampModel::Jose?controls.joseBypass:controls.coldBypass,controls.rectoVoice,controls.evhVoice,false,controls.joseSAT?1.:controls.volume,controls.joseArchitecture==JoseArchitecture::JosePostEQ,controls.brightMode,controls.presence,controls.pittHi,controls.pittBoost,controls.pittEdge,controls.pittShift,controls.joseAdd,controls.marshallLow,controls.joseStageMode,controls.benchDirect?-1.:smoothMaster(controls.master),controls.kongTight,((controls.eco||LightSolver)?190:223),controls.kongTrim,controls.kongBright2,(controls.preamp==PreampModel::DualRectifier&&(selectedPower()==PowerModel::MiniRecto?(miniModern()||rectoRaw(controls.rectoVoice)):(controls.rectoVoice==RectoVoice::EarlyRed||controls.rectoVoice==RectoVoice::EarlyRedVintage||((controls.rectoVoice!=RectoVoice::EarlyOrange&&controls.rectoVoice!=RectoVoice::EarlyOrangeModern)&&(selectedPower()==PowerModel::RectoModern||(controls.linkPower&&rectoRaw(controls.rectoVoice)))))))?1:0,controls.stockGainPlus,controls.stockV2Boost,controls.joseCoupledClip);
- if(controls.preamp!=PreampModel::Jose)v*=controls.volume;
+ preamp.kongBoostLevel=controls.kongBoostLevel;preamp.kongSlope=controls.kongSlope;preamp.kongSmooth=controls.kongSmooth;preamp.kongLowHT=controls.kongLowHT;preamp.kongCrunch=controls.kongCrunch;preamp.kongTitan=controls.kongTitan;
+ v=controls.vintage.enabled?vintagePreamp.process(v,preampSupply(),dt,controls.gain,controls.joseGain2,controls.bass,controls.mid,controls.treble,controls.master,controls.vintage,controls.midBoost):controls.preamp==PreampModel::BritishDiamond?ac50Preamp.process(v,preampSupply(),dt,controls.gain,controls.joseGain2,controls.bass,controls.treble,controls.ac50,false,((controls.eco||LightSolver)?(controls.ac50.architecture==0?12:controls.ac50.architecture==1?6:20):(controls.ac50.architecture==0?13:controls.ac50.architecture==1?7:22)),controls.midBoost):preamp.process(v,preampSupply(),dt,controls.preamp,controls.gain,controls.bass,controls.mid,controls.treble,controls.joseEra,controls.joseExtraStage,controls.joseGain2,controls.joseArchitecture,controls.preamp==PreampModel::BritishGold?controls.joseBias:controls.coldBias,controls.preamp==PreampModel::BritishGold?controls.joseBypass:controls.coldBypass,controls.rectoVoice,controls.evhVoice,false,controls.joseSAT?1.:controls.volume,controls.joseArchitecture==BritishGoldArchitecture::Jose,controls.brightMode,controls.presence,controls.pittHi,controls.pittBoost,controls.pittEdge,controls.pittShift,controls.joseAdd,controls.marshallLow,controls.joseStageMode,controls.benchDirect?-1.:smoothMaster(controls.master),controls.kongTight,((controls.eco||LightSolver)?190:223),controls.kongTrim,controls.kongBright2,(controls.preamp==PreampModel::AmericanDiamond&&(selectedPower()==PowerModel::AmericanDiamondMini?(miniModern()||rectoRaw(controls.rectoVoice)):(controls.rectoVoice==AmericanDiamondVoice::EarlyRed||controls.rectoVoice==AmericanDiamondVoice::EarlyRedVintage||((controls.rectoVoice!=AmericanDiamondVoice::EarlyOrange&&controls.rectoVoice!=AmericanDiamondVoice::EarlyOrangeModern)&&(selectedPower()==PowerModel::AmericanDiamondModern||(controls.linkPower&&rectoRaw(controls.rectoVoice)))))))?1:0,controls.stockGainPlus,controls.stockV2Boost,controls.joseCoupledClip,controls.midBoost,controls.kongHybrid);
+ if(controls.preamp!=PreampModel::BritishGold)v*=controls.volume;
    if(!controls.benchDirect&&!integratedMaster())v*=nativePreampMaster();
  v=auditOutput.run(v,dt,aaStageFc());}else if(!externalPreamp&&!controls.benchDirect)v*=smoothMaster(controls.master);
  if(handoffOnly)return v;
@@ -227,11 +229,11 @@ template<bool LightSolver> struct EngineImpl {
 #ifdef UHG_ISOLATION
  auditPreampVolts=v;
 #endif
- if(m==PowerModel::AC50&&controls.ac50Modern)v*=0.7943282347242815; // -2 dB input pad before PI
+ if(m==PowerModel::BritishDiamond50&&controls.ac50Modern)v*=0.7943282347242815; // -2 dB input pad before PI
  // Rectifier PI input: AC-equivalent 20 nF coupling into 1 M grid return.
  // Provisional three-channel reference; source impedance and bootstrap loading not yet resolved.
  // Advance once per sample, outside feedback solver replay. Trial bit 16 restores legacy direct input.
- if((m==PowerModel::RectoVintage||m==PowerModel::RectoModern)&&!(controls.powerTrial&16)){
+ if((m==PowerModel::AmericanDiamondVintage||m==PowerModel::AmericanDiamondModern)&&!(controls.powerTrial&16)){
   rectoPiInputCap+=dt/(1e6*20e-9+dt)*(v-rectoPiInputCap);
   v-=rectoPiInputCap;
  }
@@ -241,7 +243,7 @@ template<bool LightSolver> struct EngineImpl {
 #endif
  debugPreamp=std::isfinite(v)?std::clamp(v/30.,-1.,1.):0.;
  if(controls.eco&&!controls.benchDirect&&!controls.inverterOnly)return economyClosedLoop(v,m,q,ps);
- const bool closed=!controls.disableFeedback&&!controls.inverterOnly&&m!=PowerModel::RectoModern&&!miniModern()&&m!=PowerModel::AC30&&!(m==PowerModel::AC50&&!controls.ac50Modern);
+ const bool closed=!controls.disableFeedback&&!controls.inverterOnly&&m!=PowerModel::AmericanDiamondModern&&!miniModern()&&m!=PowerModel::BritishDiamond30&&!(m==PowerModel::BritishDiamond50&&!controls.ac50Modern);
  if(!closed)return detailedTrial(v,m,q,t,ps,cathodeBias,target,0.);
  // Preserve the stable same-sample feedback solver for all detailed modes.
  // Same implicit bracketed feedback algorithm as Economy; replay physical state.
@@ -262,29 +264,29 @@ template<bool LightSolver> struct EngineImpl {
  // Provisional AC-equivalent 12AT7 follower: finite swing and source impedance.
  // Bias supply and exact driver load line require revision-specific schematic validation.
  double piRail(PowerModel m) {
-  if((m==PowerModel::RectoVintage||m==PowerModel::RectoModern)&&rectoSupplySelected()&&preamp.rectoPiRail>0.&&!controls.powerOnly&&!controls.inverterOnly){piSupplyNode=preamp.rectoPiRail;return piSupplyNode;}
-  if(controls.powerTrial&32768)return m==PowerModel::VHT&&controls.vhtBuffered?375.*supply/500.:supply*.72;
+  if((m==PowerModel::AmericanDiamondVintage||m==PowerModel::AmericanDiamondModern)&&rectoSupplySelected()&&preamp.rectoPiRail>0.&&!controls.powerOnly&&!controls.inverterOnly){piSupplyNode=preamp.rectoPiRail;return piSupplyNode;}
+  if(controls.powerTrial&32768)return m==PowerModel::AmericanTight&&controls.vhtBuffered?375.*supply/500.:supply*.72;
   // PI supply branch: upstream HT, series dropper and local reservoir.
   // AC30 OS/065 reference; AC50 provisional earlier circuit.
   // Remaining networks are engineering starting points, not factory-verified.
   double r=22000.,cap=22e-6;
   switch(m){
-   case PowerModel::Marshall:r=activeMolecular?13300.:activeChupa?10200.:activeStockHT?10000.:22000.;cap=50e-6;break;
-   case PowerModel::Peavey:r=22000.;cap=47e-6;break;
-   case PowerModel::RectoVintage:case PowerModel::RectoModern:r=10000.;cap=47e-6;break;
-   case PowerModel::MiniRecto:r=22000.;cap=22e-6;break;
-   case PowerModel::EVH:r=22000.;cap=47e-6;break;
-   case PowerModel::SLO:r=22000.;cap=47e-6;break;
-   case PowerModel::AC30:r=22000.;cap=8e-6;break;
-   case PowerModel::AC50:r=22000.;cap=16e-6;break;
-   case PowerModel::VHT:r=33000.;cap=47e-6;break;
+   case PowerModel::BritishGold:r=activeChemistry?13300.:activeChupa?10200.:activeStockHT?10000.:22000.;cap=50e-6;break;
+   case PowerModel::AmericanWhite:r=22000.;cap=47e-6;break;
+   case PowerModel::AmericanDiamondVintage:case PowerModel::AmericanDiamondModern:r=10000.;cap=47e-6;break;
+   case PowerModel::AmericanDiamondMini:r=22000.;cap=22e-6;break;
+   case PowerModel::AmericanWhiteModern:r=22000.;cap=47e-6;break;
+   case PowerModel::AmericanGrey:r=22000.;cap=47e-6;break;
+   case PowerModel::BritishDiamond30:r=22000.;cap=8e-6;break;
+   case PowerModel::BritishDiamond50:r=22000.;cap=16e-6;break;
+   case PowerModel::AmericanTight:r=33000.;cap=47e-6;break;
   }
   const auto ps=coeff.ps;
-  const double upstream=m==PowerModel::AC30?supply:screen;
-  if(controls.powerTrial&1){cap=m==PowerModel::MiniRecto?47e-6:cap; }
+  const double upstream=m==PowerModel::BritishDiamond30?supply:screen;
+  if(controls.powerTrial&1){cap=m==PowerModel::AmericanDiamondMini?47e-6:cap; }
   // VHT split-load reduced-order driver has no explicit triode current state.
   // Preserve its nominal rail ratio while adding independent reservoir dynamics.
-  if(m==PowerModel::VHT&&controls.vhtCathodyne){
+  if(m==PowerModel::AmericanTight&&controls.vhtCathodyne){
    const double target=(controls.vhtBuffered?.75:.72)*supply;
    if(piSupplyNode<=0.)piSupplyNode=target;
    piSupplyNode+=(dt/(r*cap+dt))*(target-piSupplyNode);
@@ -306,9 +308,9 @@ template<bool LightSolver> struct EngineImpl {
  // Reduced-order VHT reference: voltage amplifier followed by a balanced split-load triode.
  // Provisional AC operating point, not verified factory component values.
  void splitPhase(double input,double feedback,PowerModel m,const PhaseInverterSpec& ps,bool eco,double& a,double& b){
-  if(m!=PowerModel::VHT||!controls.vhtCathodyne){pi.process(input,feedback,piRail(m),dt,a,b,ps,eco);if(m==PowerModel::Marshall&&controls.vintage.enabled){const double c=(controls.vintage.fizz?100e-12:47e-12)/dt,r1=1./(1./ps.plate1+1./62000.),r2=1./(1./ps.plate2+1./62000.);double i=c*(a-b-rectoFilterA)/(1.+c*(r1+r2));a-=r1*i;b+=r2*i;rectoFilterA=a-b;}
+  if(m!=PowerModel::AmericanTight||!controls.vhtCathodyne){pi.process(input,feedback,piRail(m),dt,a,b,ps,eco);if(m==PowerModel::BritishGold&&controls.vintage.enabled){const double c=(controls.vintage.fizz?100e-12:47e-12)/dt,r1=1./(1./ps.plate1+1./62000.),r2=1./(1./ps.plate2+1./62000.);double i=c*(a-b-rectoFilterA)/(1.+c*(r1+r2));a-=r1*i;b+=r2*i;rectoFilterA=a-b;}
    // Experimental AC plate shunts and differential snubber; topology provisional.
-   if((m==PowerModel::RectoVintage||m==PowerModel::RectoModern)&&(controls.powerTrial&128)){
+   if((m==PowerModel::AmericanDiamondVintage||m==PowerModel::AmericanDiamondModern)&&(controls.powerTrial&128)){
     const double r1=1./(1./ps.plate1+1./62000.),r2=1./(1./ps.plate2+1./62000.);
     const double c=120e-12/dt,d=75e-12/dt,A=1/r1+c+d,B=1/r2+c+d;
     const double x=a/r1+(c+d)*rectoFilterA-d*rectoFilterB,y=b/r2+(c+d)*rectoFilterB-d*rectoFilterA;
@@ -337,20 +339,20 @@ template<bool LightSolver> struct EngineImpl {
  if(freezeSupply)supply=testSupply;
  testScreenResidual=0.;
 #endif
- double feedback=(controls.disableFeedback||activePower==PowerModel::RectoModern||miniModern()||activePower==PowerModel::AC30||(m==PowerModel::AC50&&!controls.ac50Modern))?0.:(m==PowerModel::Marshall&&(controls.marshallModern||activeMolecular)?presenceNet.vintagePresence(terminal*std::sqrt(8./q.load),dt,(controls.modernPunchy?27000.+1./(1./std::max(1e-6,250000.*std::expm1(std::log(16.)*(1.-std::clamp(controls.modernNfb,0.,1.)))/15.)+1./220000.):140000.*std::pow(47000./140000.,std::clamp(controls.modernNfb,0.,1.))),controls.presence,controls.modernPresenceC,controls.modernResonance,controls.modernResonanceC,controls.modernDeep,controls.modernPunchy):presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?((controls.powerTrial&1048576)?470000.:(controls.powerTrial&524288)?330000.:(controls.powerTrial&262144)?220000.:ac50ModernFeedbackR(controls.ac50Damping)):m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:((m==PowerModel::RectoVintage&&(controls.powerTrial&64))?90000.:(m==PowerModel::Marshall&&controls.vintage.enabled?std::array<double,5>{27000.,47000.,68000.,100000.,1e15}[std::clamp(controls.vintage.nfb,0,4)]:m==PowerModel::Marshall&&controls.stockNfb>0&&stockVoice()?(controls.stockNfb==1?68000.:27000.):q.feedbackR))),q.feedbackGround,(activeRevF&&controls.rectoVoice==RectoVoice::EarlyRedVintage?25000.*(1.-clamp(controls.orangePresence,0.,1.)):m==PowerModel::RectoVintage&&controls.rectoVoice==RectoVoice::RoadKing4Vintage?100000.*(1.-clamp(controls.presence,0.,1.)):coeff.presenceR),(m==PowerModel::RectoVintage&&(controls.powerTrial&64))?47e-9:(m==PowerModel::Marshall&&controls.vintage.enabled&&controls.vintage.presence?680e-9:m==PowerModel::AC50&&controls.ac50Modern?100e-9:q.presenceC),(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))&&!(controls.powerTrial&2097152)?(m==PowerModel::AC50&&controls.ac50Modern?std::expm1(std::log(16.)*std::clamp(controls.resonance,0.,1.))/15.:controls.resonance):0.,m==PowerModel::AC50&&controls.ac50Modern?1.:.75,m==PowerModel::Peavey?1000000.:(m==PowerModel::AC50&&controls.ac50Modern?1000000.:0.),m==PowerModel::AC50&&controls.ac50Modern?3.3e-9:4.7e-9,activeRevF?100e-9:0.));
+ double feedback=(controls.disableFeedback||activePower==PowerModel::AmericanDiamondModern||miniModern()||activePower==PowerModel::BritishDiamond30||(m==PowerModel::BritishDiamond50&&!controls.ac50Modern))?0.:(m==PowerModel::BritishGold&&(controls.marshallModern||activeChemistry)?presenceNet.vintagePresence(terminal*std::sqrt(8./q.load),dt,(controls.modernPunchy?27000.+1./(1./std::max(1e-6,250000.*std::expm1(std::log(16.)*(1.-std::clamp(controls.modernNfb,0.,1.)))/15.)+1./220000.):140000.*std::pow(47000./140000.,std::clamp(controls.modernNfb,0.,1.))),controls.presence,controls.modernPresenceC,controls.modernResonance,controls.modernResonanceC,controls.modernDeep,controls.modernPunchy):presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::BritishDiamond50&&controls.ac50Modern?((controls.powerTrial&1048576)?470000.:(controls.powerTrial&524288)?330000.:(controls.powerTrial&262144)?220000.:ac50ModernFeedbackR(controls.ac50Damping)):m==PowerModel::AmericanTight&&controls.vhtReferenceNetwork?68000.:((m==PowerModel::AmericanDiamondVintage&&(controls.powerTrial&64))?90000.:(m==PowerModel::BritishGold&&controls.vintage.enabled?std::array<double,5>{27000.,47000.,68000.,100000.,1e15}[std::clamp(controls.vintage.nfb,0,4)]:m==PowerModel::BritishGold&&controls.stockNfb>0&&stockVoice()?(controls.stockNfb==1?68000.:27000.):q.feedbackR))),q.feedbackGround,(activeRevF&&controls.rectoVoice==AmericanDiamondVoice::EarlyRedVintage?25000.*(1.-clamp(controls.orangePresence,0.,1.)):m==PowerModel::AmericanDiamondVintage&&controls.rectoVoice==AmericanDiamondVoice::MultiChannel4Vintage?100000.*(1.-clamp(controls.presence,0.,1.)):coeff.presenceR),(m==PowerModel::AmericanDiamondVintage&&(controls.powerTrial&64))?47e-9:(m==PowerModel::BritishGold&&controls.vintage.enabled&&controls.vintage.presence?680e-9:m==PowerModel::BritishDiamond50&&controls.ac50Modern?100e-9:q.presenceC),(nativeDepth(m,controls.evhVoice)||(m==PowerModel::BritishDiamond50&&controls.ac50Modern))&&!(controls.powerTrial&2097152)?(m==PowerModel::BritishDiamond50&&controls.ac50Modern?std::expm1(std::log(16.)*std::clamp(controls.resonance,0.,1.))/15.:controls.resonance):0.,m==PowerModel::BritishDiamond50&&controls.ac50Modern?1.:.75,m==PowerModel::AmericanWhite?1000000.:(m==PowerModel::BritishDiamond50&&controls.ac50Modern?1000000.:0.),m==PowerModel::BritishDiamond50&&controls.ac50Modern?3.3e-9:4.7e-9,activeRevF?100e-9:0.));
  double d1,d2;if(controls.inverterOnly){splitPhase(v,0.,m,ps,controls.eco,d1,d2);return (d1-d2)/100.*0.251188643150958;}splitPhase(v,feedback,m,ps,controls.eco,d1,d2);
- if(m==PowerModel::AC30){d1=-d1;d2=-d2; // Physical plate AC polarity; native open loop has no feedback sign dependency.
+ if(m==PowerModel::BritishDiamond30){d1=-d1;d2=-d2; // Physical plate AC polarity; native open loop has no feedback sign dependency.
  double diff=d1-d2;double sourceR=100000.;double a=coeff.cutA;double i=(diff-cutState)/coeff.cutDen;cutState+=a*i;d1-=i*sourceR*.5;d2+=i*sourceR*.5;}
  // Modern presence belongs to the preamp; no invented PI high-cut in power-only or modular mode.
  
  auto gridSpec=ps;
- const bool rectoNonlinearGrid=m==PowerModel::RectoVintage||m==PowerModel::RectoModern;
+ const bool rectoNonlinearGrid=m==PowerModel::AmericanDiamondVintage||m==PowerModel::AmericanDiamondModern;
  // Shared nonlinear conduction law only; retain each amplifier's native grid components.
  const bool trialGrid=controls.nonlinearPowerGrid||(controls.powerTrial&4)!=0;
  if(rectoNonlinearGrid){gridSpec.coupling=47e-9;gridSpec.gridStop=(controls.powerTrial&32)?750.:1500.;}
- if(m==PowerModel::VHT&&controls.vhtBuffered){d1=vhtDriver(d1);d2=vhtDriver(d2);gridSpec.gridStop+=600.;}
- double source1=(m==PowerModel::VHT&&controls.vhtBuffered)?600.:m==PowerModel::VHT&&controls.vhtCathodyne?1000.:1./(1./ps.plate1+1./62000.);
- double source2=(m==PowerModel::VHT&&controls.vhtBuffered)?600.:m==PowerModel::VHT&&controls.vhtCathodyne?1000.:1./(1./ps.plate2+1./62000.);
+ if(m==PowerModel::AmericanTight&&controls.vhtBuffered){d1=vhtDriver(d1);d2=vhtDriver(d2);gridSpec.gridStop+=600.;}
+ double source1=(m==PowerModel::AmericanTight&&controls.vhtBuffered)?600.:m==PowerModel::AmericanTight&&controls.vhtCathodyne?1000.:1./(1./ps.plate1+1./62000.);
+ double source2=(m==PowerModel::AmericanTight&&controls.vhtBuffered)?600.:m==PowerModel::AmericanTight&&controls.vhtCathodyne?1000.:1./(1./ps.plate2+1./62000.);
  if(controls.powerTrial&2){source1=1./(1./source1+1./100000.);source2=1./(1./source2+1./100000.);}
  if(controls.powerTrial&8)gridSpec.coupling*=.5;
  // Per-tube equivalent of a shared coupling capacitor, grid return and PI source.
@@ -359,11 +361,11 @@ template<bool LightSolver> struct EngineImpl {
  // Trial bit 32 restores the legacy Rectifier approximation only.
  // Use the tested shared-grid equivalent for parallel LTP-driven models.
  // Preserve the VHT driver network until its topology is verified separately.
- if((rectoNonlinearGrid&&!(controls.powerTrial&32))||(!rectoNonlinearGrid&&q.pairs>1&&m!=PowerModel::VHT)){
+ if((rectoNonlinearGrid&&!(controls.powerTrial&32))||(!rectoNonlinearGrid&&q.pairs>1&&m!=PowerModel::AmericanTight)){
   gridSpec.coupling/=q.pairs;gridSpec.gridLeak*=q.pairs;
   source1*=q.pairs;source2*=q.pairs;
  }
- const bool usePPIMV=m==PowerModel::Marshall&&!controls.marshallModern&&!activeMolecular&&controls.ppimv;
+ const bool usePPIMV=m==PowerModel::BritishGold&&!controls.marshallModern&&!activeChemistry&&controls.ppimv;
  double g1=usePPIMV?grid1.ppimv(d1,bias,dt,gridSpec,cathodeV,source1,audioPot(controls.ppimvLevel),q.pairs,trialGrid)-cathodeV:grid1.process(d1,cathodeBias?0:bias,dt,gridSpec,cathodeV,source1,((rectoNonlinearGrid||trialGrid)&&!(controls.powerTrial&65536)))-cathodeV,g2=usePPIMV?grid2.ppimv(d2,bias,dt,gridSpec,cathodeV,source2,audioPot(controls.ppimvLevel),q.pairs,trialGrid)-cathodeV:grid2.process(d2,cathodeBias?0:bias,dt,gridSpec,cathodeV,source2,(rectoNonlinearGrid||trialGrid))-cathodeV;
 
 #ifdef UHG_ISOLATION
@@ -413,21 +415,21 @@ template<bool LightSolver> struct EngineImpl {
  double screens=(a1.is+a2.is)*q.pairs;measuredPlate1=i1;measuredPlate2=i2;measuredScreen=screens;if(cathodeBias){double ck=250e-6;cathodeV=clamp((cathodeV+dt*((i1+i2)*q.pairs+screens)/ck)/(1+dt/(controls.ac30CathodeR*ck)),0.,80.);}double current=(i1+i2)*q.pairs+screens+.008;
  // Backward Euler reservoir update avoids stiff explicit supply oscillation.
  supply=clamp((supply+coeff.supplyStep*(target*coeff.invSupplyR-current))/(1+coeff.supplyStep*coeff.invSupplyR),target*.45,target);
- if(controls.powerTrial&1){const double sr=m==PowerModel::MiniRecto?2200.:1000.;const double sc=m==PowerModel::MiniRecto?47e-6:22e-6;const double upstream=std::max(30.,supply-coeff.screenDrop);screen=clamp((screen+dt/sc*(upstream/sr-screens))/(1.+dt/(sr*sc)),30.,supply);}else screen+=coeff.screenAlpha*(clamp(supply-coeff.screenDrop-screens*100,30.,supply)-screen);
+ if(controls.powerTrial&1){const double sr=m==PowerModel::AmericanDiamondMini?2200.:1000.;const double sc=m==PowerModel::AmericanDiamondMini?47e-6:22e-6;const double upstream=std::max(30.,supply-coeff.screenDrop);screen=clamp((screen+dt/sc*(upstream/sr-screens))/(1.+dt/(sr*sc)),30.,supply);}else screen+=coeff.screenAlpha*(clamp(supply-coeff.screenDrop-screens*100,30.,supply)-screen);
  double emf=primaryV;magI=(magI+coeff.magStep*emf)/magDen;flux+=dt*(emf-flux*35);
  // Use the same transformer voltage in the load solve and state update.
  double source=emf*coeff.invRatio;
- if(controls.benchResistive){fb=source;return 0.251188643150958*fb/coeff.outputDen;}
+ if(controls.benchResistive){fb=source;return 0.3981071705534972*fb/coeff.outputDen;}
  double history=loadHistory;
  const double oldCoilI=coilI;
  double nextI=(source+coeff.coilG*coilI-history*coeff.invG)*coeff.invDen;
- capV=(nextI+history)*coeff.invG;indI+=coeff.indStep*capV;coilI=nextI;fb=q.load*.8*coilI+capV+(.0005/dt)*(coilI-oldCoilI);return 0.251188643150958*fb/coeff.outputDen;
+ capV=(nextI+history)*coeff.invG;indI+=coeff.indStep*capV;coilI=nextI;fb=q.load*.8*coilI+capV+(.0005/dt)*(coilI-oldCoilI);return 0.3981071705534972*fb/coeff.outputDen;
  
  }
 
  double economyLow=0,economyHigh=0,economyCap=0,economyInd=0,economyCoil=0;
  double economyClosedLoop(double input,PowerModel m,const Circuit& q,const PhaseInverterSpec& ps){
- const bool closed=!controls.disableFeedback&&m!=PowerModel::RectoModern&&!miniModern()&&m!=PowerModel::AC30&&!(m==PowerModel::AC50&&!controls.ac50Modern);
+ const bool closed=!controls.disableFeedback&&m!=PowerModel::AmericanDiamondModern&&!miniModern()&&m!=PowerModel::BritishDiamond30&&!(m==PowerModel::BritishDiamond50&&!controls.ac50Modern);
  const auto oldPI=pi;const double oldFA=rectoFilterA,oldFB=rectoFilterB;const auto oldPresence=presenceNet;
  const double low=economyLow,cap=economyCap,ind=economyInd,coil=economyCoil,cut=cutState,modern=modernState;
  const double oldPiSupplyNode=piSupplyNode;
@@ -436,12 +438,12 @@ template<bool LightSolver> struct EngineImpl {
  ++auditFeedbackCalls;
 #endif
  pi=oldPI;rectoFilterA=oldFA;rectoFilterB=oldFB;piSupplyNode=oldPiSupplyNode;presenceNet=oldPresence;economyLow=low;economyCap=cap;economyInd=ind;economyCoil=coil;cutState=cut;modernState=modern;
- double feedback=closed?(m==PowerModel::Marshall&&(controls.marshallModern||activeMolecular)?presenceNet.vintagePresence(terminal*std::sqrt(8./q.load),dt,(controls.modernPunchy?27000.+1./(1./std::max(1e-6,250000.*std::expm1(std::log(16.)*(1.-std::clamp(controls.modernNfb,0.,1.)))/15.)+1./220000.):140000.*std::pow(47000./140000.,std::clamp(controls.modernNfb,0.,1.))),controls.presence,controls.modernPresenceC,controls.modernResonance,controls.modernResonanceC,controls.modernDeep,controls.modernPunchy):presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::AC50&&controls.ac50Modern?((controls.powerTrial&1048576)?470000.:(controls.powerTrial&524288)?330000.:(controls.powerTrial&262144)?220000.:ac50ModernFeedbackR(controls.ac50Damping)):m==PowerModel::VHT&&controls.vhtReferenceNetwork?68000.:((m==PowerModel::RectoVintage&&(controls.powerTrial&64))?90000.:(m==PowerModel::Marshall&&controls.vintage.enabled?std::array<double,5>{27000.,47000.,68000.,100000.,1e15}[std::clamp(controls.vintage.nfb,0,4)]:m==PowerModel::Marshall&&controls.stockNfb>0&&stockVoice()?(controls.stockNfb==1?68000.:27000.):q.feedbackR))),q.feedbackGround,(activeRevF&&controls.rectoVoice==RectoVoice::EarlyRedVintage?25000.*(1.-clamp(controls.orangePresence,0.,1.)):m==PowerModel::RectoVintage&&controls.rectoVoice==RectoVoice::RoadKing4Vintage?100000.*(1.-clamp(controls.presence,0.,1.)):coeff.presenceR),(m==PowerModel::RectoVintage&&(controls.powerTrial&64))?47e-9:(m==PowerModel::Marshall&&controls.vintage.enabled&&controls.vintage.presence?680e-9:m==PowerModel::AC50&&controls.ac50Modern?100e-9:q.presenceC),(nativeDepth(m,controls.evhVoice)||(m==PowerModel::AC50&&controls.ac50Modern))&&!(controls.powerTrial&2097152)?(m==PowerModel::AC50&&controls.ac50Modern?std::expm1(std::log(16.)*std::clamp(controls.resonance,0.,1.))/15.:controls.resonance):0.,m==PowerModel::AC50&&controls.ac50Modern?1.:.75,m==PowerModel::Peavey?1000000.:(m==PowerModel::AC50&&controls.ac50Modern?1000000.:0.),m==PowerModel::AC50&&controls.ac50Modern?3.3e-9:4.7e-9,activeRevF?100e-9:0.)):0.;
+ double feedback=closed?(m==PowerModel::BritishGold&&(controls.marshallModern||activeChemistry)?presenceNet.vintagePresence(terminal*std::sqrt(8./q.load),dt,(controls.modernPunchy?27000.+1./(1./std::max(1e-6,250000.*std::expm1(std::log(16.)*(1.-std::clamp(controls.modernNfb,0.,1.)))/15.)+1./220000.):140000.*std::pow(47000./140000.,std::clamp(controls.modernNfb,0.,1.))),controls.presence,controls.modernPresenceC,controls.modernResonance,controls.modernResonanceC,controls.modernDeep,controls.modernPunchy):presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::BritishDiamond50&&controls.ac50Modern?((controls.powerTrial&1048576)?470000.:(controls.powerTrial&524288)?330000.:(controls.powerTrial&262144)?220000.:ac50ModernFeedbackR(controls.ac50Damping)):m==PowerModel::AmericanTight&&controls.vhtReferenceNetwork?68000.:((m==PowerModel::AmericanDiamondVintage&&(controls.powerTrial&64))?90000.:(m==PowerModel::BritishGold&&controls.vintage.enabled?std::array<double,5>{27000.,47000.,68000.,100000.,1e15}[std::clamp(controls.vintage.nfb,0,4)]:m==PowerModel::BritishGold&&controls.stockNfb>0&&stockVoice()?(controls.stockNfb==1?68000.:27000.):q.feedbackR))),q.feedbackGround,(activeRevF&&controls.rectoVoice==AmericanDiamondVoice::EarlyRedVintage?25000.*(1.-clamp(controls.orangePresence,0.,1.)):m==PowerModel::AmericanDiamondVintage&&controls.rectoVoice==AmericanDiamondVoice::MultiChannel4Vintage?100000.*(1.-clamp(controls.presence,0.,1.)):coeff.presenceR),(m==PowerModel::AmericanDiamondVintage&&(controls.powerTrial&64))?47e-9:(m==PowerModel::BritishGold&&controls.vintage.enabled&&controls.vintage.presence?680e-9:m==PowerModel::BritishDiamond50&&controls.ac50Modern?100e-9:q.presenceC),(nativeDepth(m,controls.evhVoice)||(m==PowerModel::BritishDiamond50&&controls.ac50Modern))&&!(controls.powerTrial&2097152)?(m==PowerModel::BritishDiamond50&&controls.ac50Modern?std::expm1(std::log(16.)*std::clamp(controls.resonance,0.,1.))/15.:controls.resonance):0.,m==PowerModel::BritishDiamond50&&controls.ac50Modern?1.:.75,m==PowerModel::AmericanWhite?1000000.:(m==PowerModel::BritishDiamond50&&controls.ac50Modern?1000000.:0.),m==PowerModel::BritishDiamond50&&controls.ac50Modern?3.3e-9:4.7e-9,activeRevF?100e-9:0.)):0.;
  double a,b;splitPhase(input,feedback,m,ps,true,a,b);
- if(m==PowerModel::VHT&&controls.vhtBuffered){a=vhtDriver(a);b=vhtDriver(b);}
- if(m==PowerModel::AC30){double i=(a-b-cutState)/coeff.cutDen;cutState+=coeff.cutA*i;a-=i*50000.;b+=i*50000.;}
+ if(m==PowerModel::AmericanTight&&controls.vhtBuffered){a=vhtDriver(a);b=vhtDriver(b);}
+ if(m==PowerModel::BritishDiamond30){double i=(a-b-cutState)/coeff.cutDen;cutState+=coeff.cutA*i;a-=i*50000.;b+=i*50000.;}
  // Modern presence belongs to the preamp; no invented PI high-cut in power-only or modular mode.
- if(m==PowerModel::Marshall&&!controls.marshallModern&&!activeMolecular&&controls.ppimv){double t=audioPot(controls.ppimvLevel);a*=t;b*=t;}return economyPower(a-b,m,q);};
+ if(m==PowerModel::BritishGold&&!controls.marshallModern&&!activeChemistry&&controls.ppimv){double t=audioPot(controls.ppimvLevel);a*=t;b*=t;}return economyPower(a-b,m,q);};
  if(!closed)return trial(0.);
  // Implicit feedback: evaluate from identical old states, commit only the accepted trial.
  double lo=-4096.,hi=4096.,x=std::clamp(fb,lo,hi),y=0.,fl=0.,fh=0.;bool haveL=false,haveH=false;
@@ -456,10 +458,10 @@ template<bool LightSolver> struct EngineImpl {
  // Open-loop source impedance; closed-loop damping emerges from the PI feedback.
  const double damping=1.1;
  const double rs=q.load*damping;
- const double low=lp(v,economyLow,m==PowerModel::AC30?65.:35.,dt);
+ const double low=lp(v,economyLow,m==PowerModel::BritishDiamond30?65.:35.,dt);
  const double ac=v-low;
  // Approximate class-AB full drive: differential grid peak ~= twice idle bias.
- const double watts=m==PowerModel::VHT?(active==Tube::EL34?100.:120.):m==PowerModel::AC30?30.:m==PowerModel::MiniRecto?25.:m==PowerModel::AC50?50.:100.;
+ const double watts=m==PowerModel::AmericanTight?(active==Tube::EL34?100.:120.):m==PowerModel::BritishDiamond30?30.:m==PowerModel::AmericanDiamondMini?25.:m==PowerModel::BritishDiamond50?50.:100.;
  const double gridPeak=2*std::max(5.,std::abs(bias));
  const double drive=ac*(std::sqrt(2*q.load*watts)/gridPeak)*(1+damping);
  constexpr double L=.018,w=6.283185307*95.;
@@ -470,28 +472,28 @@ template<bool LightSolver> struct EngineImpl {
  economyCap=z*(current+hist);economyInd+=gl*economyCap;economyCoil=current;
  // Physical speaker terminal voltage, before digital monitoring scaling.
  fb=drive-rs*current;
- return 0.251188643150958*fb/coeff.outputDen;
+ return 0.3981071705534972*fb/coeff.outputDen;
  }
  static double smoothMaster(double x){if(topologyOptTrial&2)return audioPot(x);x=std::clamp(x,0.,1.);return std::expm1(4.394449154672439*x)/80.;}
  // Reduced-order loaded master: source Thevenin resistance, pot track and native PI/loop grid return.
  // Values other than the stock Marshall reference are provisional until schematic verification.
  bool integratedMaster() const {
  const auto m=controls.preamp;
- return controls.vintage.enabled||m==PreampModel::Marshall||m==PreampModel::Peavey5150||m==PreampModel::DualRectifier||m==PreampModel::RectoOrange||m==PreampModel::RectoRed||m==PreampModel::RectoMulti||(m==PreampModel::Jose&&(controls.joseArchitecture==JoseArchitecture::Stock||controls.joseArchitecture==JoseArchitecture::JosePostEQ||controls.joseArchitecture==JoseArchitecture::HBE||controls.joseArchitecture==JoseArchitecture::Molecular||(controls.joseArchitecture==JoseArchitecture::Legacy&&controls.joseExtraStage)));
+ return controls.vintage.enabled||m==PreampModel::BritishGold80s||m==PreampModel::AmericanWhite||m==PreampModel::AmericanDiamond||m==PreampModel::AmericanDiamondOrange||m==PreampModel::AmericanDiamondRed||m==PreampModel::AmericanDiamondMulti||(m==PreampModel::BritishGold&&(controls.joseArchitecture==BritishGoldArchitecture::BritishGold80s||controls.joseArchitecture==BritishGoldArchitecture::Jose||controls.joseArchitecture==BritishGoldArchitecture::Godzilla||controls.joseArchitecture==BritishGoldArchitecture::Chemistry||(controls.joseArchitecture==BritishGoldArchitecture::Legacy&&controls.joseExtraStage)));
  }
  double nativePreampMaster() const {
-  if(controls.preamp==PreampModel::AC50&&controls.ac50.masterBypass)return 1.;
+  if(controls.preamp==PreampModel::BritishDiamond&&controls.ac50.masterBypass)return 1.;
   const double t=smoothMaster(controls.master);
   if(controls.uniformMaster)return t;
   double pot=1e6,source=38000.,load=1e6;
   switch(controls.preamp){
-   case PreampModel::Marshall: source=38000.;break;
-   case PreampModel::Jose: source=38000.;break;
-   case PreampModel::Peavey5150: source=100000.;break;
-   case PreampModel::RectoOrange:case PreampModel::RectoRed:case PreampModel::RectoMulti:case PreampModel::DualRectifier: pot=1e6;source=38000.;break;
-   case PreampModel::VHT: pot=1e6;source=38000.;break;
-   case PreampModel::EVHBlue:case PreampModel::EVHRed:case PreampModel::EVH5150III: pot=1e6;source=38000.;break;
-   case PreampModel::AC50: return t; // preserve existing AC50 master architecture
+   case PreampModel::BritishGold80s: source=38000.;break;
+   case PreampModel::BritishGold: source=38000.;break;
+   case PreampModel::AmericanWhite: source=100000.;break;
+   case PreampModel::AmericanDiamondOrange:case PreampModel::AmericanDiamondRed:case PreampModel::AmericanDiamondMulti:case PreampModel::AmericanDiamond: pot=1e6;source=38000.;break;
+   case PreampModel::AmericanTight: pot=1e6;source=38000.;break;
+   case PreampModel::AmericanWhiteModernBlue:case PreampModel::AmericanWhiteModernRed:case PreampModel::AmericanWhiteModern: pot=1e6;source=38000.;break;
+   case PreampModel::BritishDiamond: return t; // preserve existing AC50 master architecture
   }
   if(t<=0.)return 0.;
   const double lower=pot*t,upper=pot*(1.-t);
@@ -502,11 +504,12 @@ template<bool LightSolver> struct EngineImpl {
   return (shunt/(source+upper+shunt))/(full/(source+full));
  }
  double preampOnlyStep(double x){realtimeOptTrial=15u;stageOptTrial=7u;topologyOptTrial=controls.maxAccuracy?7u:15u;double v=x*(.775*std::sqrt(2.)/std::pow(10.,-14./20.));
- preamp.kongBoostLevel=controls.kongBoostLevel;preamp.kongSlope=controls.kongSlope;preamp.kongSmooth=controls.kongSmooth;preamp.kongLowHT=controls.kongLowHT;preamp.kongCrunch=controls.kongCrunch;
- v=controls.vintage.enabled?vintagePreamp.process(v,preampSupply(),dt,controls.gain,controls.joseGain2,controls.bass,controls.mid,controls.treble,controls.master,controls.vintage):controls.preamp==PreampModel::AC50?ac50Preamp.process(v,preampSupply(),dt,controls.gain,controls.joseGain2,controls.bass,controls.treble,controls.ac50,false,((controls.eco||LightSolver)?(controls.ac50.architecture==0?12:controls.ac50.architecture==1?6:20):(controls.ac50.architecture==0?13:controls.ac50.architecture==1?7:22))):preamp.process(v,preampSupply(),dt,controls.preamp,controls.gain,controls.bass,controls.mid,controls.treble,controls.joseEra,controls.joseExtraStage,controls.joseGain2,controls.joseArchitecture,controls.preamp==PreampModel::Jose?controls.joseBias:controls.coldBias,controls.preamp==PreampModel::Jose?controls.joseBypass:controls.coldBypass,controls.rectoVoice,controls.evhVoice,false,controls.joseSAT?1.:controls.volume,controls.joseArchitecture==JoseArchitecture::JosePostEQ,controls.brightMode,controls.presence,controls.pittHi,controls.pittBoost,controls.pittEdge,controls.pittShift,controls.joseAdd,controls.marshallLow,controls.joseStageMode,controls.benchDirect?-1.:smoothMaster(controls.master),controls.kongTight,((controls.eco||LightSolver)?190:223),controls.kongTrim,controls.kongBright2,(controls.preamp==PreampModel::DualRectifier&&(selectedPower()==PowerModel::MiniRecto?(miniModern()||rectoRaw(controls.rectoVoice)):(controls.rectoVoice==RectoVoice::EarlyRed||controls.rectoVoice==RectoVoice::EarlyRedVintage||((controls.rectoVoice!=RectoVoice::EarlyOrange&&controls.rectoVoice!=RectoVoice::EarlyOrangeModern)&&(selectedPower()==PowerModel::RectoModern||(controls.linkPower&&rectoRaw(controls.rectoVoice)))))))?1:0,controls.stockGainPlus,controls.stockV2Boost,controls.joseCoupledClip);
- if(controls.preamp!=PreampModel::Jose)v*=controls.volume;
+ preamp.kongBoostLevel=controls.kongBoostLevel;preamp.kongSlope=controls.kongSlope;preamp.kongSmooth=controls.kongSmooth;preamp.kongLowHT=controls.kongLowHT;preamp.kongCrunch=controls.kongCrunch;preamp.kongTitan=controls.kongTitan;
+ v=controls.vintage.enabled?vintagePreamp.process(v,preampSupply(),dt,controls.gain,controls.joseGain2,controls.bass,controls.mid,controls.treble,controls.master,controls.vintage,controls.midBoost):controls.preamp==PreampModel::BritishDiamond?ac50Preamp.process(v,preampSupply(),dt,controls.gain,controls.joseGain2,controls.bass,controls.treble,controls.ac50,false,((controls.eco||LightSolver)?(controls.ac50.architecture==0?12:controls.ac50.architecture==1?6:20):(controls.ac50.architecture==0?13:controls.ac50.architecture==1?7:22)),controls.midBoost):preamp.process(v,preampSupply(),dt,controls.preamp,controls.gain,controls.bass,controls.mid,controls.treble,controls.joseEra,controls.joseExtraStage,controls.joseGain2,controls.joseArchitecture,controls.preamp==PreampModel::BritishGold?controls.joseBias:controls.coldBias,controls.preamp==PreampModel::BritishGold?controls.joseBypass:controls.coldBypass,controls.rectoVoice,controls.evhVoice,false,controls.joseSAT?1.:controls.volume,controls.joseArchitecture==BritishGoldArchitecture::Jose,controls.brightMode,controls.presence,controls.pittHi,controls.pittBoost,controls.pittEdge,controls.pittShift,controls.joseAdd,controls.marshallLow,controls.joseStageMode,controls.benchDirect?-1.:smoothMaster(controls.master),controls.kongTight,((controls.eco||LightSolver)?190:223),controls.kongTrim,controls.kongBright2,(controls.preamp==PreampModel::AmericanDiamond&&(selectedPower()==PowerModel::AmericanDiamondMini?(miniModern()||rectoRaw(controls.rectoVoice)):(controls.rectoVoice==AmericanDiamondVoice::EarlyRed||controls.rectoVoice==AmericanDiamondVoice::EarlyRedVintage||((controls.rectoVoice!=AmericanDiamondVoice::EarlyOrange&&controls.rectoVoice!=AmericanDiamondVoice::EarlyOrangeModern)&&(selectedPower()==PowerModel::AmericanDiamondModern||(controls.linkPower&&rectoRaw(controls.rectoVoice)))))))?1:0,controls.stockGainPlus,controls.stockV2Boost,controls.joseCoupledClip,controls.midBoost,controls.kongHybrid);
+ if(controls.preamp!=PreampModel::BritishGold)v*=controls.volume;
  if(!controls.benchDirect&&!integratedMaster())v*=nativePreampMaster();
- return 0.251188643150958*v/30.;}
+ // Independent preamp monitoring reference: 3 V peak = -8 dBFS.
+ return 0.3981071705534972*v/3.;}
  double processPreampOnly(double x){if(!std::isfinite(x))x=0;double out=0;for(int j=1;j<=oversampling;++j)out+=preampOnlyStep(prev+(x-prev)*j/oversampling);prev=x;return out/oversampling;}
  double process(double x){if(!std::isfinite(x))x=0;double out=0;for(int j=1;j<=oversampling;++j){double y=step(prev+(x-prev)*j/oversampling);if(!std::isfinite(y)){reset();return 0;}out+=y;}prev=x;double y=out/oversampling;outputDC+=coeff.outputAlpha*(y-outputDC);return y-outputDC;}
 };
