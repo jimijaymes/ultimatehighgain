@@ -654,7 +654,20 @@ struct Preamp {
   if(godzilla&&kongSmooth&&smoothSnubberTrial>0){
    const int role=i==0?0:i==p.count-1?3:i==(inserted?2:1)?1:2;
    constexpr double caps[3][2][4]={{{330,220,100,100},{470,330,220,220}},{{470,330,220,220},{680,470,330,330}},{{220,220,220,330},{330,330,330,470}}};
-   p.stages[i].plateC=caps[std::clamp(smoothSnubberTrial,1,3)-1][kongSmooth==2?1:0][role]*1e-12;
+   if(smoothSnubberTrial<=3)p.stages[i].plateC=caps[smoothSnubberTrial-1][kongSmooth==2?1:0][role]*1e-12;
+   else if(role==1||role==2){
+    // Isolate the middle voltage stages; never alter input or recovery.
+    // Columns: warm/cold, boost. Zero means retain production.
+    constexpr double middle[5][2][2]={
+     {{330,0},{470,0}},
+     {{0,330},{0,470}},
+     {{330,330},{470,470}},
+     {{470,470},{680,680}},
+     {{680,680},{1000,1000}}
+    };
+    const double c=middle[std::clamp(smoothSnubberTrial-4,0,4)][kongSmooth==2?1:0][role-1];
+    if(c>0)p.stages[i].plateC=c*1e-12;
+   }
   }
   const double feelLoad=modernJose&&first?1./(kongTight?82000.:10000000.):0.;
   const bool kongFinal=modernJose&&i==p.count-1;
