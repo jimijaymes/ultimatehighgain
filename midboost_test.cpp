@@ -36,7 +36,7 @@ template<class E> Measurement measure(const Scenario& s,int boost,bool full){
  (void)boost;
 #endif
  constexpr double fs=48000.,tau=6.283185307179586;constexpr int settle=9600,n=4800;
- const double hz[]={300.,1000.,4000.};double re[3]{},im[3]{};Measurement m;e.prepare(fs);
+ const double hz[]={300.,1000.,4000.};double re[3]{},im[3]{};Measurement m;e.prepare(fs);if(s.controls.kongTitan)e.preamp.titanTrial=51u; // Hold Titan circuit revision constant for mid-boost regression.
  for(int i=0;i<settle+n;++i){
   double x=0.;for(double f:hz)x+=.002*std::sin(tau*f*i/fs);
   const double y=full?e.process(x):e.processPreampOnly(x);
