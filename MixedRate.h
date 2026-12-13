@@ -49,8 +49,8 @@ template<class E> struct Split {
  Resampler up[3],mid[3],out[3]; int pf,wf; double dc=0,alpha;
   Split()=default;
  void prepare(double rate,int p,int w,bool iir){pf=p;wf=w;alpha=1-exp(-2*pi*8/rate);dc=0;for(int j=0;j<3;++j){up[j]=Resampler{};mid[j]=Resampler{};out[j]=Resampler{};up[j].iir=mid[j].iir=out[j].iir=iir;}pre.prepare(rate*pf);power.prepare(rate*wf);}
-   void first(double x,double* dst){realtimeOptTrial=15u;stageOptTrial=7u;double u[8]{x},tmp[8]{};for(int n=1,j=0;n<pf;n*=2,++j){int k=0;for(int i=0;i<n;++i)up[j].up(u[i],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+2*n,u);}for(int i=0;i<pf;++i)u[i]=pre.step(u[i],false,true);for(int n=pf,j=0;n>wf;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)mid[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);}std::copy(u,u+wf,dst);}
-  double second(const double* src){realtimeOptTrial=15u;stageOptTrial=7u;double u[8]{},tmp[8]{};for(int i=0;i<wf;++i)u[i]=power.step(src[i],true);for(int n=wf,j=0;n>1;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)out[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);}dc+=alpha*(u[0]-dc);return u[0]-dc;}
+   void first(double x,double* dst){realtimeOptTrial=economyAuditLegacy&&pre.controls.eco?0u:15u;stageOptTrial=economyAuditLegacy&&pre.controls.eco?0u:7u;double u[8]{x},tmp[8]{};for(int n=1,j=0;n<pf;n*=2,++j){int k=0;for(int i=0;i<n;++i)up[j].up(u[i],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+2*n,u);}for(int i=0;i<pf;++i)u[i]=pre.step(u[i],false,true);for(int n=pf,j=0;n>wf;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)mid[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);}std::copy(u,u+wf,dst);}
+  double second(const double* src){realtimeOptTrial=economyAuditLegacy&&power.controls.eco?0u:15u;stageOptTrial=economyAuditLegacy&&power.controls.eco?0u:7u;double u[8]{},tmp[8]{};for(int i=0;i<wf;++i)u[i]=power.step(src[i],true);for(int n=wf,j=0;n>1;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)out[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);}dc+=alpha*(u[0]-dc);return u[0]-dc;}
 };
 
 }

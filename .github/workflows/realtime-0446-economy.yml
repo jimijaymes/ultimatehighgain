@@ -1,0 +1,26 @@
+name: 0.4.46 Economy shared optimisation verification
+on:
+  push:
+    branches: [trial/0446-economy-shared-equivalence]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: bash
+        run: |
+          set -e
+          MSYS2_ARG_CONV_EXCL="*" cl.exe /nologo /std:c++17 /O2 /EHsc /fp:precise /DNOMINMAX /I. /Fe:economy-bench.exe tests/realtime_0446_economy.cpp
+          ./economy-bench.exe ${{ matrix.model }} > economy.csv
+          python -c "import csv,math; r=list(csv.DictReader(open('economy.csv'))); assert len(r)==40,len(r); assert all(x['finite']=='1' and float(x['rms'])>0 and all(math.isfinite(float(v)) for v in x.values()) for x in r); assert all(float(x['max_abs_error'])==0 for x in r); print('Rows:',len(r),'max error:',max(float(x['relative_rms_error']) for x in r))"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: economy-${{ matrix.model }}
+          path: economy.csv
