@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.37 — Godzilla Modern recovery plate load
+- Increase Modern Cold recovery plate resistance from 150k to 220k only. Preserve Vintage 100k, Warm, existing cold compensation attenuation, cathode values, boost drive and Smooth. Listening and level/THD verification pending.
+
 ## 0.4.36 — Godzilla Vintage / Modern cold voicing
 - Replace Godzilla's displayed generic Cold Bias selector with dedicated Vintage 10k and Modern 39k choices. Preserve other models' generic parameter and map legacy Godzilla bias selections to nearest supported family (39k/47k Modern, otherwise Vintage).
 - Cold only: remove 100k added recovery input series resistance in Normal and Boost I; Boost II reduces recovery Boost Level fixed upper resistor from 1.022M to 511k, retaining attenuation before its boost triode. Modern additionally uses 150k recovery plate resistor (100k Vintage). Reduced mode has no separate recovery, so no recovery compensation. Warm paths, Smooth, Gain 1/2 and diode clipping untouched. Values are initial listening settings, not verified warm/cold level matching.

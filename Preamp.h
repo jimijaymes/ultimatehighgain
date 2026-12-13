@@ -562,7 +562,7 @@ struct Preamp {
  if(front&&first)sourceR+=1e6; // one 1M series resistor before Gain 1
  if(godzilla&&(redesign?i==p.count-1:second))sourceR+=joseAdd?(i==p.count-1?0.:100000.):180000.;
  // Cold-only makeup stays at recovery; Modern uses a higher plate load.
- if(godzilla&&joseAdd&&bias==ColdBias::Soldano&&i==p.count-1)p.stages[i].rp=150e3;
+ if(godzilla&&joseAdd&&bias==ColdBias::Soldano&&i==p.count-1)p.stages[i].rp=220e3;
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
   // Gain 2 normally precedes the peaker; Smooth moves it ahead of Gain 2 when they share an interstage network.
   if(modernJose&&kongSmooth&&stageMode!=-1&&i==0)p.stages[i].plateC=470e-12;
