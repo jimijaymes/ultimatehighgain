@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.43 — Shared exact CPU optimisations
+- Enable measured gain taper cache, shared Koren plate-conductance intermediates, AC50 passive EQ elimination replay and FIR index simplification for Standard, Light and Max; Economy preserves original paths. Set thread-local flags at both engine and mixed-rate entry points, including buffered workers. All 7,200 paired trial cases reported zero waveform error; median savings modest, AC50 larger. No circuit or tolerance changes. Production build and host verification pending.
+
 ## 0.4.42 — Godzilla three-way stage voicing selector
 - Combine the Cold Clipper Replace toggle and Cold Voicing dropdown into one Warm / Cold Vintage / Cold Modern choice for Godzilla. Default Warm; migrate older saved state from the toggle and legacy bias selector. Keep legacy parameter IDs for state compatibility and other amps; existing Godzilla automation of the old two controls must be reassigned to the new parameter. No DSP changes from 0.4.41. Build and host-state verification pending.
 

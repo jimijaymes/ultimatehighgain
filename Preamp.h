@@ -101,7 +101,16 @@ inline PreampSpec evhSpec(EVHVoice voice,ColdBias bias,CathodeBypass bypass){
  }
  return p;
 }
-inline double audioPot(double x){x=std::clamp(x,0.,1.);return std::expm1(4.394449154672439*x)/80.;}
+// Shared exact optimisations: 1 taper, 2 Koren reuse, 4 passive EQ, 8 FIR. Economy retains original path.
+inline thread_local unsigned realtimeOptTrial=0;
+inline double audioPot(double x){
+ x=std::clamp(x,0.,1.);
+ if(!(realtimeOptTrial&1))return std::expm1(4.394449154672439*x)/80.;
+ static thread_local double keys[8]={-1.,-1.,-1.,-1.,-1.,-1.,-1.,-1.},vals[8]{};
+ static thread_local unsigned slot=0;
+ for(int j=0;j<8;++j)if(keys[j]==x)return vals[j];
+ unsigned j=slot++&7;keys[j]=x;return vals[j]=std::expm1(4.394449154672439*x)/80.;
+}
 inline double marshallKoren(double vp,double vg){
  if(vp<=0)return 0.;
  double x=600.*(.01+vg/std::sqrt(300.+vp*vp));
@@ -112,6 +121,16 @@ inline double marshallKoren(double vp,double vg){
 inline double nominalTriodeGain(double rp,double rk,double ck){return 100.*rp/(62000.+rp+(ck>0?0.:101.*rk));}
 inline double nominalTriodeMiller(double rp,double rk,double ck){return 2.3e-12+2.4e-12*(1.+nominalTriodeGain(rp,rk,ck));}
 inline double nominalTriodeSource(double rp,double rk,double ck){return 1./(1./rp+1./(62000.+(ck>0?0.:101.*rk)));}
+// Common intermediates for current and derivatives at an identical operating point.
+struct KorenTerms {
+ double vp,vg,q,x,z,L,e;
+ KorenTerms(double p,double g):vp(p),vg(g),q(std::sqrt(300.+p*p)),x(600.*(.01+g/q)),z(std::exp(-std::abs(x))),L(std::max(0.,x)+std::log1p(z)),e(p*L/600.){}
+ double derivative(double R,double cr) const {
+   double sig=x>=0?1./(1.+z):z/(1.+z);
+   double de=(-R*L+vp*sig*600.*(-cr/q+vg*vp*R/(q*q*q)))/600.;
+   return 2.8/1060.*std::pow(e,.4)*de-1.;
+ }
+};
 inline double korenResidualDerivative(double vp,double vg,double R,double cr){
  if(vp<=0)return -1.;
  double q=std::sqrt(300.+vp*vp),x=600.*(.01+vg/q);
@@ -145,8 +164,17 @@ struct PreampStage { AuditAA aa;
  double plateSource(const StageSpec& s) const {
   if(!init)return nominalTriodeSource(s.rp,s.rk,s.ck);
   const double vp=lastPlate-cath,vg=gridHistory-cath;
-  const double gp=std::max(0.,-1.-korenResidualDerivative(vp,vg,1.,0.));
-  const double gm=std::max(0.,-1.-korenResidualDerivative(vp,vg,0.,1.));
+  double gp,gm;
+  if((realtimeOptTrial&2)&&vp>0.){
+    KorenTerms a(vp,vg);
+    const double sig=a.x>=0?1./(1.+a.z):a.z/(1.+a.z);
+    const double scale=2.8/1060.*std::pow(a.e,.4);
+    auto deriv=[&](double R,double cr){double de=(-R*a.L+vp*sig*600.*(-cr/a.q+vg*vp*R/(a.q*a.q*a.q)))/600.;return scale*de-1.;};
+    gp=std::max(0.,-1.-deriv(1.,0.));gm=std::max(0.,-1.-deriv(0.,1.));
+  }else{
+    gp=std::max(0.,-1.-korenResidualDerivative(vp,vg,1.,0.));
+    gm=std::max(0.,-1.-korenResidualDerivative(vp,vg,0.,1.));
+  }
   const double degeneration=s.ck>0.?0.:s.rk;
   const double g=gp/(1.+degeneration*(gm+gp));
   return 1./(1./s.rp+g);
@@ -289,6 +317,7 @@ struct PreampStage { AuditAA aa;
 struct AC50Controls {int clean=1,solver=0,architecture=0,order=0,coupling=3,coupling2=2,tight=0,peak=0,extraR=2,extraC=2,smooth=2;int finalTightMode=0;bool brilliance=false,masterBypass=false,lateTight=false,saturate=true,turbo=false;int lowMidDrive=0;std::array<int,2> bright{0,2},shift{1,1},depth{2,2},eq{0,0},bypass{0,0};double bass2=.5,treble2=.5,trialSeries=0.,trialFinalSeries=0.;bool trialBypassNormal=false,trialOriginalOff=false;};
 struct AC50EQ {
  double h[3]{};
+ bool eliminationReady=false;double eliminationKey[9]{},divisors[6]{},factors[6][6]{};int swaps[6]{};
  double process(double in,double dt,double bass,double treble,int shift,int depth,int mode,double bassCap=22e-9,double slopeR=100000.,double outputSeries=0.){
  constexpr double outputLoad=1.47e6;
  if(mode==3)return in*outputLoad/(outputLoad+outputSeries);
@@ -299,7 +328,15 @@ struct AC50EQ {
  stamp(5,-1,1./600.,in/600.);stamp(0,5,1./slopeR);{double g=1./(68000.+dt/ct[std::clamp(shift,0,3)]);stamp(1,5,g,g*h[0]);}cap(0,2,bassCap,1);cap(0,3,22e-9,2);
  double b=audioPot(bass);stamp(2,3,1./(100+1e6*b));if(mode==0)stamp(3,-1,1./(100+1e6*(1-b)));if(mode!=2)stamp(3,-1,1./rm[std::clamp(depth,0,4)]);else {const double hotDepth[]={15000.,20000.,26000.,33000.,42000.};stamp(3,-1,1./hotDepth[std::clamp(depth,0,4)]);}if(mode==1)stamp(2,-1,1./1e6);
  stamp(1,4,1./(100+1e6*(1-treble)));stamp(4,2,1./(100+1e6*treble));stamp(4,-1,1./(outputLoad+outputSeries));
- for(int k=0;k<6;++k){int p=k;for(int j=k+1;j<6;++j)if(std::abs(a[j][k])>std::abs(a[p][k]))p=j;for(int j=k;j<7;++j)std::swap(a[k][j],a[p][j]);double d=a[k][k];if(std::abs(d)<1e-15)return 0.;for(int j=k;j<7;++j)a[k][j]/=d;for(int i=0;i<6;++i)if(i!=k){double f=a[i][k];for(int j=k;j<7;++j)a[i][j]-=f*a[k][j];}}
+ const bool replay=(realtimeOptTrial&4)!=0;
+ double key[]={dt,bass,treble,double(shift),double(depth),double(mode),bassCap,slopeR,outputSeries};
+ if(replay&&eliminationReady&&std::equal(key,key+9,eliminationKey)){
+  for(int k=0;k<6;++k){std::swap(a[k][6],a[swaps[k]][6]);a[k][6]/=divisors[k];for(int i=0;i<6;++i)if(i!=k)a[i][6]-=factors[k][i]*a[k][6];}
+ }else{
+  if(replay)eliminationReady=false;
+  for(int k=0;k<6;++k){int p=k;for(int j=k+1;j<6;++j)if(std::abs(a[j][k])>std::abs(a[p][k]))p=j;for(int j=k;j<7;++j)std::swap(a[k][j],a[p][j]);double d=a[k][k];if(std::abs(d)<1e-15)return 0.;if(replay){swaps[k]=p;divisors[k]=d;}for(int j=k;j<7;++j)a[k][j]/=d;for(int i=0;i<6;++i)if(i!=k){double f=a[i][k];if(replay)factors[k][i]=f;for(int j=k;j<7;++j)a[i][j]-=f*a[k][j];}}
+  if(replay){std::copy(key,key+9,eliminationKey);eliminationReady=true;}
+ }
  {double z=dt/ct[std::clamp(shift,0,3)];h[0]+=(a[1][6]-a[5][6]-h[0])*z/(68000.+z);}h[1]=a[0][6]-a[2][6];h[2]=a[0][6]-a[3][6];return a[4][6]*outputLoad/(outputLoad+outputSeries);
  }
 };
