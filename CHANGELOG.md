@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.46 — Economy shares preamp optimisations
+- Enable all previously promoted exact preamp and FIR optimisations in Economy as well as Standard, Light and Max. Keep the cathode seed shortcut enabled in Economy, Light and Standard only. Economy retains its existing simplified power amp and feedback path, and its existing preamp solver configuration. No circuit or tolerance changes; Economy equivalence and production build verification pending.
+
 ## 0.4.45 — Topology and redundant preamp solver optimisations
 - Enable cached base topology, master/AC50 taper caching and removal of unused Koren residual work in all CPU modes, including Economy. Economy also uses the existing exact taper cache for this master calculation. Enable previous-current implicit cathode seed in Standard, Light and Economy where the existing unified cathode solver is used; Max retains its original preliminary fixed-cathode solve. No changes to circuit values, solver tolerances or iteration budgets. Standard/Light/Max trial exact group sample-identical; seed group has small measured differences. Economy and production integration verification pending.
 
