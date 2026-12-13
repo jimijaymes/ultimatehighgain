@@ -1,0 +1,51 @@
+name: Production 0.4.53 parity
+on:
+  push:
+    branches: [main]
+    paths: ['Amp.h','Preamp.h','Vintage.h','tests/production_0453_parity.cpp','.github/workflows/production-0453-parity.yml','CMakeLists.txt']
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 02d9a1254b67b84a773338f3074505042031a6ec
+          path: baseline
+      - name: Compile both exact revisions
+        run: |
+          g++ -O2 -std=c++17 -pthread -Ibaseline tests/production_0453_parity.cpp -o old
+          g++ -O2 -std=c++17 -pthread -I. tests/production_0453_parity.cpp -o new
+      - name: Compare all samples, accounting for intentional preamp reference correction
+        run: |
+          ./old > old.csv
+          ./new > new.csv
+          python - <<'PY'
+          import csv, math
+          from collections import defaultdict
+          cases=defaultdict(lambda:[0,0.,0.])
+          with open('old.csv') as a, open('new.csv') as b:
+              for x,y in zip(csv.reader(a),csv.reader(b),strict=True):
+                  assert x[:4]==y[:4]
+                  u=float(x[4])*(0.1 if x[2]=='preamp' else 1.)
+                  v=float(y[4])
+                  q=cases[tuple(x[:3])]
+                  q[0]+=1
+                  q[1]=max(q[1],abs(u-v))
+                  q[2]=max(q[2],abs(u))
+          with open('parity.csv','w') as f:
+              w=csv.writer(f)
+              w.writerow(['engine','case','signal','samples','max_abs_error','peak','relative_error'])
+              for k,q in cases.items():
+                  w.writerow([*k,*q,q[1]/max(q[2],1e-15)])
+          bad=[(k,q) for k,q in cases.items() if q[1]>1e-10+1e-9*q[2]]
+          print('Cases:',len(cases),'samples:',sum(q[0] for q in cases.values()),'mismatches:',len(bad))
+          for k,q in bad[:50]: print(k,q)
+          assert not bad
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: production-0453-parity
+          path: parity.csv
