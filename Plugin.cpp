@@ -87,7 +87,7 @@ class Processor final : public juce::AudioProcessor {
  auto k=[&](int i){knobs[i].label.setVisible(true);knobs[i].slider.setVisible(true);};
  auto c=[&](int i){choices[i].label.setVisible(true);choices[i].box.setVisible(true);};
  auto t=[&](int i){toggles[i].button.setVisible(true);};
- t(5);k(7);k(9);for(int i:{10,11,47,48})c(i);
+ if(cabinetPage)t(5);k(7);k(9);for(int i:{10,11,47,48})c(i);
  if(!cabinetPage){
  for(int i:{0,2,4,5,6,7,9})k(i);if(amp!=5){k(3);}if((amp>=1&&amp<=4)||(amp==0&&(arch==1||arch==4)))k(8);if((jose&&!chemistry&&(arch!=4||p.v("Modded 80s extra stage")>.5f))||amp==5)k(1);
  for(int i:{0,1,5,6,10,11,47,48})c(i);t(2);
@@ -125,8 +125,8 @@ class Processor final : public juce::AudioProcessor {
  const int digitalW=getWidth()-48,knobW=82,comboW=(digitalW-2*knobW-12)/4;
  for(int j=0;j<2;++j){auto& k=knobs[j==0?9:7];const int x=j==0?24:getWidth()-24-knobW;auto r=juce::Rectangle<int>(x,74,knobW,82).reduced(4,0);k.label.setBounds(r.removeFromTop(18));k.slider.setBounds(r);}
  const int digitalChoices[]={10,48,47,11};for(int j=0;j<4;++j){auto& c=choices[digitalChoices[j]];auto r=juce::Rectangle<int>(30+knobW+j*comboW,76,comboW,48).reduced(4,0);c.label.setBounds(r.removeFromTop(18));c.box.setBounds(r.removeFromTop(28));}
- toggles[5].button.setBounds(getWidth()/2-90,127,180,26);
- if(cabinetPage){load.setBounds(20,174,110,32);browser.setBounds(140,174,getWidth()-260,32);previous.setBounds(getWidth()-110,174,40,32);next.setBounds(getWidth()-65,174,40,32);rename.setBounds(20,254,90,30);remove.setBounds(120,254,90,30);int y=getHeight()-310,w=getWidth()-40;for(int i=0;i<9;++i){auto r=juce::Rectangle<int>(20+(i%5)*w/5,y+(i/5)*105,w/5,105).reduced(4,0);knobs[18+i].label.setBounds(r.removeFromTop(22));knobs[18+i].slider.setBounds(r);}for(int i=0;i<2;++i){auto r=juce::Rectangle<int>(20+i*w/4,y+210,w/4,52).reduced(4,0);choices[59+i].label.setBounds(r.removeFromTop(20));choices[59+i].box.setBounds(r);}for(int i=0;i<2;++i)toggles[13+i].button.setBounds(20+i*w/2,y+270,w/2,30);return;}
+
+ if(cabinetPage){toggles[5].button.setBounds(getWidth()-204,254,184,30);load.setBounds(20,174,110,32);browser.setBounds(140,174,getWidth()-260,32);previous.setBounds(getWidth()-110,174,40,32);next.setBounds(getWidth()-65,174,40,32);rename.setBounds(20,254,90,30);remove.setBounds(120,254,90,30);int y=getHeight()-310,w=getWidth()-40;for(int i=0;i<9;++i){auto r=juce::Rectangle<int>(20+(i%5)*w/5,y+(i/5)*105,w/5,105).reduced(4,0);knobs[18+i].label.setBounds(r.removeFromTop(22));knobs[18+i].slider.setBounds(r);}for(int i=0;i<2;++i){auto r=juce::Rectangle<int>(20+i*w/4,y+210,w/4,52).reduced(4,0);choices[59+i].label.setBounds(r.removeFromTop(20));choices[59+i].box.setBounds(r);}for(int i=0;i<2;++i)toggles[13+i].button.setBounds(20+i*w/2,y+270,w/2,30);return;}
  ampViewport.setBounds(8,168,getWidth()-16,getHeight()-176);
  const int amp=(int)p.v("Amp"),arch=(int)p.v("British Gold voicing"),ac=(int)p.v("British Diamond architecture");
  const bool vintage=amp==0&&arch==6,hbe=amp==0&&arch==2,chemistry=amp==0&&arch==5,dual=amp==5&&ac==0;
