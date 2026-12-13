@@ -1,0 +1,53 @@
+name: Output reference +4 dB and preamp monitoring parity
+on:
+  push:
+    branches: [trial/output-reference-0451]
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: fddd33eb6db2a20467c91d358953f75e3ee5faec
+          path: baseline
+      - run: |
+          g++ -O3 -std=c++17 -pthread -Ibaseline tests/output_reference_ab.cpp -o old
+          g++ -O3 -std=c++17 -pthread -I. tests/output_reference_ab.cpp -o new
+          ./old > old.csv
+          ./new > new.csv
+          python - <<'PY'
+          import csv, math
+          from collections import defaultdict
+          stats=defaultdict(lambda:[0.,0.,0.,0.,0])
+          count=0
+          with open('old.csv') as a,open('new.csv') as b:
+              for x,y in zip(csv.DictReader(a),csv.DictReader(b),strict=True):
+                  keys=tuple(x[k] for k in x if k!='output')
+                  assert keys==tuple(y[k] for k in y if k!='output')
+                  sig=int(x['signal'])
+                  factor=10**({0:4,1:24,2:0}[sig]/20)
+                  u,v=float(x['output']),float(y['output'])
+                  q=stats[keys[:-1]]
+                  q[0]+=u*u
+                  q[1]+=v*v
+                  q[2]=max(q[2],abs(v))
+                  q[3]=max(q[3],abs(v-u*factor))
+                  q[4]+=1
+                  count+=1
+          assert len(stats)==480 and count==480*2400
+          with open('reference-results.csv','w',newline='') as f:
+              out=csv.writer(f)
+              out.writerow(['power','eco','signal','gain','master','input','rms_delta_db','new_peak_dbfs','max_scaled_error'])
+              for key,q in stats.items():
+                  out.writerow([*key,10*math.log10(max(q[1],1e-30)/max(q[0],1e-30)),20*math.log10(max(q[2],1e-15)),q[3]])
+          for sig in range(3):
+              rows=[q for k,q in stats.items() if int(k[2])==sig]
+              print('signal',sig,'cases',len(rows),'max scaled error',max(q[3] for q in rows),'maximum peak dBFS',20*math.log10(max(q[2] for q in rows)))
+          assert max(q[3] for q in stats.values())<1e-8
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: output-reference-results
+          path: reference-results.csv

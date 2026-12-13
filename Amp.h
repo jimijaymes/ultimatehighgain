@@ -417,11 +417,11 @@ template<bool LightSolver> struct EngineImpl {
  double emf=primaryV;magI=(magI+coeff.magStep*emf)/magDen;flux+=dt*(emf-flux*35);
  // Use the same transformer voltage in the load solve and state update.
  double source=emf*coeff.invRatio;
- if(controls.benchResistive){fb=source;return 0.251188643150958*fb/coeff.outputDen;}
+ if(controls.benchResistive){fb=source;return 0.3981071705534972*fb/coeff.outputDen;}
  double history=loadHistory;
  const double oldCoilI=coilI;
  double nextI=(source+coeff.coilG*coilI-history*coeff.invG)*coeff.invDen;
- capV=(nextI+history)*coeff.invG;indI+=coeff.indStep*capV;coilI=nextI;fb=q.load*.8*coilI+capV+(.0005/dt)*(coilI-oldCoilI);return 0.251188643150958*fb/coeff.outputDen;
+ capV=(nextI+history)*coeff.invG;indI+=coeff.indStep*capV;coilI=nextI;fb=q.load*.8*coilI+capV+(.0005/dt)*(coilI-oldCoilI);return 0.3981071705534972*fb/coeff.outputDen;
  
  }
 
@@ -470,7 +470,7 @@ template<bool LightSolver> struct EngineImpl {
  economyCap=z*(current+hist);economyInd+=gl*economyCap;economyCoil=current;
  // Physical speaker terminal voltage, before digital monitoring scaling.
  fb=drive-rs*current;
- return 0.251188643150958*fb/coeff.outputDen;
+ return 0.3981071705534972*fb/coeff.outputDen;
  }
  static double smoothMaster(double x){if(topologyOptTrial&2)return audioPot(x);x=std::clamp(x,0.,1.);return std::expm1(4.394449154672439*x)/80.;}
  // Reduced-order loaded master: source Thevenin resistance, pot track and native PI/loop grid return.
@@ -506,7 +506,8 @@ template<bool LightSolver> struct EngineImpl {
  v=controls.vintage.enabled?vintagePreamp.process(v,preampSupply(),dt,controls.gain,controls.joseGain2,controls.bass,controls.mid,controls.treble,controls.master,controls.vintage):controls.preamp==PreampModel::AC50?ac50Preamp.process(v,preampSupply(),dt,controls.gain,controls.joseGain2,controls.bass,controls.treble,controls.ac50,false,((controls.eco||LightSolver)?(controls.ac50.architecture==0?12:controls.ac50.architecture==1?6:20):(controls.ac50.architecture==0?13:controls.ac50.architecture==1?7:22))):preamp.process(v,preampSupply(),dt,controls.preamp,controls.gain,controls.bass,controls.mid,controls.treble,controls.joseEra,controls.joseExtraStage,controls.joseGain2,controls.joseArchitecture,controls.preamp==PreampModel::Jose?controls.joseBias:controls.coldBias,controls.preamp==PreampModel::Jose?controls.joseBypass:controls.coldBypass,controls.rectoVoice,controls.evhVoice,false,controls.joseSAT?1.:controls.volume,controls.joseArchitecture==JoseArchitecture::JosePostEQ,controls.brightMode,controls.presence,controls.pittHi,controls.pittBoost,controls.pittEdge,controls.pittShift,controls.joseAdd,controls.marshallLow,controls.joseStageMode,controls.benchDirect?-1.:smoothMaster(controls.master),controls.kongTight,((controls.eco||LightSolver)?190:223),controls.kongTrim,controls.kongBright2,(controls.preamp==PreampModel::DualRectifier&&(selectedPower()==PowerModel::MiniRecto?(miniModern()||rectoRaw(controls.rectoVoice)):(controls.rectoVoice==RectoVoice::EarlyRed||controls.rectoVoice==RectoVoice::EarlyRedVintage||((controls.rectoVoice!=RectoVoice::EarlyOrange&&controls.rectoVoice!=RectoVoice::EarlyOrangeModern)&&(selectedPower()==PowerModel::RectoModern||(controls.linkPower&&rectoRaw(controls.rectoVoice)))))))?1:0,controls.stockGainPlus,controls.stockV2Boost,controls.joseCoupledClip);
  if(controls.preamp!=PreampModel::Jose)v*=controls.volume;
  if(!controls.benchDirect&&!integratedMaster())v*=nativePreampMaster();
- return 0.251188643150958*v/30.;}
+ // Independent preamp monitoring reference: 3 V peak = -8 dBFS.
+ return 0.3981071705534972*v/3.;}
  double processPreampOnly(double x){if(!std::isfinite(x))x=0;double out=0;for(int j=1;j<=oversampling;++j)out+=preampOnlyStep(prev+(x-prev)*j/oversampling);prev=x;return out/oversampling;}
  double process(double x){if(!std::isfinite(x))x=0;double out=0;for(int j=1;j<=oversampling;++j){double y=step(prev+(x-prev)*j/oversampling);if(!std::isfinite(y)){reset();return 0;}out+=y;}prev=x;double y=out/oversampling;outputDC+=coeff.outputAlpha*(y-outputDC);return y-outputDC;}
 };
