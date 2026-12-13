@@ -14,7 +14,7 @@ struct VintagePreamp {
  AC50Triode tri[2],driver;ToneStack tone;AuditAA inputAA[2],driverAA;
  double inputGrid[2]{},sharedCath=0.,coupling[2]{},brightHist=0.,peakHist=0.,mixGrid=0.,followerDC=0.,current=0.,rail1=0.,rail2=0.;
  bool ready=false,sharedActive=false;
- double process(double input,double supply,double dt,double normal,double bright,double bass,double mid,double treble,double master,const VintageControls& c){
+ double process(double input,double supply,double dt,double normal,double bright,double bass,double mid,double treble,double master,const VintageControls& c,int midBoost=0){
  if(!ready||sharedActive!=c.shared){*this=VintagePreamp{};ready=true;sharedActive=c.shared;rail2=std::max(50.,supply-25.);rail1=std::max(50.,rail2-20.);}
  const double g=1./10000.,cap=50e-6/dt,A=cap+2*g,B=cap+g,r1=cap*rail2+g*supply-driver.current-current,r2=cap*rail1-tri[0].current-tri[1].current;
  rail2=std::max(50.,(B*r1+g*r2)/(A*B-g*g));rail1=std::max(50.,(A*r2+g*r1)/(A*B-g*g));
@@ -50,6 +50,7 @@ struct VintagePreamp {
  // Unloaded DC reference for AC-coupled tone stack.
  if(followerDC==0.){double lo=0.,hi=rail2;for(int k=0;k<28;++k){double x=(lo+hi)*.5;if(marshallKoren(rail2-x,grid-x)>x/100000.)lo=x;else hi=x;}followerDC=(lo+hi)*.5;}
  double slope=c.stack==0?33000.:56000.,tc=c.stack==0?500e-12:c.stack==1?250e-12:270e-12,midR=c.midPot?50000.:25000.;if(c.boost==1)midR+=68000.;if(c.boost==2)midR+=1000000.;
+ tc=midBoostCap(tc,midBoost);
  double t=audioPot(master),lower=std::max(1.,1e6*t),upper=std::max(1.,1e6*(1-t)),sh=1./(1./lower+1e-6),load=c.masterBypass?1e6:upper+sh;
  auto probe=tone;double i0=0.;probe.process(0.,dt,audioPot(bass),mid,treble,slope,tc,22e-9,22e-9,1.,0.,midR,0.,3e-9,load,false,&i0);double eqG=std::max(0.,1.-probe.inverse[5][5]);
  double cf=0.;
