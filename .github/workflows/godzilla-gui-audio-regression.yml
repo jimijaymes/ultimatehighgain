@@ -1,0 +1,63 @@
+name: Godzilla GUI audio regression against 0.4.46 GUI Trial
+on:
+  push:
+    branches: [trial/godzilla-gui-0450]
+jobs:
+  render:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: gui046
+            ref: 1ad2daea5ae0c0ed6b614e95b490165501fa3928
+          - label: dsp049
+            ref: bc8ef60594ab4b53ae102185839b0c0d8958c79d
+          - label: gui050
+            ref: current
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref == 'current' && github.sha || matrix.ref }}
+          path: source
+      - name: Configure processor render harness
+        shell: pwsh
+        run: |
+          Copy-Item tests/godzilla_gui_audio_regression.cpp source/tests/
+          @'
+          if(UHG_BUILD_PLUGIN)
+          add_executable(godzilla_gui_audio_regression tests/godzilla_gui_audio_regression.cpp)
+          target_compile_features(godzilla_gui_audio_regression PRIVATE cxx_std_17)
+          target_compile_definitions(godzilla_gui_audio_regression PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+          target_link_libraries(godzilla_gui_audio_regression PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
+          endif()
+          '@ | Add-Content source/CMakeLists.txt
+          cmake -S source -B build-audio -G "Visual Studio 17 2022" -A x64 -DUHG_BUILD_PLUGIN=ON
+      - run: cmake --build build-audio --config Release --target godzilla_gui_audio_regression --parallel 4
+      - run: ./build-audio/Release/godzilla_gui_audio_regression.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.label }}
+          path: |
+            cases.csv
+            audio.f32
+  compare:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: renders
+      - run: pip install numpy
+      - run: |
+          set -o pipefail
+          python tests/godzilla_gui_audio_regression.py | tee regression-summary.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: godzilla-gui-regression
+          path: |
+            regression.csv
+            regression-summary.txt
