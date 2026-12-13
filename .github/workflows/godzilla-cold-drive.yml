@@ -1,0 +1,22 @@
+name: Godzilla cold clipper drive isolation
+on:
+  push:
+    branches: [trial/godzilla-cold-drive-audit]
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [0, 1, 2, 3, 4, 5]
+        voice: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O3 -std=c++17 -pthread -I. tests/godzilla_cold_drive.cpp -o cold-test
+      - run: |
+          ./cold-test ${{ matrix.variant }} ${{ matrix.voice }} > cold.csv
+          python -c "import csv,math; r=list(csv.DictReader(open('cold.csv'))); assert len(r)==(72 if ${{ matrix.variant }}==5 else 144) and all(all(math.isfinite(float(v)) for v in x.values()) for x in r); print(len(r),'finite renders')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cold-drive-${{ matrix.variant }}-${{ matrix.voice }}
+          path: cold.csv
