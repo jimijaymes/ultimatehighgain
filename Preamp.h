@@ -4,6 +4,8 @@
 #include "JoseClip.h"
 #include <array>
 namespace uhg {
+// Leviathan-inspired parallel treble-cap switch. Stock preserves each native circuit.
+inline double midBoostCap(double native,int mode,bool vox=false){return mode==1?native+(vox?39e-12:390e-12):mode==2?native+(vox?56e-12:560e-12):native;}
 enum class PreampModel { Marshall, Jose, Peavey5150, RectoOrange, RectoRed, RectoMulti, VHT, EVHBlue, EVHRed, DualRectifier, EVH5150III, AC50 };
 enum class EVHVoice { Blue, Red, BlueEL34, BlueStealth, RedStealth };
 inline PreampModel resolveEVH(PreampModel m,EVHVoice v){return m==PreampModel::EVH5150III?((v==EVHVoice::Red||v==EVHVoice::RedStealth)?PreampModel::EVHRed:PreampModel::EVHBlue):m;}
@@ -360,18 +362,19 @@ struct AC50Controls {int clean=1,solver=0,architecture=0,order=0,coupling=3,coup
 struct AC50EQ {
  double h[3]{};
  bool eliminationReady=false;double eliminationKey[9]{},divisors[6]{},factors[6][6]{};int swaps[6]{};
- double process(double in,double dt,double bass,double treble,int shift,int depth,int mode,double bassCap=22e-9,double slopeR=100000.,double outputSeries=0.){
+ double process(double in,double dt,double bass,double treble,int shift,int depth,int mode,double bassCap=22e-9,double slopeR=100000.,double outputSeries=0.,int midBoost=0){
  constexpr double outputLoad=1.47e6;
  if(mode==3)return in*outputLoad/(outputLoad+outputSeries);
  const double ct[]={33e-12,47e-12,56e-12,68e-12},rm[]={5600,6800,8200,10000,12000};
+ const double trebleCap=midBoostCap(ct[std::clamp(shift,0,3)],midBoost,true);
  double a[6][7]{};
  auto stamp=[&](int i,int j,double g,double rhs=0.){if(i>=0){a[i][i]+=g;a[i][6]+=rhs;}if(j>=0){a[j][j]+=g;a[j][6]-=rhs;}if(i>=0&&j>=0){a[i][j]-=g;a[j][i]-=g;}};
  auto cap=[&](int i,int j,double c,int k,double src=0.){double g=c/dt;stamp(i,j,g,g*(h[k]+src));};
- stamp(5,-1,1./600.,in/600.);stamp(0,5,1./slopeR);{double g=1./(68000.+dt/ct[std::clamp(shift,0,3)]);stamp(1,5,g,g*h[0]);}cap(0,2,bassCap,1);cap(0,3,22e-9,2);
+ stamp(5,-1,1./600.,in/600.);stamp(0,5,1./slopeR);{double g=1./(68000.+dt/trebleCap);stamp(1,5,g,g*h[0]);}cap(0,2,bassCap,1);cap(0,3,22e-9,2);
  double b=audioPot(bass);stamp(2,3,1./(100+1e6*b));if(mode==0)stamp(3,-1,1./(100+1e6*(1-b)));if(mode!=2)stamp(3,-1,1./rm[std::clamp(depth,0,4)]);else {const double hotDepth[]={15000.,20000.,26000.,33000.,42000.};stamp(3,-1,1./hotDepth[std::clamp(depth,0,4)]);}if(mode==1)stamp(2,-1,1./1e6);
  stamp(1,4,1./(100+1e6*(1-treble)));stamp(4,2,1./(100+1e6*treble));stamp(4,-1,1./(outputLoad+outputSeries));
  const bool replay=(realtimeOptTrial&4)!=0;
- double key[]={dt,bass,treble,double(shift),double(depth),double(mode),bassCap,slopeR,outputSeries};
+ double key[]={dt,bass,treble,trebleCap,double(depth),double(mode),bassCap,slopeR,outputSeries};
  if(replay&&eliminationReady&&std::equal(key,key+9,eliminationKey)){
   for(int k=0;k<6;++k){std::swap(a[k][6],a[swaps[k]][6]);a[k][6]/=divisors[k];for(int i=0;i<6;++i)if(i!=k)a[i][6]-=factors[k][i]*a[k][6];}
  }else{
@@ -379,7 +382,7 @@ struct AC50EQ {
   for(int k=0;k<6;++k){int p=k;for(int j=k+1;j<6;++j)if(std::abs(a[j][k])>std::abs(a[p][k]))p=j;for(int j=k;j<7;++j)std::swap(a[k][j],a[p][j]);double d=a[k][k];if(std::abs(d)<1e-15)return 0.;if(replay){swaps[k]=p;divisors[k]=d;}for(int j=k;j<7;++j)a[k][j]/=d;for(int i=0;i<6;++i)if(i!=k){double f=a[i][k];if(replay)factors[k][i]=f;for(int j=k;j<7;++j)a[i][j]-=f*a[k][j];}}
   if(replay){std::copy(key,key+9,eliminationKey);eliminationReady=true;}
  }
- {double z=dt/ct[std::clamp(shift,0,3)];h[0]+=(a[1][6]-a[5][6]-h[0])*z/(68000.+z);}h[1]=a[0][6]-a[2][6];h[2]=a[0][6]-a[3][6];return a[4][6]*outputLoad/(outputLoad+outputSeries);
+ {double z=dt/trebleCap;h[0]+=(a[1][6]-a[5][6]-h[0])*z/(68000.+z);}h[1]=a[0][6]-a[2][6];h[2]=a[0][6]-a[3][6];return a[4][6]*outputLoad/(outputLoad+outputSeries);
  }
 };
 // AC50-specific coupling and volume network. Backward Euler, explicit source and shunt loads.
@@ -449,7 +452,7 @@ struct AC50Triode { AuditAA aa;
 };
 struct AC50Preamp {
  std::array<AC50Triode,5> s{};std::array<AC50Link,5> links{};std::array<AC50EQ,2> eq{};double dc[2]{},mixDC=0,extraPlate=0;bool satActive=true;int midActive=0;int active=-1,order=-1,solver=-1;
- double process(double input,double supply,double dt,double g1,double g2,double b1,double t1,const AC50Controls& c,bool eco,int korenMask=0){
+ double process(double input,double supply,double dt,double g1,double g2,double b1,double t1,const AC50Controls& c,bool eco,int korenMask=0,int midBoost=0){
  (void)eco;if(active!=c.architecture||order!=c.order||solver!=c.solver||(c.architecture==2&&(satActive!=c.saturate||midActive!=c.lowMidDrive))){*this=AC50Preamp{};active=c.architecture;order=c.order;solver=c.solver;satActive=c.saturate;midActive=c.lowMidDrive;}
  for(int j=0;j<5;++j)s[j].useKoren=(korenMask&(1<<j))!=0;
  const double caps[]={0,47e-12,100e-12,120e-12,220e-12,470e-12,680e-12,1e-9,2.2e-9,4.7e-9,5e-9},cc[]={470e-12,1e-9,2.2e-9,4.7e-9,10e-9,22e-9,47e-9},ck[]={0,0,.68e-6,4.7e-6,22e-6},r[]={820,1500,2700,3000,10000},ec[]={0,.68e-6,1e-6,4.7e-6,22e-6},pk[]={0,220e-12,470e-12,680e-12,1e-9,2.2e-9};
@@ -460,7 +463,7 @@ struct AC50Preamp {
  // Final Tight alone releases the post-EQ ladder (Trial 7).
  const int finalPosition=std::clamp(c.finalTightMode,0,3);
  const double outputSeries=c.architecture==2?(250000.-50000.*finalPosition):0.;
- auto tone=[&](int n,double v,double b,double t){if(dc[n]==0)dc[n]=v;dc[n]+=dt/(.022+dt)*(v-dc[n]);return eq[n].process(v-dc[n],dt,b,t,c.shift[n],c.depth[n],c.eq[n],c.architecture==2?(c.finalTightMode==3?47e-9:c.finalTightMode==2?39e-9:c.finalTightMode==1?33e-9:27e-9):22e-9,c.architecture==2?(c.finalTightMode>=2?86000.:c.finalTightMode==1?91000.:95000.):100000.,outputSeries);};
+ auto tone=[&](int n,double v,double b,double t){if(dc[n]==0)dc[n]=v;dc[n]+=dt/(.022+dt)*(v-dc[n]);return eq[n].process(v-dc[n],dt,b,t,c.shift[n],c.depth[n],c.eq[n],c.architecture==2?(c.finalTightMode==3?47e-9:c.finalTightMode==2?39e-9:c.finalTightMode==1?33e-9:27e-9):22e-9,c.architecture==2?(c.finalTightMode>=2?86000.:c.finalTightMode==1?91000.:95000.):100000.,outputSeries,midBoost);};
  auto link=[&](int slot,double v,double cap,double pot,double bright,double series,double shunt,double leak,int dest,double peaker=0.){return links[slot].process(v,dt,cap,(c.architecture==0?audioPot(pot):ac50AudioPot(pot)),bright,series,shunt,leak,s[dest].cath,peaker);};
  if(c.architecture==0){double a=inputStage(0,0,input),b=inputStage(1,1,input);a=driver(2,link(0,a,c.brilliance?500e-12:22e-9,g1,caps[c.bright[0]],0,0,1e6,2));b=driver(3,link(1,b,500e-12,g2,caps[c.bright[1]],0,0,1e6,3));return (tone(0,a,b1,t1)+tone(1,b,c.bass2,c.treble2))/(2.+.47);}
  // Approved moderate Early Tight and separate passive compensation (Trial 7).
@@ -502,7 +505,7 @@ struct Preamp {
  }
  PreampStage frontBoost;
  std::array<PreampStage,5> stages{}; ToneStack tone; JoseClip jose; KongEraClip kongEra; PreampModel active=PreampModel::Marshall; EVHVoice evhActive=EVHVoice::Blue; bool initialized=false; bool joseCoupledActive=false; int stageModeActive=2; bool extraActive=true,addActive=false,lowActive=false,gain2Ready=false; double gain1DC=0; bool gain1Ready=false; double gain2DC=0; double outputDC=0, followerDC=0; double hbeRail=0.,hbeDriverRail=0.,hbeFollowerCurrent=.001; JoseArchitecture archActive=JoseArchitecture::Legacy; ColdBias biasActive=ColdBias::Native; CathodeBypass bypassActive=CathodeBypass::Native;
- double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,JoseArchitecture arch=JoseArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,RectoVoice recto=RectoVoice::EarlyRed,EVHVoice evh=EVHVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false,bool joseAdd=false,bool lowInput=false,int stageMode=2,double masterPosition=-1.,bool kongTight=false,int peaveyKorenMask=255,double kongTrim=.67,int kongBright2=8,int rectoPresenceMode=-1,bool stockGainPlus=false,bool stockV2Boost=false,bool joseCoupledClip=false){
+ double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,JoseArchitecture arch=JoseArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,RectoVoice recto=RectoVoice::EarlyRed,EVHVoice evh=EVHVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false,bool joseAdd=false,bool lowInput=false,int stageMode=2,double masterPosition=-1.,bool kongTight=false,int peaveyKorenMask=255,double kongTrim=.67,int kongBright2=8,int rectoPresenceMode=-1,bool stockGainPlus=false,bool stockV2Boost=false,bool joseCoupledClip=false,int midBoost=0){
  bool evhFamily=model==PreampModel::EVH5150III; if(!evhFamily)evh=model==PreampModel::EVHRed?EVHVoice::Red:EVHVoice::Blue; model=resolveEVH(model,evh);
  model=resolveRecto(model,recto);
  if(arch==JoseArchitecture::Legacy)arch=extraStage?JoseArchitecture::HBE:JoseArchitecture::Classic;
@@ -682,6 +685,7 @@ struct Preamp {
  }
 
  if(godzilla){p.slope=kongSlope==1?56000.:kongSlope==2?18000.:39000.;if(kongTitan&&(titanTrial&24u)){if(kongSlope==0)p.slope=33000.;p.ct=(titanTrial&16u)?1000e-12:500e-12;}}
+ p.ct=midBoostCap(p.ct,midBoost);
  // Kong-specific coupled follower, era node, loaded master and tone stack.
  // Probe the linear EQ port without advancing its real capacitor state.
  if(coupledJose||(postJose&&joseCoupledClip&&era!=JoseEra::Open)){
