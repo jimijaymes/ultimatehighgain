@@ -472,7 +472,7 @@ template<bool LightSolver> struct EngineImpl {
  fb=drive-rs*current;
  return 0.251188643150958*fb/coeff.outputDen;
  }
- static double smoothMaster(double x){x=std::clamp(x,0.,1.);return std::expm1(4.394449154672439*x)/80.;}
+ static double smoothMaster(double x){if(topologyOptTrial&2)return audioPot(x);x=std::clamp(x,0.,1.);return std::expm1(4.394449154672439*x)/80.;}
  // Reduced-order loaded master: source Thevenin resistance, pot track and native PI/loop grid return.
  // Values other than the stock Marshall reference are provisional until schematic verification.
  bool integratedMaster() const {

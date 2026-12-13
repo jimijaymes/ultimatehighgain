@@ -104,6 +104,8 @@ inline PreampSpec evhSpec(EVHVoice voice,ColdBias bias,CathodeBypass bypass){
 // Shared exact optimisations: 1 taper, 2 Koren reuse, 4 passive EQ, 8 FIR. Economy retains original path.
 inline thread_local unsigned realtimeOptTrial=0;
 inline thread_local unsigned stageOptTrial=0;
+// Third batch: 1 static topology, 2 cached control tapers, 4 Koren residual work, 8 bypassed-cathode seed experiment.
+inline thread_local unsigned topologyOptTrial=0;
 inline double audioPot(double x){
  x=std::clamp(x,0.,1.);
  if(!(realtimeOptTrial&1))return std::expm1(4.394449154672439*x)/80.;
@@ -111,6 +113,14 @@ inline double audioPot(double x){
  static thread_local unsigned slot=0;
  for(int j=0;j<8;++j)if(keys[j]==x)return vals[j];
  unsigned j=slot++&7;keys[j]=x;return vals[j]=std::expm1(4.394449154672439*x)/80.;
+}
+inline double ac50AudioPot(double x){
+ x=std::clamp(x,0.,1.);
+ if(!(topologyOptTrial&2))return std::expm1(2.772588722239781*x)/15.;
+ static thread_local double key[8]={-1.,-1.,-1.,-1.,-1.,-1.,-1.,-1.},val[8]{};
+ static thread_local unsigned slot=0;
+ for(int j=0;j<8;++j)if(key[j]==x)return val[j];
+ unsigned j=slot++&7;key[j]=x;return val[j]=std::expm1(2.772588722239781*x)/15.;
 }
 inline double marshallKoren(double vp,double vg){
  if(vp<=0)return 0.;
@@ -223,12 +233,18 @@ struct PreampStage { AuditAA aa;
  for(int n=0;n<24;++n){
  double f=residual(cur);if(std::abs(f)<(eco?1e-8:1e-10))break;
  if(f>0)lo=cur;else hi=cur;
+ double next;
+ if((topologyOptTrial&4)&&koren){double eps=1e-8;double d=(residual(cur+eps)-f)/eps;next=d<0.?cur-f/d:(lo+hi)*.5;}
+ else{
  double k=bypass?fixedCath:cur*s.rk;
  double vp=supply-cur*s.rp-k;
  double u=std::max(0.,1.125+grid-k+2+(vp-250)/100);
  double slope=1.5*K*std::sqrt(u)*slopeFactor*std::clamp(vp/10.,0.,1.);
  if(vp>0&&vp<10)slope+=K*u*std::sqrt(u)*plateResistance/10.;
- double next=cur+f/(1+slope);if(koren){double eps=1e-8;double d=(residual(cur+eps)-f)/eps;next=d<0.?cur-f/d:(lo+hi)*.5;}cur=(next>lo&&next<hi)?next:(lo+hi)*.5;
+
+ next=cur+f/(1+slope);if(koren){double eps=1e-8;double d=(residual(cur+eps)-f)/eps;next=d<0.?cur-f/d:(lo+hi)*.5;}
+ }
+ cur=(next>lo&&next<hi)?next:(lo+hi)*.5;
  }
  lastCurrent=cur;return cur;};
  if(!init){cath=solve(0,0,false)*s.rk;init=true;}
@@ -263,7 +279,8 @@ struct PreampStage { AuditAA aa;
  peak=((peakerAfterPot?gstop*(padNode-vg-postHistory):current)+cp*peak)*zp;
  brightHistory=n-w;
  gridHistory=vg;
- double i=solve(vg,cath,s.ck>0);
+ // Experimental: reuse previous current as the implicit solver seed rather than solving fixed cathode first.
+ double i=((topologyOptTrial&8)&&s.ck>0&&!eco&&unifiedCathode)?lastCurrent:solve(vg,cath,s.ck>0);
  if(s.ck>0 && eco){
  // Eliminate the implicit capacitor unknown analytically: cath = base + effectiveR * current.
  const double h=dt/s.ck, den=1+h/s.rk, base=cath/den, effectiveR=h/den;
@@ -435,7 +452,7 @@ struct AC50Preamp {
  const int finalPosition=std::clamp(c.finalTightMode,0,3);
  const double outputSeries=c.architecture==2?(250000.-50000.*finalPosition):0.;
  auto tone=[&](int n,double v,double b,double t){if(dc[n]==0)dc[n]=v;dc[n]+=dt/(.022+dt)*(v-dc[n]);return eq[n].process(v-dc[n],dt,b,t,c.shift[n],c.depth[n],c.eq[n],c.architecture==2?(c.finalTightMode==3?47e-9:c.finalTightMode==2?39e-9:c.finalTightMode==1?33e-9:27e-9):22e-9,c.architecture==2?(c.finalTightMode>=2?86000.:c.finalTightMode==1?91000.:95000.):100000.,outputSeries);};
- auto link=[&](int slot,double v,double cap,double pot,double bright,double series,double shunt,double leak,int dest,double peaker=0.){return links[slot].process(v,dt,cap,(c.architecture==0?audioPot(pot):std::expm1(2.772588722239781*std::clamp(pot,0.,1.))/15.),bright,series,shunt,leak,s[dest].cath,peaker);};
+ auto link=[&](int slot,double v,double cap,double pot,double bright,double series,double shunt,double leak,int dest,double peaker=0.){return links[slot].process(v,dt,cap,(c.architecture==0?audioPot(pot):ac50AudioPot(pot)),bright,series,shunt,leak,s[dest].cath,peaker);};
  if(c.architecture==0){double a=inputStage(0,0,input),b=inputStage(1,1,input);a=driver(2,link(0,a,c.brilliance?500e-12:22e-9,g1,caps[c.bright[0]],0,0,1e6,2));b=driver(3,link(1,b,500e-12,g2,caps[c.bright[1]],0,0,1e6,3));return (tone(0,a,b1,t1)+tone(1,b,c.bass2,c.treble2))/(2.+.47);}
  // Approved moderate Early Tight and separate passive compensation (Trial 7).
  const int early=std::clamp(c.tight,0,3),final=std::clamp(c.finalTightMode,0,3);
@@ -450,12 +467,13 @@ struct AC50Preamp {
  const double finalSeries=330000.+(final>=1?100000.:0.)+(final>=2?120000.:0.)+(final>=3?270000.:0.);
  const bool skipNormal=c.architecture==2&&(c.trialBypassNormal||!c.saturate);int n=skipNormal?1:(c.order?1:0);double v=inputStage(0,n,input);double shunt=c.architecture==2?earlyShunt:0.;
  if(!skipNormal){v=link(0,v,c.architecture==2?cc[std::max(0,c.coupling-2)]*earlyFactor:(c.coupling==3?3.3e-9:cc[c.coupling]),g1,caps[c.bright[n]],c.architecture==2?330000.:0.,shunt,470000.,1,pk[c.peak]);v=(c.architecture==2&&c.lowMidDrive)?s[1].process(v,rail1,dt,2700.,c.lowMidDrive==2?1.e-6:0.56e-6,false,false,82000.):c.architecture==2?s[1].process(v,rail1,dt,2700.,c.bypass[1-n]?ck[c.bypass[1-n]]:0.,false,false,82000.):inputStage(1,1-n,v);}
- if(c.architecture==2&&(c.saturate||skipNormal)){if(skipNormal&&!c.trialOriginalOff){auto taper=[](double p){return std::expm1(2.772588722239781*std::clamp(p,0.,1.))/15.;};v=links[1].process(v,dt,cc[c.coupling2]*earlyFactor,taper(g2),caps[c.bright[1-n]],c.trialSeries>0?c.trialSeries:0.,shunt,220000.,s[4].cath,0.,470000.,38000.,153e-12,taper(g1),caps[c.bright[n]]);}else v=link(1,v,cc[c.coupling2]*(skipNormal?earlyFactor:(c.tight==1?1.20:c.tight>1?1.35:1.)),skipNormal?g1:g2,caps[c.bright[skipNormal?n:1-n]],c.trialSeries>0?c.trialSeries:(skipNormal?(c.lowMidDrive?270000.:390000.):(c.turbo?earlyTurboSeries[early]-(c.lowMidDrive==2?22000.:0.):earlySatSeries[early]-(c.lowMidDrive==2?50000.:0.))),skipNormal?shunt:0.,220000.,4);v=s[4].process(v,rail2,dt,r[c.extraR],c.extraR==4?0.:(c.lowMidDrive==2?0.62e-6:c.lowMidDrive?0.68e-6:ec[c.extraC]));const double smoothCaps[]={0,250e-12,500e-12,1000e-12};double tau=38000.*(smoothCaps[std::clamp(c.smooth,0,3)]+(c.lowMidDrive==2?1.e-9:c.lowMidDrive?680e-12:0.)+(c.finalTightMode>0?100e-12:0.)+(skipNormal?(early==3?470e-12:early==2?270e-12:early==1?120e-12:0.):(early==3?680e-12:early==2?390e-12:early==1?220e-12:0.)));if(extraPlate==0)extraPlate=v;extraPlate+=(dt/(dt+tau))*(v-extraPlate);v=links[2].process(extraPlate,dt,finalCap,1.,0,c.trialFinalSeries>0?c.trialFinalSeries:(finalSeries+earlyDriverSeries),0,470000.,s[2].cath,0.,1e12);}
+ if(c.architecture==2&&(c.saturate||skipNormal)){if(skipNormal&&!c.trialOriginalOff){auto taper=[](double p){return ac50AudioPot(p);};v=links[1].process(v,dt,cc[c.coupling2]*earlyFactor,taper(g2),caps[c.bright[1-n]],c.trialSeries>0?c.trialSeries:0.,shunt,220000.,s[4].cath,0.,470000.,38000.,153e-12,taper(g1),caps[c.bright[n]]);}else v=link(1,v,cc[c.coupling2]*(skipNormal?earlyFactor:(c.tight==1?1.20:c.tight>1?1.35:1.)),skipNormal?g1:g2,caps[c.bright[skipNormal?n:1-n]],c.trialSeries>0?c.trialSeries:(skipNormal?(c.lowMidDrive?270000.:390000.):(c.turbo?earlyTurboSeries[early]-(c.lowMidDrive==2?22000.:0.):earlySatSeries[early]-(c.lowMidDrive==2?50000.:0.))),skipNormal?shunt:0.,220000.,4);v=s[4].process(v,rail2,dt,r[c.extraR],c.extraR==4?0.:(c.lowMidDrive==2?0.62e-6:c.lowMidDrive?0.68e-6:ec[c.extraC]));const double smoothCaps[]={0,250e-12,500e-12,1000e-12};double tau=38000.*(smoothCaps[std::clamp(c.smooth,0,3)]+(c.lowMidDrive==2?1.e-9:c.lowMidDrive?680e-12:0.)+(c.finalTightMode>0?100e-12:0.)+(skipNormal?(early==3?470e-12:early==2?270e-12:early==1?120e-12:0.):(early==3?680e-12:early==2?390e-12:early==1?220e-12:0.)));if(extraPlate==0)extraPlate=v;extraPlate+=(dt/(dt+tau))*(v-extraPlate);v=links[2].process(extraPlate,dt,finalCap,1.,0,c.trialFinalSeries>0?c.trialFinalSeries:(finalSeries+earlyDriverSeries),0,470000.,s[2].cath,0.,1e12);}
  else v=link(1,v,cc[c.coupling2],g2,caps[c.bright[1-n]],c.architecture==2?(c.trialSeries>0?c.trialSeries:500000.):0.,0,c.architecture==2?220000.:1e6,2);
  return tone(0,driver(2,v),b1,t1);
  }
 };
 struct Preamp {
+ std::array<int,11> topologyKey{};PreampSpec topologyBase{};bool topologyReady=false;
  double kongBoostLevel=.5;
  int kongSlope=0;int kongSmooth=0;bool kongCrunch=false,kongCrunchActive=false;bool kongLowHT=false,kongLowHTActive=false;
  ForkSupply roadHT; bool roadSupplyActive=false; double rectoPiRail=0.;
@@ -483,7 +501,10 @@ struct Preamp {
  const bool boostRequested=godzilla&&(stageMode==1||(stageMode==2&&extraStage));
  const bool inserted=boostRequested, redesign=inserted, earlyGain=inserted, front=false;
  const bool lateBoost=godzilla&&stageMode==3;
- auto p=model==PreampModel::Jose?joseSpec(arch,bias,bypass,joseAdd,godzilla?false:extraStage,godzilla?0:stageMode,kongLowHT,godzilla&&kongCrunch):(evhFamily?evhSpec(evh,bias,bypass):modifiedSpec(model,bias,bypass)); double v=input;
+ auto makeSpec=[&](){return model==PreampModel::Jose?joseSpec(arch,bias,bypass,joseAdd,godzilla?false:extraStage,godzilla?0:stageMode,kongLowHT,godzilla&&kongCrunch):(evhFamily?evhSpec(evh,bias,bypass):modifiedSpec(model,bias,bypass));};
+ PreampSpec p;
+ if(topologyOptTrial&1){const std::array<int,11> key={int(model),int(arch),int(bias),int(bypass),int(joseAdd),int(extraStage),stageMode,int(kongLowHT),int(kongCrunch),int(evhFamily),int(evh)};if(!topologyReady||topologyKey!=key){topologyBase=makeSpec();topologyKey=key;topologyReady=true;}p=topologyBase;}else p=makeSpec();
+ double v=input;
  if(inserted){p.stages[3]=p.stages[2];p.stages[2]=p.stages[1];p.stages[1]=StageSpec{100e3,2700.,680e-9,2.2e-9,1e6,1.,0.};p.stages[1].stopR=470000.;p.stages[1].seriesR=470e3;p.stages[1].peakC=470e-12;p.stages[2].seriesR=470e3;p.stages[2].peakC=0.;p.count=4;}
  // Boost II: preserve the normal Gain 2, peaker and saturation-trim network before the added triode; independent Boost Level feeds recovery.
  if(lateBoost){p.stages[3]=p.stages[2];p.stages[2]=StageSpec{100e3,2700.,680e-9,2.2e-9,1e6,1.,0.};const auto original=p.stages[3];auto& boost=p.stages[2];boost.cc=original.cc;boost.seriesR=original.seriesR;boost.peakC=original.peakC;boost.stopR=original.stopR;boost.gridC=original.gridC;boost.rg=original.rg;auto& recovery=p.stages[3];recovery.cc=2.2e-9;recovery.seriesR=1.;recovery.peakC=0.;recovery.rg=1e6;p.count=4;}
