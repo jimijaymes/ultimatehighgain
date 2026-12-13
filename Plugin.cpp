@@ -46,7 +46,7 @@ class Processor final : public juce::AudioProcessor {
  struct AmpLook final:juce::LookAndFeel_V4 {
   AmpLook(){setColour(juce::Slider::rotarySliderFillColourId,juce::Colour(0xffd5ab71));setColour(juce::Slider::rotarySliderOutlineColourId,juce::Colour(0xff495057));setColour(juce::Slider::textBoxTextColourId,juce::Colour(0xffe4e1da));setColour(juce::Slider::textBoxBackgroundColourId,juce::Colour(0xff191d21));setColour(juce::Slider::textBoxOutlineColourId,juce::Colour(0xff3b4248));setColour(juce::ComboBox::backgroundColourId,juce::Colour(0xff181c20));setColour(juce::ComboBox::outlineColourId,juce::Colour(0xff535a60));setColour(juce::ComboBox::textColourId,juce::Colour(0xffe9e5dc));setColour(juce::Label::textColourId,juce::Colour(0xffdfddd7));setColour(juce::ToggleButton::tickColourId,juce::Colour(0xffe2b77b));setColour(juce::TextButton::buttonColourId,juce::Colour(0xff30373e));setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff776041));}
   void drawRotarySlider(juce::Graphics& g,int x,int y,int w,int h,float pos,float start,float end,juce::Slider&) override {
-   const float d=juce::jmax(8.f,juce::jmin(float(w),float(h))-12.f);const float cx=x+w*.5f,cy=y+h*.5f;auto r=juce::Rectangle<float>(d,d).withCentre({cx,cy});const float angle=start+pos*(end-start);juce::Path track;track.addCentredArc(cx,cy,d*.49f,d*.49f,0.f,start,end,true);g.setColour(juce::Colour(0xff50575d));g.strokePath(track,juce::PathStrokeType(3.f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));juce::Path sweep;sweep.addCentredArc(cx,cy,d*.49f,d*.49f,0.f,start,angle,true);g.setColour(juce::Colour(0xffd7ab6c));g.strokePath(sweep,juce::PathStrokeType(3.f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));auto face=r.reduced(6.f);g.setGradientFill(juce::ColourGradient(juce::Colour(0xff555d62),cx,face.getY(),juce::Colour(0xff202529),cx,face.getBottom(),false));g.fillEllipse(face);g.setColour(juce::Colour(0xff101214));g.drawEllipse(face,1.5f);g.setColour(juce::Colour(0xfff0d4a8));g.drawLine(cx+std::sin(angle)*d*.17f,cy-std::cos(angle)*d*.17f,cx+std::sin(angle)*d*.34f,cy-std::cos(angle)*d*.34f,2.5f);
+   const float d=juce::jmax(8.f,juce::jmin(56.f,juce::jmin(float(w),float(h))-8.f));const float cx=x+w*.5f,cy=y+h*.5f;auto r=juce::Rectangle<float>(d,d).withCentre({cx,cy});const float angle=start+pos*(end-start);juce::Path track;track.addCentredArc(cx,cy,d*.49f,d*.49f,0.f,start,end,true);g.setColour(juce::Colour(0xff50575d));g.strokePath(track,juce::PathStrokeType(3.f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));juce::Path sweep;sweep.addCentredArc(cx,cy,d*.49f,d*.49f,0.f,start,angle,true);g.setColour(juce::Colour(0xffd7ab6c));g.strokePath(sweep,juce::PathStrokeType(3.f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));auto face=r.reduced(6.f);g.setGradientFill(juce::ColourGradient(juce::Colour(0xff555d62),cx,face.getY(),juce::Colour(0xff202529),cx,face.getBottom(),false));g.fillEllipse(face);g.setColour(juce::Colour(0xff101214));g.drawEllipse(face,1.5f);g.setColour(juce::Colour(0xfff0d4a8));g.drawLine(cx+std::sin(angle)*d*.17f,cy-std::cos(angle)*d*.17f,cx+std::sin(angle)*d*.34f,cy-std::cos(angle)*d*.34f,2.5f);
   }
  };
  AmpLook ampLook;AmpPanel ampPanel;juce::Viewport ampViewport;
@@ -160,9 +160,10 @@ class Processor final : public juce::AudioProcessor {
   add("INPUT / FEEL",{},{},{1,10,12});
  }
  const size_t lowerRow=sections.size();
- add("MASTER / CLIPPING",{6,8,27},{9,56,63,12,0,37,77,78},{17});
+ add("MASTER",{6,8,27},{0,37,77,78},{17});
  add("PRESENCE / RESONANCE",{5,17,10,13,15,16},{64,51,52,61,74,75},{11});
  add("POWER AMP",{},{5,6,50,43,44,17,62,76},{2,3,4});
+ add("CLIPPING",{},{9,56,63,12},{});
  const size_t afterLowerRow=sections.size();
  if(hbe)add("INPUT / STAGE VOICING",{},{79,8,54},{1,10,12});
  add("CIRCUIT OPTIONS",{},{38},{});
@@ -173,7 +174,7 @@ class Processor final : public juce::AudioProcessor {
  auto place=[&](const Section& q,int x,int y,int w,bool wide){
   const int inner=w-16;int top=y+32;
   auto cell=[&](int slot,int count,int height){const int a=slot%count;return juce::Rectangle<int>(x+8+a*inner/count,top+slot/count*height,(a+1)*inner/count-a*inner/count,height).reduced(4,0);};
-  if(!q.k.empty()){const int n=juce::jmin((int)q.k.size(),juce::jmax(1,inner/80));for(int i=0;i<(int)q.k.size();++i){auto r=cell(i,n,91);auto& k=knobs[q.k[i]];k.label.setBounds(r.removeFromTop(19));k.slider.setBounds(r.reduced(0,1));}top+=((int(q.k.size())+n-1)/n)*91+3;}
+  if(!q.k.empty()){const int n=juce::jmin((int)q.k.size(),juce::jmax(1,inner/80));for(int i=0;i<(int)q.k.size();++i){auto r=cell(i,n,110);auto& k=knobs[q.k[i]];k.label.setBounds(r.removeFromTop(19));k.slider.setBounds(r.reduced(0,1).withSizeKeepingCentre(juce::jmin(80,r.getWidth()),89));}top+=((int(q.k.size())+n-1)/n)*110+3;}
   if(!q.c.empty()){const int n=q.title=="GAIN"&&q.k.size()==2&&inner>=180?2:wide?juce::jmax(1,inner/140):(inner>=255?2:1);for(int i=0;i<(int)q.c.size();++i){auto r=cell(i,n,45);auto& c=choices[q.c[i]];c.label.setBounds(r.removeFromTop(17));c.box.setBounds(r.removeFromTop(26));}top+=((int(q.c.size())+n-1)/n)*45+2;}
   if(!q.t.empty()){const int n=inner>=276?2:1;for(int i=0;i<(int)q.t.size();++i)toggles[q.t[i]].button.setBounds(cell(i,n,28));top+=((int(q.t.size())+n-1)/n)*28+3;}
   const int h=top-y+9;ampPanel.panels.push_back({q.title,{x,y,w,h}});return h;
@@ -186,7 +187,7 @@ class Processor final : public juce::AudioProcessor {
  if(hbe&&sections.size()>=5){
   if(usable>=950)row(1,4,{24,30,16,24});else{row(1,2,{2,3});row(3,2,{2,3});}first=5;
  }
- for(size_t i=first;i<sections.size();){if(i==lowerRow&&afterLowerRow-lowerRow==3){if(usable>=900)row(i,3,{29,36,35});else{row(i,2,{1,1});row(i+2,1,{1});}i=afterLowerRow;continue;}const bool wide=sections[i].title=="PROCESSING"||sections[i].title=="ADDITIONAL CIRCUIT CONTROLS";if(wide){y+=place(sections[i],margin,y,usable,true)+gap;++i;continue;}int rowH=0;for(int c=0;c<cols&&i<sections.size();++c){if((i==lowerRow&&c>0)||sections[i].title=="PROCESSING"||sections[i].title=="ADDITIONAL CIRCUIT CONTROLS")break;const int left=margin+c*(usable+gap)/cols,right=margin+(c+1)*(usable+gap)/cols-gap;rowH=juce::jmax(rowH,place(sections[i],left,y,right-left,false));++i;}y+=rowH+gap;}
+ for(size_t i=first;i<sections.size();){if(i==lowerRow&&afterLowerRow-lowerRow==4){if(usable>=950)row(i,4,hbe?std::vector<int>{24,30,16,24}:std::vector<int>{24,30,23,23});else{row(i,2,hbe?std::vector<int>{2,3}:std::vector<int>{1,1});row(i+2,2,{2,3});}i=afterLowerRow;continue;}if(i==lowerRow&&afterLowerRow-lowerRow==3){if(usable>=900)row(i,3,{29,36,35});else{row(i,2,{1,1});row(i+2,1,{1});}i=afterLowerRow;continue;}const bool wide=sections[i].title=="PROCESSING"||sections[i].title=="ADDITIONAL CIRCUIT CONTROLS";if(wide){y+=place(sections[i],margin,y,usable,true)+gap;++i;continue;}int rowH=0;for(int c=0;c<cols&&i<sections.size();++c){if((i==lowerRow&&c>0)||sections[i].title=="PROCESSING"||sections[i].title=="ADDITIONAL CIRCUIT CONTROLS")break;const int left=margin+c*(usable+gap)/cols,right=margin+(c+1)*(usable+gap)/cols-gap;rowH=juce::jmax(rowH,place(sections[i],left,y,right-left,false));++i;}y+=rowH+gap;}
  ampPanel.setSize(width,juce::jmax(y,ampViewport.getHeight()-2));ampPanel.repaint();
  }
 
