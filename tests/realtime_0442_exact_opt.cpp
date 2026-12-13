@@ -57,4 +57,4 @@ template<class E> void run(int model,int cpu){
   measure<E>(model,cpu,q,128,gain,0,1,ref);
  }
 }
-int main(int argc,char**argv){if(argc!=2)return 1;int model=std::atoi(argv[1]);std::cout<<std::setprecision(12)<<"variant,rep,model,cpu,quality,pre_factor,power_factor,block,gain,pre_us_sample,power_us_sample,mean_deadline_pct,p99_deadline_pct,max_deadline_pct,missed_blocks,blocks,rms,peak,finite,relative_rms_error,max_abs_error\n";run<Engine>(model,0);run<LightEngine>(model,2);}
+int main(int argc,char**argv){if(argc!=2)return 1;int model=std::atoi(argv[1]);std::cout<<std::setprecision(12)<<"variant,rep,model,cpu,quality,pre_factor,power_factor,block,gain,pre_us_sample,power_us_sample,mean_deadline_pct,p99_deadline_pct,max_deadline_pct,missed_blocks,blocks,rms,peak,finite,relative_rms_error,max_abs_error\n";run<Engine>(model,3);}
