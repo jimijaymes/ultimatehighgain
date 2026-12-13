@@ -13,7 +13,7 @@ int probe(Trial trial,int boost,int stage,double gain,double hz,double level,boo
  c.kongTitan=trial.titan;c.joseStageMode=boost;c.joseExtraStage=boost==1;
  c.joseAdd=stage!=0;c.joseBias=stage==2?ColdBias::Soldano:ColdBias::Marshall;
  c.joseEra=JoseEra::Open;c.gain=gain;c.joseGain2=.7;c.master=.25;c.brightMode=10;c.kongBright2=10;
- c.kongTight=true;c.marshallModern=true;e.prepare(fs);e.preamp.titanTrial=trial.mask;
+ c.kongTight=true;c.marshallModern=true;e.prepare(fs);if(trial.mask==51u&&trial.titan){if(e.preamp.titanTrial!=51u)return 5;}else e.preamp.titanTrial=trial.mask;
  double sum=0,peak=0,re[10]{},im[10]{},dc=0;
  double f[10]{hz,2*hz,3*hz,4*hz,5*hz,6*hz,7*hz,8*hz,0,0};
  if(twoTone){double tf[]={700,1100,300,1500,400,1800,2100,3300,1900,2900};std::copy(tf,tf+10,f);}
