@@ -1,0 +1,26 @@
+name: 0.4.45 all CPU mode production policy verification
+on:
+  push:
+    branches: [trial/0445-all-modes-verification]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: bash
+        run: |
+          set -e
+          MSYS2_ARG_CONV_EXCL="*" cl.exe /nologo /std:c++17 /O2 /EHsc /fp:precise /DNOMINMAX /I. /Fe:policy-bench.exe tests/realtime_0445_policy.cpp
+          ./policy-bench.exe ${{ matrix.model }} > policy.csv
+          python -c "import csv,math; r=list(csv.DictReader(open('policy.csv'))); assert len(r)==240,len(r); assert all(x['finite']=='1' and float(x['rms'])>0 and all(math.isfinite(float(v)) for v in x.values()) for x in r); assert all(float(x['max_abs_error'])==0 for x in r if int(x['variant'])==7 or (int(x['cpu'])==3 and int(x['variant'])==16)); print('Rows:',len(r),'max production error:',max(float(x['relative_rms_error']) for x in r if int(x['variant'])==16))"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: policy-${{ matrix.model }}
+          path: policy.csv
