@@ -103,6 +103,7 @@ inline PreampSpec evhSpec(EVHVoice voice,ColdBias bias,CathodeBypass bypass){
 }
 // Shared exact optimisations: 1 taper, 2 Koren reuse, 4 passive EQ, 8 FIR. Economy retains original path.
 inline thread_local unsigned realtimeOptTrial=0;
+inline thread_local unsigned stageOptTrial=0;
 inline double audioPot(double x){
  x=std::clamp(x,0.,1.);
  if(!(realtimeOptTrial&1))return std::expm1(4.394449154672439*x)/80.;
@@ -179,11 +180,14 @@ struct PreampStage { AuditAA aa;
   const double g=gp/(1.+degeneration*(gm+gp));
   return 1./(1./s.rp+g);
  }
+ std::array<double,22> stageStaticKey{};std::array<double,9> stageStaticValues{};bool stageStaticReady=false;
  std::array<double,8> coeffKey{};bool coeffReady=false;double gc=0,gp=0,gr=0,gl=0,link=0,den=0,effective=0;
  double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false,bool peaveyPot=false,bool koren=false,double sourceR=0.,double extraGridLoad=0.,bool unifiedCathode=true,bool peakerAfterPot=false,double wiperShunt=0.,double inputShunt=0.){
  in=aa.run(in,dt,aaStageFc());if(koren)eco=false;
  // Implicit coupling capacitor/grid leak and piecewise grid conduction.
  // Backward-Euler nodal solve: coupling cap, series peaker, pot and grid load.
+ const std::array<double,22> staticKey={dt,s.potTrackOverride,potR,pot,s.potTopFixed,s.potBottomFixed,s.seriesR,s.stopR,s.rg,s.atten,s.peakC,bright,s.cc,s.rp,s.rk,s.ck,s.gridC,double(usePot),double(rectoGain),double(peaveyPot),double(peakerAfterPot),double((marshallStage+1)*32+(rectoStage+1)*2+int(marshallLow))};
+ auto calcStatic=[&](){
  const double track=s.potTrackOverride>0.?s.potTrackOverride:potR;
  const double top=usePot?std::max(1.,track*(1.-pot)+s.potTopFixed):1.;
  const double bottom=usePot?std::max(1.,track*pot+s.potBottomFixed):1e12;
@@ -192,12 +196,19 @@ struct PreampStage { AuditAA aa;
  const double cp=s.peakC/dt, cb=usePot?bright/dt:0.;
  const double zp=1./(1./fixed+cp), zb=1./(1./top+cb+(peaveyPot?1e-6:0.)), zc=dt/s.cc;
  const double gstop=1./(stopper+(peakerAfterPot?zp:0.));
- const double postHistory=peakerAfterPot?cp*peak*zp:0.;
+
  // Nominal small-signal Miller approximation, 12AX7 mu=100, rp=62k.
  // Unbypassed cathode degeneration reduces effective voltage gain.
  const double av=nominalTriodeGain(s.rp,s.rk,s.ck);
  // Revised 12AX7 intrinsic capacitances; retain 0.7 pF grid stray and circuit-specific additions.
  const double cm=(s.gridC+1.6e-12+.7e-12+1.7e-12*(1.+av)+(rectoGain?20e-12:0.))/dt;
+
+ return std::array<double,9>{bottom,cp,cb,zp,zb,zc,gstop,cm,1./bottom};
+ };
+ std::array<double,9> sc;
+ if(stageOptTrial&2){if(!stageStaticReady||stageStaticKey!=staticKey){stageStaticValues=calcStatic();stageStaticKey=staticKey;stageStaticReady=true;}sc=stageStaticValues;}else sc=calcStatic();
+ const double bottom=sc[0],cp=sc[1],cb=sc[2],zp=sc[3],zb=sc[4],zc=sc[5],gstop=sc[6],cm=sc[7];
+ const double postHistory=peakerAfterPot?cp*peak*zp:0.;
  if(!init){coupling=in;peak=0;brightHistory=0;gridHistory=0;}
  auto solve=[&](double grid,double fixedCath,bool bypass){
  double lo=0,hi=std::max(0.,(supply-(bypass?fixedCath:0.))/(s.rp+(bypass?0.:s.rk)));
@@ -276,14 +287,19 @@ struct PreampStage { AuditAA aa;
    i=std::clamp(lastCurrent,lo,hi);
    for(int n=0;n<24;++n){
      double vp=supply-base-R*i, g=vg-base-cr*i;
-     double f=(koren?marshallKoren(vp,g):triodeCurrent(vp,g))-i;
+     const bool reuseKoren=(stageOptTrial&1)&&koren&&vp>0.;
+     double qShared=0.,xShared=0.,zShared=0.,lShared=0.;
+     double current;
+     if(reuseKoren){qShared=std::sqrt(300.+vp*vp);xShared=600.*(.01+g/qShared);zShared=std::exp(-std::abs(xShared));lShared=std::max(0.,xShared)+std::log1p(zShared);current=2.*std::pow(vp/600.*lShared,1.4)/1060.;}
+     else current=koren?marshallKoren(vp,g):triodeCurrent(vp,g);
+     double f=current-i;
      if(std::abs(f)<1e-10)break;
      if(f>0)lo=i;else hi=i;
      double d=-1.;
      if(koren&&vp>0){
-       double q=std::sqrt(300.+vp*vp),x=600.*(.01+g/q);
-       double L=std::max(0.,x)+std::log1p(std::exp(-std::abs(x)));
-       double sig=x>=0?1./(1.+std::exp(-x)):std::exp(x)/(1.+std::exp(x));
+       double q=reuseKoren?qShared:std::sqrt(300.+vp*vp),x=reuseKoren?xShared:600.*(.01+g/q);
+       double L=reuseKoren?lShared:std::max(0.,x)+std::log1p(std::exp(-std::abs(x)));
+       double sig=reuseKoren?(x>=0?1./(1.+zShared):zShared/(1.+zShared)):(x>=0?1./(1.+std::exp(-x)):std::exp(x)/(1.+std::exp(x)));
        double e=vp*L/600.;
        double de=(-R*L+vp*sig*600.*(-cr/q+g*vp*R/(q*q*q)))/600.;
        d+=2.8/1060.*std::pow(e,.4)*de;
