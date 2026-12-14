@@ -1,0 +1,42 @@
+name: Shared clipper production parity
+on:
+  push:
+    branches: [trial/0461-shared-clipper]
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [0,1,2,3]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: d1b8009a3aec8de612567d02ffdd611bf6d0be05
+          path: baseline
+      - name: Compare exact baseline and shared evaluator
+        run: |
+          set -o pipefail
+          g++ -O3 -std=c++17 -pthread -Ibaseline tests/shared_clipper_parity.cpp -o old
+          g++ -O3 -std=c++17 -pthread -I. tests/shared_clipper_parity.cpp -o new
+          ./old ${{ matrix.arch }} > old.csv
+          ./new ${{ matrix.arch }} > new.csv
+          python - <<'PY'
+          import csv,math,collections
+          groups=collections.defaultdict(lambda:[0,0.,0.,0.])
+          for a,b in zip(csv.reader(open('old.csv')),csv.reader(open('new.csv')),strict=True):
+              assert a[:6]==b[:6]
+              x,y=float(a[6]),float(b[6])
+              q=groups[tuple(a[1:5])]
+              q[0]+=1
+              q[1]=max(q[1],abs(x-y))
+              q[2]+=(x-y)**2
+              q[3]+=x*x
+          for k,(n,peak,err,energy) in groups.items():
+              rel=math.sqrt(err/max(energy,1e-30))
+              print('parity',','.join(k),n,peak,rel)
+              assert n==4800 and rel<2e-4,(k,rel)
+              if k[0] in ('0','1'): assert peak==0.,(k,peak)
+          assert len(groups)==(24 if ${{ matrix.arch }}==1 else 10 if ${{ matrix.arch }}==2 else 12)
+          PY
