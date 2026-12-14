@@ -11,6 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - run: |
           set -o pipefail
           g++ -O3 -std=c++17 -pthread -I. -DUHG_LEGACY_FOLLOWER_PORT tests/shared_follower_release.cpp -o legacy
