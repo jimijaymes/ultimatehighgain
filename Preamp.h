@@ -461,7 +461,37 @@ struct AC50Triode { AuditAA aa;
  cath=base+cr*current;plate=p;return driveFollower?follower:plate;
  }
 };
+// Dual-channel passive tone networks with a shared 470k mixer and 1M termination.
+struct AC50PassiveMixer {
+ double h[2][3]{}, inverse[15][15]{}, key[9]{}; bool ready=false;
+ double process(double x,double y,double dt,double b1,double t1,double b2,double t2,const AC50Controls& c,int boost){
+  const double ct[]={33e-12,47e-12,56e-12,68e-12}, rm[]={5600,6800,8200,10000,12000}, hot[]={15000,20000,26000,33000,42000};
+  double tc[2]={midBoostCap(ct[std::clamp(c.shift[0],0,3)],boost,true),midBoostCap(ct[std::clamp(c.shift[1],0,3)],boost,true)};
+  double k[]={dt,b1,t1,b2,t2,tc[0],tc[1],double(c.depth[0]+8*c.eq[0]),double(c.depth[1]+8*c.eq[1])};
+  bool rebuild=!ready||!std::equal(k,k+9,key);
+  double a[15][15]{},rhs[15]{},v[15]{};
+  auto stamp=[&](int i,int j,double g,double z=0.){if(i>=0)rhs[i]+=z;if(j>=0)rhs[j]-=z;if(!rebuild)return;if(i>=0)a[i][i]+=g;if(j>=0)a[j][j]+=g;if(i>=0&&j>=0){a[i][j]-=g;a[j][i]-=g;}};
+  auto res=[&](int i,int j,double r){stamp(i,j,1./r);};
+  double src[]={x,y},bass[]={audioPot(b1),audioPot(b2)},treble[]={t1,t2};
+  for(int n=0;n<2;++n){int o=n*7,mode=c.eq[n];stamp(o,-1,1./600.,src[n]/600.);
+   if(mode==3){res(o,14,470000.);for(int j=1;j<7;++j)res(o+j,-1,1.);continue;}
+   res(o,o+1,100000.);res(o,o+6,68000.);
+   stamp(o+6,o+2,tc[n]/dt,tc[n]/dt*h[n][0]);stamp(o+1,o+3,22e-9/dt,22e-9/dt*h[n][1]);stamp(o+1,o+4,22e-9/dt,22e-9/dt*h[n][2]);
+   res(o+3,o+4,100.+1e6*bass[n]);if(mode==0)res(o+4,-1,100.+1e6*(1.-bass[n]));if(mode==1)res(o+3,-1,1e6);
+   res(o+4,-1,(mode==2?hot:rm)[std::clamp(c.depth[n],0,4)]);
+   res(o+2,o+5,100.+1e6*(1.-treble[n]));res(o+5,o+3,100.+1e6*treble[n]);res(o+5,14,470000.);
+  }
+  res(14,-1,1e6);
+  if(rebuild){double m[15][30]{};for(int i=0;i<15;++i){for(int j=0;j<15;++j)m[i][j]=a[i][j];m[i][15+i]=1.;}
+   for(int i=0;i<15;++i){int p=i;for(int j=i+1;j<15;++j)if(std::abs(m[j][i])>std::abs(m[p][i]))p=j;for(int j=0;j<30;++j)std::swap(m[i][j],m[p][j]);double d=m[i][i];if(std::abs(d)<1e-18)return 0.;for(int j=0;j<30;++j)m[i][j]/=d;for(int j=0;j<15;++j)if(j!=i){double f=m[j][i];for(int l=0;l<30;++l)m[j][l]-=f*m[i][l];}}
+   for(int i=0;i<15;++i)for(int j=0;j<15;++j)inverse[i][j]=m[i][15+j];std::copy(k,k+9,key);ready=true;
+  }
+  for(int i=0;i<15;++i)for(int j=0;j<15;++j)v[i]+=inverse[i][j]*rhs[j];
+  for(int n=0;n<2;++n)if(c.eq[n]!=3){int o=n*7;h[n][0]=v[o+6]-v[o+2];h[n][1]=v[o+1]-v[o+3];h[n][2]=v[o+1]-v[o+4];}return v[14];
+ }
+};
 struct AC50Preamp {
+ AC50PassiveMixer passiveMixer;
  std::array<AC50Triode,5> s{};std::array<AC50Link,5> links{};std::array<AC50EQ,2> eq{};double dc[2]{},mixDC=0,extraPlate=0;bool satActive=true;int midActive=0;int active=-1,order=-1,solver=-1;
  double process(double input,double supply,double dt,double g1,double g2,double b1,double t1,const AC50Controls& c,bool eco,int korenMask=0,int midBoost=0){
  (void)eco;if(active!=c.architecture||order!=c.order||solver!=c.solver||(c.architecture==2&&(satActive!=c.saturate||midActive!=c.lowMidDrive))){*this=AC50Preamp{};active=c.architecture;order=c.order;solver=c.solver;satActive=c.saturate;midActive=c.lowMidDrive;}
@@ -476,7 +506,7 @@ struct AC50Preamp {
  const double outputSeries=c.architecture==2?(250000.-50000.*finalPosition):0.;
  auto tone=[&](int n,double v,double b,double t){if(dc[n]==0)dc[n]=v;dc[n]+=dt/(.022+dt)*(v-dc[n]);return eq[n].process(v-dc[n],dt,b,t,c.shift[n],c.depth[n],c.eq[n],c.architecture==2?(c.finalTightMode==3?47e-9:c.finalTightMode==2?39e-9:c.finalTightMode==1?33e-9:27e-9):22e-9,c.architecture==2?(c.finalTightMode>=2?86000.:c.finalTightMode==1?91000.:95000.):100000.,outputSeries,midBoost);};
  auto link=[&](int slot,double v,double cap,double pot,double bright,double series,double shunt,double leak,int dest,double peaker=0.){return links[slot].process(v,dt,cap,(c.architecture==0?audioPot(pot):ac50AudioPot(pot)),bright,series,shunt,leak,s[dest].cath,peaker);};
- if(c.architecture==0){double a=inputStage(0,0,input),b=inputStage(1,1,input);a=driver(2,link(0,a,c.brilliance?500e-12:22e-9,g1,caps[c.bright[0]],0,0,1e6,2));b=driver(3,link(1,b,500e-12,g2,caps[c.bright[1]],0,0,1e6,3));return (tone(0,a,b1,t1)+tone(1,b,c.bass2,c.treble2))/(2.+.47);}
+ if(c.architecture==0){double a=inputStage(0,0,input),b=inputStage(1,1,input);a=driver(2,link(0,a,c.brilliance?500e-12:22e-9,g1,caps[c.bright[0]],0,0,1e6,2));b=driver(3,link(1,b,500e-12,g2,caps[c.bright[1]],0,0,1e6,3));for(int n=0;n<2;++n){double v=n?b:a;if(dc[n]==0)dc[n]=v;dc[n]+=dt/(.022+dt)*(v-dc[n]);}return passiveMixer.process(a-dc[0],b-dc[1],dt,b1,t1,c.bass2,c.treble2,c,midBoost);}
  // Approved moderate Early Tight and separate passive compensation (Trial 7).
  const int early=std::clamp(c.tight,0,3),final=std::clamp(c.finalTightMode,0,3);
  const double earlyCap[]={1.,.75,.50,.40};
