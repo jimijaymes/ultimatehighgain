@@ -1,0 +1,22 @@
+name: Vintage stage voltage and passive network audit
+on:
+  push:
+    branches: [trial/0462-vintage-stage-gain]
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [0,1,2]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Measure each physical stage
+        run: |
+          set -o pipefail
+          g++ -O3 -std=c++17 -I. tests/vintage_stage_gain.cpp -o vintage_stage
+          ./vintage_stage ${{ matrix.channel }} | tee stage-${{ matrix.channel }}.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vintage-stage-${{ matrix.channel }}
+          path: stage-${{ matrix.channel }}.csv
