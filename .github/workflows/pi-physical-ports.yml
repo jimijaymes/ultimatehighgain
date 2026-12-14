@@ -1,0 +1,29 @@
+name: PI physical input and output port audit
+on:
+  push:
+    branches: [trial/0462-pi-physical-ports]
+jobs:
+  ports:
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,5,6,7,8,9]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare unloaded, physical polarity, bootstrapped input and coupled plates
+        run: |
+          set -o pipefail
+          g++ -O3 -std=c++17 -pthread -I. tests/pi_physical_ports.cpp -o piports
+          ./piports ${{ matrix.model }} | tee ports-${{ matrix.model }}.csv
+          python - <<'PY'
+          import csv,math
+          r=list(csv.reader(open('ports-${{ matrix.model }}.csv')))
+          assert len(r)==48
+          assert all(math.isfinite(float(x)) for a in r for x in a[1:])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pi-ports-${{ matrix.model }}
+          path: ports-${{ matrix.model }}.csv
