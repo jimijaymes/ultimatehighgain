@@ -113,6 +113,7 @@ inline const LightEmissionTable lightEmission{};
 template<bool LightSolver> struct EngineImpl {
  static constexpr bool lightSolver=LightSolver;
 #ifdef UHG_ISOLATION
+ bool auditPiInputLoading=false;double auditPiSourceR=0.;
  bool freezeCath=false,freezeScreen=false,freezeSupply=false,directGrid=false;
  unsigned long long auditFeedbackCalls=0,auditFeedbackExhausted=0; double auditPiInput=0.,auditPreampVolts=0.,auditPiA=0.,auditPiB=0.,auditFeedbackVolts=0.;
  double testCath=10.,testScreen=310.,testSupply=320.,testGrid1=0.,testGrid2=0.,testPrimaryResidual=0.,testScreenResidual=0.;
@@ -252,7 +253,11 @@ template<bool LightSolver> struct EngineImpl {
  // Rectifier PI input: AC-equivalent 20 nF coupling into 1 M grid return.
  // Provisional three-channel reference; source impedance and bootstrap loading not yet resolved.
  // Advance once per sample, outside feedback solver replay. Trial bit 16 restores legacy direct input.
- if((m==PowerModel::AmericanDiamondVintage||m==PowerModel::AmericanDiamondModern)&&!(controls.powerTrial&16)){
+ if((m==PowerModel::AmericanDiamondVintage||m==PowerModel::AmericanDiamondModern)&&!(controls.powerTrial&16)
+#ifdef UHG_PI_INPUT_TRIAL
+ &&!auditPiInputLoading
+#endif
+ ){
   rectoPiInputCap+=dt/(1e6*20e-9+dt)*(v-rectoPiInputCap);
   v-=rectoPiInputCap;
  }
@@ -327,7 +332,13 @@ template<bool LightSolver> struct EngineImpl {
  // Reduced-order VHT reference: voltage amplifier followed by a balanced split-load triode.
  // Provisional AC operating point, not verified factory component values.
  void splitPhase(double input,double feedback,PowerModel m,const PhaseInverterSpec& ps,bool eco,double& a,double& b){
-  if(m!=PowerModel::AmericanTight||!controls.vhtCathodyne){pi.process(input,feedback,piRail(m),dt,a,b,ps,eco);if(m==PowerModel::BritishGold&&controls.vintage.enabled){const double c=(controls.vintage.fizz?100e-12:47e-12)/dt,r1=1./(1./ps.plate1+1./62000.),r2=1./(1./ps.plate2+1./62000.);double i=c*(a-b-rectoFilterA)/(1.+c*(r1+r2));a-=r1*i;b+=r2*i;rectoFilterA=a-b;}
+  if(m!=PowerModel::AmericanTight||!controls.vhtCathodyne){
+#ifdef UHG_PI_INPUT_TRIAL
+  pi.inputSourceR=auditPiInputLoading?auditPiSourceR:0.;
+  pi.inputCoupling=(m==PowerModel::BritishDiamond30)?47e-9:(m==PowerModel::AmericanDiamondVintage||m==PowerModel::AmericanDiamondModern)?20e-9:22e-9;
+  pi.inputReturn=1e6;
+#endif
+  pi.process(input,feedback,piRail(m),dt,a,b,ps,eco);if(m==PowerModel::BritishGold&&controls.vintage.enabled){const double c=(controls.vintage.fizz?100e-12:47e-12)/dt,r1=1./(1./ps.plate1+1./62000.),r2=1./(1./ps.plate2+1./62000.);double i=c*(a-b-rectoFilterA)/(1.+c*(r1+r2));a-=r1*i;b+=r2*i;rectoFilterA=a-b;}
    // Experimental AC plate shunts and differential snubber; topology provisional.
    if((m==PowerModel::AmericanDiamondVintage||m==PowerModel::AmericanDiamondModern)&&(controls.powerTrial&128)){
     const double r1=1./(1./ps.plate1+1./62000.),r2=1./(1./ps.plate2+1./62000.);
