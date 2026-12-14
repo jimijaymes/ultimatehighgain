@@ -496,6 +496,10 @@ struct AC50Preamp {
  }
 };
 struct Preamp {
+#ifdef UHG_CF_HEADROOM
+ int cfTrial=0;
+ double cfRail=0.,cfPlate=0.,cfCath=0.,cfVgk=0.,cfIg=0.,cfIp=0.,cfResidual=0.,cfTone=0.,cfInput=0.,cfOutput=0.,cfTermination=0.,cfDriverCath=0.;
+#endif
  std::array<int,12> topologyKey{};PreampSpec topologyBase{};bool topologyReady=false;
  double kongBoostLevel=.5;
  int kongSlope=0;int kongSmooth=0;// Default listening configuration: untapped plate + partial 500pF + Leviathan EQ + 10nF warm coupling.
@@ -774,8 +778,32 @@ struct Preamp {
   if(postRecoveryDC==0.)postRecoveryDC=p;postRecoveryDC+=dt/(.02+dt)*(p-postRecoveryDC);return p-postRecoveryDC;
  }
  const bool revFStack=model==PreampModel::AmericanDiamondOrange||model==PreampModel::AmericanDiamondRed;
+#ifdef UHG_CF_HEADROOM
+ if(rectoFamily||stockMarshall){
+  cfRail=followerSupply;cfPlate=trialDriverGrid;cfCath=follower;cfVgk=trialDriverGrid-follower;cfIg=0.;cfIp=eco?marshallKoren(followerSupply-follower,cfVgk):triodeCurrent(followerSupply-follower,cfVgk);cfDriverCath=stages[p.count-1].cath;cfTermination=termination;
+  if(cfTrial){
+   const double b=audioPot(bass);auto probe=tone;double i0=0.;
+   probe.process(0.,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,1.,presenceR,25000.,revFStack?1100000.:0.,3e-9,termination,false,&i0,rk4?(modern?1.:1e7):0.,rk4?180e-12:0.,(rk3||rk4)?220000.:0.,(rk3||rk4)?100e-12:0.);
+   const double eqG=std::max(0.,1.-probe.inverse[5][5]);
+   const double rs=cfTrial>=2?stages[p.count-1].plateSource(p.stages[p.count-1]):0.,law=cfTrial>=2?1e-4:0.;
+   double k=0.,ip=0.; // Same loaded() implementation as Godzilla; no added clipper, series resistor or master ahead of stack.
+   const double w=kongEra.loaded(trialDriverGrid,followerSupply,dt,JoseEra::Open,1.,eqG,i0,[&](double vp,double vg){return cfTrial==3?marshallKoren(vp,vg):(eco?marshallKoren(vp,vg):triodeCurrent(vp,vg));},k,ip,0.,0.,0.,true,100000.,false,true,0.,0.,rs,law);
+   double grid=trialDriverGrid;if(law>0.&&grid>k){double lo=k,hi=grid;for(int j=0;j<18;++j){double x=(lo+hi)*.5,u=x-k;if(x+rs*law*u*std::sqrt(u)>grid)hi=x;else lo=x;}grid=(lo+hi)*.5;}
+   cfPlate=grid;cfCath=k;cfVgk=grid-k;cfIg=law*std::pow(std::max(0.,cfVgk),1.5);cfIp=ip;cfResidual=std::abs(ip+cfIg-k/100000.-eqG*w-i0);
+   if(rectoFamily)rectoFollowerCurrent=ip;else godzillaFollowerCurrent=ip;
+   cfInput=w;cfTone=tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,1.,presenceR,25000.,revFStack?1100000.:0.,3e-9,termination,false,nullptr,rk4?(modern?1.:1e7):0.,rk4?180e-12:0.,(rk3||rk4)?220000.:0.,(rk3||rk4)?100e-12:0.);
+   cfOutput=cfTone*wiper;return cfOutput*(postJose?volume:1.);
+  }
+  cfInput=v;
+ }
+#endif
+
  // Rev F R215: approximate deselected stack by its nominal 100k AC input impedance in series with 1M. No second solver.
  v=tone.process(v,dt,(stockMarshall||traditional||modernJose||rectoFamily)?audioPot(bass):bass,mid,treble,p.slope,p.ct,p.cb,p.cm,model==PreampModel::BritishGold && arch==BritishGoldArchitecture::CustomHighGain?38000.:600.,presenceR,25000.,revFStack?1100000.:0.,3e-9,termination,false,nullptr,rk4?(modern?1.:1e7):0.,rk4?180e-12:0.,(rk3||rk4)?220000.:0.,(rk3||rk4)?100e-12:0.);
+
+#ifdef UHG_CF_HEADROOM
+ cfTone=v;cfOutput=v*wiper;
+#endif
  if(postJose){if(era!=JoseEra::Open)v=jose.process(v,dt,era,volume);else v*=volume;}else if(clipping&&postEQ)v=modernJose?kongEra.process(v,dt,era,volume,model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla):jose.process(v,dt,era,volume);return v*wiper;
  }
 };
