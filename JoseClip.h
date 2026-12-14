@@ -19,9 +19,9 @@ struct JoseClip {
   double v=(lo+hi)*.5;cap+=a*(v/load+current(v));return v;
  }
 };
-// King Kong era network only. 1N4747A pair or reverse-BE 2N5400 pair.
+// Shared Zener reference fit, originally developed for the King Kong era network.
 // Transistor knee is a listening estimate, not a measured device curve.
-// King Kong Zener fit; bounded monotone current curve, 4096 intervals per polarity.
+// Reference 24/15 V Zener fit; 4096 intervals per curve. Other voltages use translation.
 inline double kongZenerExact(double x,bool low){
  const double vz=low?15.:24.,it=low?.017:.0105,rt=low?14.:25.,rk=low?700.:750.;
  const double a=(rk-rt)/(4000.-1./it),r=rt-a/it,b=a+.052,i0=1e-9;
@@ -33,7 +33,7 @@ struct KongZenerTable {std::array<std::array<double,4097>,2> data{};KongZenerTab
 inline const KongZenerTable kongZenerTable{};
 // One monotone piecewise-linear branch evaluator. A physical series R transforms
 // every diode knot (V,I) to (V+R*I,I); inverse interpolation is exact on each segment.
-// Jose's one-slope branch has a closed form; Kong retains its original fitted table.
+// Both families share the same fitted nonlinear table and inverse interpolation.
 // No per-sample nested diode iteration or changes to the outer circuit solvers.
 struct SoftZenerKnots {
  std::array<std::array<double,4097>,2> voltage{};
@@ -42,16 +42,15 @@ struct SoftZenerKnots {
 inline const SoftZenerKnots softZenerKnots{};
 inline double clippingCurrent(double v,JoseEra mode,ClipCurve curve,bool soft){
  if(mode==JoseEra::Open)return 0.;
- if(curve==ClipCurve::Jose){
-  // Preserve the historic Jose polarity and thresholds, including the 350 ohm slope.
-  const double p=mode==JoseEra::Zener12?12.65:20.65;
-  const double n=(mode==JoseEra::Asymmetric||mode==JoseEra::SoftAsymmetric)?12.65:p;
-  const double rd=350.+(mode==JoseEra::SoftAsymmetric?16000.:0.);
-  return (std::max(0.,v-p)-std::max(0.,-v-n))/rd;
- }
- const bool low=mode==JoseEra::Zener12||(mode==JoseEra::Asymmetric&&v<0.)||(mode==JoseEra::ReverseAsymmetric&&v>=0.);
- const double x=std::abs(v);const auto& i=kongZenerTable.data[low];
- if(soft&&mode==JoseEra::ReverseAsymmetric){
+ // Both amp families use the same nonlinear Zener fit. The breakdown
+ // parameter enters the voltage equation as an additive offset, so translate
+ // the existing 24/15 V table to 20/12 V for Jose without another solver.
+ const bool jose=curve==ClipCurve::Jose;
+ const bool low=mode==JoseEra::Zener12||((mode==JoseEra::Asymmetric||mode==JoseEra::SoftAsymmetric)&&v<0.)||(mode==JoseEra::ReverseAsymmetric&&!jose&&v>=0.);
+ const bool seriesSoft=mode==JoseEra::SoftAsymmetric||(soft&&mode==JoseEra::ReverseAsymmetric);
+ const double voltageOffset=jose?(low?3.:4.):0.;
+ const double x=std::abs(v)+voltageOffset;const auto& i=kongZenerTable.data[low];
+ if(seriesSoft){
   const auto& a=softZenerKnots.voltage[low];
   // Both original Zener curves reach their existing 0.1 A bound below 40 V.
   if(x>=a.back())return std::copysign(i.back(),v);
