@@ -3,6 +3,28 @@
 #include <array>
 #include <algorithm>
 namespace uhg {
+#ifdef UHG_FOLLOWER_GRID_TRIAL
+// Trial only: the nonlinear coefficients bracket plausible conduction rather
+// than claiming a measured ECC83 Ig curve. Mode 1 is the existing linear law.
+inline thread_local int followerGridTrial=0;
+struct FollowerAudit { double peakIg=0.,maxVgk=-1e9,maxResidual=0.,grid=0.,cathode=0.,ip=0.,ig=0.; };
+inline thread_local FollowerAudit followerAudit{};
+inline double followerIg(double vgk){
+ const double u=std::max(0.,vgk-(followerGridTrial<=1?.5:0.));
+ return followerGridTrial<=1?u/68000.:(followerGridTrial==2?1e-5:1e-4)*u*std::sqrt(u);
+}
+inline double followerGridPort(double drive,double cath,double rs){
+ if(rs<=0.||followerIg(drive-cath)==0.)return drive;
+ double lo=cath+(followerGridTrial<=1?.5:0.),hi=drive;
+ for(int j=0;j<20;++j){double x=(lo+hi)*.5;if(x+rs*followerIg(x-cath)>drive)hi=x;else lo=x;}
+ return (lo+hi)*.5;
+}
+inline void auditFollower(double g,double k,double ip,double ig,double residual){
+ followerAudit.peakIg=std::max(followerAudit.peakIg,ig);followerAudit.maxVgk=std::max(followerAudit.maxVgk,g-k);
+ followerAudit.maxResidual=std::max(followerAudit.maxResidual,std::abs(residual));followerAudit.grid=g;followerAudit.cathode=k;followerAudit.ip=ip;followerAudit.ig=ig;
+}
+#endif
+
 enum class JoseEra { Open, Zener20, Zener12, Asymmetric, ReverseAsymmetric, SoftAsymmetric };
 enum class ClipCurve { Jose, Kong };
 inline double clippingCurrent(double v,JoseEra mode,ClipCurve curve,bool soft=false);
@@ -69,7 +91,7 @@ struct KongEraClip {
  double cap=0.; bool loadedReady=false; double loadedCap=0., cathHistory=0.;
  // Physical order: CF -> 10k / 330nF -> era shunt and master top -> wiper -> EQ.
  // EQ is represented by its current-sample Norton port (including cap history).
- template<class TubeCurrent> double loaded(double grid,double supply,double dt,JoseEra mode,double position,double eqG,double eqHistory,TubeCurrent tube,double& follower,double& followerCurrent,double series=10000.,double isolation=0.,double shunt=0.,bool post=false,double followerR=0.,bool soft=false,bool joseThresholds=false,double openIsolation=33000.){
+ template<class TubeCurrent> double loaded(double grid,double supply,double dt,JoseEra mode,double position,double eqG,double eqHistory,TubeCurrent tube,double& follower,double& followerCurrent,double series=10000.,double isolation=0.,double shunt=0.,bool post=false,double followerR=0.,bool soft=false,bool joseThresholds=false,double openIsolation=33000.,double trialSource=0.){
   if(post)supply+=0.;const double rk=followerR>0.?followerR:post?56000.:100000.;
   constexpr double C=.33e-6, pot=1e6;
   const double a=dt/C, t=std::clamp(position,0.,1.);
@@ -79,10 +101,18 @@ struct KongEraClip {
   if(!loadedReady){double lo=0.,hi=supply;for(int j=0;j<28;++j){double k=(lo+hi)*.5;if(tube(supply-k,grid-k)>k/rk)lo=k;else hi=k;}loadedCap=(lo+hi)*.5;cathHistory=loadedCap;loadedReady=true;}
   auto wiper=[&](double v){return (v-upper*eqHistory)/den;};
   auto branch=[&](double v){return (gl*v+eqHistory)/den+clip(v)+(shunt>0.?v/shunt:0.);};
-  auto residual=[&](double v){const double i=branch(v), k=loadedCap+v+(R+a)*i;return tube(std::max(0.,supply-k),grid-k)-k/rk-i-(post&&!joseThresholds?470e-12/dt*(k-cathHistory):0.);};
+  auto residual=[&](double v){const double i=branch(v), k=loadedCap+v+(R+a)*i;double g=grid,ig=0.;
+#ifdef UHG_FOLLOWER_GRID_TRIAL
+ if(followerGridTrial){g=followerGridPort(grid,k,trialSource);ig=followerIg(g-k);}
+#endif
+ return tube(std::max(0.,supply-k),g-k)+ig-k/rk-i-(post&&!joseThresholds?470e-12/dt*(k-cathHistory):0.);};
   double lo=-2.*supply-std::abs(loadedCap),hi=2.*supply+std::abs(loadedCap);
   for(int j=0;j<40;++j){double v=(lo+hi)*.5;if(residual(v)>0.)lo=v;else hi=v;}
-  const double v=(lo+hi)*.5,i=branch(v);follower=loadedCap+v+(R+a)*i;followerCurrent=tube(std::max(0.,supply-follower),grid-follower);loadedCap+=a*i;cathHistory=follower;
+  const double v=(lo+hi)*.5,i=branch(v);follower=loadedCap+v+(R+a)*i;followerCurrent=tube(std::max(0.,supply-follower),grid-follower);
+#ifdef UHG_FOLLOWER_GRID_TRIAL
+ if(followerGridTrial){double g=followerGridPort(grid,follower,trialSource),ig=followerIg(g-follower);followerCurrent=tube(std::max(0.,supply-follower),g-follower);auditFollower(g,follower,followerCurrent,ig,residual(v));}
+#endif
+ loadedCap+=a*i;cathHistory=follower;
   return !post&&t==0.?0.:wiper(v);
  }
  double process(double input,double dt,JoseEra mode,double volume=1.,bool soft=false){
