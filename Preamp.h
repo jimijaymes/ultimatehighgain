@@ -695,8 +695,8 @@ struct Preamp {
   // Linear 1M track, 22k permanent lower resistor; preserve the previous nominal maximum ratios with switched upper resistors. Nonzero floor, nominal 33.34 dB sweep.
   if(fixedRecoveryPot){pos=std::clamp(kongBoostLevel,0.,1.);p.stages[i].potTrackOverride=1e6;p.stages[i].potBottomFixed=22e3;p.stages[i].potTopFixed=lateBoost?(joseAdd?1022e3:1533e3):(joseAdd?0.:255.5e3);}
   // The reported 68k/100k divider belongs before Gain 1, not across the tube grid.
-  // Standard Boost I: replace only the additional peaker; Smooth II/III bypass the entire network.
-  const bool boost220=godzilla&&!kongTitan&&!kongCrunch&&!kongLowHT&&inserted&&first&&peakerMode==0;
+  // Standard Boost I/II: independent pre-Gain-1 network, bypassed completely in Smooth II/III.
+  const bool boost220=godzilla&&!kongTitan&&!kongCrunch&&!kongLowHT&&(inserted||lateBoost)&&first&&peakerMode==0;
   if(boost220){p.stages[i].seriesR=220000.;p.stages[i].peakC=220e-12;}
   const bool titanDivider=godzilla&&kongTitan&&first;
   if(titanDivider){p.stages[i].seriesR=68000.;p.stages[i].peakC=0.;}
