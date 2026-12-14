@@ -14,6 +14,9 @@ struct VintagePreamp {
  AC50Triode tri[2],driver;ToneStack tone;AuditAA inputAA[2],driverAA;
  double inputGrid[2]{},sharedCath=0.,coupling[2]{},brightHist=0.,peakHist=0.,mixGrid=0.,followerDC=0.,current=0.,rail1=0.,rail2=0.;
  bool ready=false,sharedActive=false;
+#ifdef UHG_ISOLATION
+ double auditPlate[2]{},auditWiper[2]{},auditMix=0.,auditCF=0.,auditTone=0.;
+#endif
  double process(double input,double supply,double dt,double normal,double bright,double bass,double mid,double treble,double master,const VintageControls& c,int midBoost=0){
  if(!ready||sharedActive!=c.shared){*this=VintagePreamp{};ready=true;sharedActive=c.shared;rail2=std::max(50.,supply-25.);rail1=std::max(50.,rail2-20.);}
  const double g=1./10000.,cap=50e-6/dt,A=cap+2*g,B=cap+g,r1=cap*rail2+g*supply-driver.current-current,r2=cap*rail1-tri[0].current-tri[1].current;
@@ -45,7 +48,11 @@ struct VintagePreamp {
  double gs=1e-6+nominalTriodeMiller(100000.,820.,ck2[std::clamp(c.v2,0,3)])/dt,hs=(gs-1e-6)*mixGrid;
  for(int j=0;j<2;++j){double d=gg[j]+botG[j]+mixG[j];gs+=mixG[j]*(gg[j]+botG[j])/d;hs+=mixG[j]*(hh[j]+mixH[j])/d-mixH[j];}
  double node=hs/gs;if(node>driver.cath){double lo=driver.cath,hi=node;for(int k=0;k<16;++k){double x=(lo+hi)*.5,u=x-driver.cath;if(gs*x+.0001*u*std::sqrt(u)>hs)hi=x;else lo=x;}node=(lo+hi)*.5;}
- for(int j=0;j<2;++j){double w=(hh[j]+mixH[j]+mixG[j]*node)/(gg[j]+botG[j]+mixG[j]),a=1./rs[j],top=(a*source[j]+topG[j]*w+topH[j])/(a+topG[j]);coupling[j]+=(source[j]-top)/(rs[j]*cg[j]);if(j){brightHist=top-w;peakHist=w-node;}}
+ for(int j=0;j<2;++j){double w=(hh[j]+mixH[j]+mixG[j]*node)/(gg[j]+botG[j]+mixG[j]),a=1./rs[j],top=(a*source[j]+topG[j]*w+topH[j])/(a+topG[j]);coupling[j]+=(source[j]-top)/(rs[j]*cg[j]);
+#ifdef UHG_ISOLATION
+ auditPlate[j]=plate[j];auditWiper[j]=w;
+#endif
+ if(j){brightHist=top-w;peakHist=w-node;}}
  mixGrid=node;node=driverAA.run(node,dt,aaStageFc());driver.useKoren=true;double bypass=ck2[std::clamp(c.v2,0,3)];if(!driver.ready)driver.process(0.,rail2,dt,820.,bypass);double base=0.,cr=820.;if(bypass>0.){double h=dt/bypass,den=1.+h/820.;base=driver.cath/den;cr=h/den;}double grid=driver.plate;
  // Unloaded DC reference for AC-coupled tone stack.
  if(followerDC==0.){double lo=0.,hi=rail2;for(int k=0;k<28;++k){double x=(lo+hi)*.5;if(marshallKoren(rail2-x,grid-x)>x/100000.)lo=x;else hi=x;}followerDC=(lo+hi)*.5;}
@@ -68,7 +75,11 @@ struct VintagePreamp {
 
  }
  followerDC+=dt/(.022+dt)*(cf-followerDC);
- return tone.process(cf-followerDC,dt,audioPot(bass),mid,treble,slope,tc,22e-9,22e-9,1.,0.,midR,0.,3e-9,load)*(c.masterBypass?1.:sh/load);
+ const double output=tone.process(cf-followerDC,dt,audioPot(bass),mid,treble,slope,tc,22e-9,22e-9,1.,0.,midR,0.,3e-9,load)*(c.masterBypass?1.:sh/load);
+#ifdef UHG_ISOLATION
+ auditMix=node;auditCF=cf-followerDC;auditTone=output;
+#endif
+ return output;
  }
 };
 }
