@@ -496,6 +496,10 @@ struct AC50Preamp {
  }
 };
 struct Preamp {
+#ifdef UHG_CF_HEADROOM
+ int cfTrial=0;
+ double cfRail=0.,cfPlate=0.,cfCath=0.,cfVgk=0.,cfIg=0.,cfIp=0.,cfResidual=0.,cfTone=0.,cfInput=0.,cfOutput=0.,cfTermination=0.,cfDriverCath=0.;
+#endif
  std::array<int,12> topologyKey{};PreampSpec topologyBase{};bool topologyReady=false;
  double kongBoostLevel=.5;
  int kongSlope=0;int kongSmooth=0;// Default listening configuration: untapped plate + partial 500pF + Leviathan EQ + 10nF warm coupling.
@@ -774,8 +778,40 @@ struct Preamp {
   if(postRecoveryDC==0.)postRecoveryDC=p;postRecoveryDC+=dt/(.02+dt)*(p-postRecoveryDC);return p-postRecoveryDC;
  }
  const bool revFStack=model==PreampModel::AmericanDiamondOrange||model==PreampModel::AmericanDiamondRed;
+#ifdef UHG_CF_HEADROOM
+ // In isolation, couple existing final gain triode, DC follower and actual EQ input port.
+ // Retain original plate/cathode values; grid current law is a test hypothesis.
+ if(rectoFamily||stockMarshall){
+  cfRail=followerSupply;cfPlate=trialDriverGrid;cfCath=follower;cfVgk=trialDriverGrid-follower;cfIg=0.;cfIp=eco?marshallKoren(followerSupply-follower,cfVgk):triodeCurrent(followerSupply-follower,cfVgk);cfResidual=0.;
+  if(cfTrial){
+   const auto& sp=p.stages[p.count-1];auto& st=stages[p.count-1];const double h=sp.ck>0.?dt/sp.ck:0.,cr=sp.ck>0.?h/(1.+h/sp.rk):sp.rk,base=st.cath-cr*st.lastCurrent;
+   const double grid=st.gridHistory,dc=followerDC;
+   double i0=0.,g=0.;if(cfTrial>=3){auto probe=tone;probe.process(0.,dt,audioPot(bass),mid,treble,p.slope,p.ct,p.cb,p.cm,1.,presenceR,25000.,revFStack?1100000.:0.,3e-9,termination,false,&i0,rk4?(modern?1.:1e7):0.,rk4?180e-12:0.,(rk3||rk4)?220000.:0.,(rk3||rk4)?100e-12:0.);g=std::max(0.,1.-probe.inverse[5][5]);}
+   auto ig=[&](double vg){double u=std::max(0.,vg-(cfTrial==1?.5:0.));return cfTrial==1?u/68000.:1e-4*u*std::sqrt(u);};
+   auto tube=[&](double vp,double vg){return cfTrial>=4?marshallKoren(vp,vg):triodeCurrent(vp,vg);};
+   auto follow=[&](double pp){double lo=0.,hi=followerSupply;for(int j=0;j<23;++j){double k=(lo+hi)*.5;if(tube(followerSupply-k,pp-k)+ig(pp-k)-k/100000.-g*(k-dc)-i0>0.)lo=k;else hi=k;}return (lo+hi)*.5;};
+   auto driver=[&](double pp){double lo=0.,hi=std::max(0.,(pp-base)/std::max(cr,1.));hi=std::min(.02,hi);for(int j=0;j<22;++j){double i=(lo+hi)*.5,k=base+cr*i;if(marshallKoren(pp-k,grid-k)>i)lo=i;else hi=i;}return (lo+hi)*.5;};
+   double lo=0.,hi=followerSupply;for(int j=0;j<25;++j){double pp=(lo+hi)*.5,k=follow(pp),ip=driver(pp);if((followerSupply-pp)/sp.rp-ip-ig(pp-k)>0.)lo=pp;else hi=pp;}
+   double pp=(lo+hi)*.5,k=follow(pp),ip=driver(pp),gi=ig(pp-k),fi=tube(followerSupply-k,pp-k);
+   st.lastPlate=pp;st.lastCurrent=ip;st.cath=base+cr*ip;
+   followerDC=dc+dt/(.02+dt)*(k-follower);v=k-followerDC;
+   if(rectoFamily)rectoFollowerCurrent=fi+gi;else godzillaFollowerCurrent=fi+gi;
+   cfPlate=pp;cfCath=k;cfVgk=pp-k;cfIg=gi;cfIp=fi;cfResidual=std::max(std::abs((followerSupply-pp)/sp.rp-ip-gi),std::abs(fi+gi-k/100000.-g*(k-dc)-i0));
+  }
+  cfDriverCath=stages[p.count-1].cath;cfInput=v;cfTermination=termination;
+ }
+#endif
+
  // Rev F R215: approximate deselected stack by its nominal 100k AC input impedance in series with 1M. No second solver.
- v=tone.process(v,dt,(stockMarshall||traditional||modernJose||rectoFamily)?audioPot(bass):bass,mid,treble,p.slope,p.ct,p.cb,p.cm,model==PreampModel::BritishGold && arch==BritishGoldArchitecture::CustomHighGain?38000.:600.,presenceR,25000.,revFStack?1100000.:0.,3e-9,termination,false,nullptr,rk4?(modern?1.:1e7):0.,rk4?180e-12:0.,(rk3||rk4)?220000.:0.,(rk3||rk4)?100e-12:0.);
+ v=tone.process(v,dt,(stockMarshall||traditional||modernJose||rectoFamily)?audioPot(bass):bass,mid,treble,p.slope,p.ct,p.cb,p.cm, 
+#ifdef UHG_CF_HEADROOM
+ (cfTrial>=3&&(rectoFamily||stockMarshall))?1.:
+#endif
+ model==PreampModel::BritishGold && arch==BritishGoldArchitecture::CustomHighGain?38000.:600.,presenceR,25000.,revFStack?1100000.:0.,3e-9,termination,false,nullptr,rk4?(modern?1.:1e7):0.,rk4?180e-12:0.,(rk3||rk4)?220000.:0.,(rk3||rk4)?100e-12:0.);
+
+#ifdef UHG_CF_HEADROOM
+ cfTone=v;cfOutput=v*wiper;
+#endif
  if(postJose){if(era!=JoseEra::Open)v=jose.process(v,dt,era,volume);else v*=volume;}else if(clipping&&postEQ)v=modernJose?kongEra.process(v,dt,era,volume,model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla):jose.process(v,dt,era,volume);return v*wiper;
  }
 };
