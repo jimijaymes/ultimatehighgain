@@ -59,9 +59,8 @@ struct Physical{
  }
 };
 void run(int m,int mode,double drive,int hz,double rs){
- auto model=PowerModel(m);auto spec=inverterSpec(model);auto q=powerCircuit(model);auto t=tubeData(nativeTube(model)); // fixed rail and bias isolate interaction
- double supply=q.B*.84,bias=t.vg,threshold=0.;
- if(m==7||m==6){bias=0.;threshold=m==7?10.:12.;}
+ auto model=PowerModel(m);auto spec=inverterSpec(model);auto q=powerCircuit(model);auto t=data(nativeTube(model)); // fixed rail and bias isolate interaction
+ Engine engine;engine.prepare(48000.);engine.controls.linkPower=false;engine.controls.power=model;engine.controls.powerOnly=true;engine.controls.disableFeedback=true;for(int k=0;k<2000;++k)engine.step(0.,true);double supply=engine.piSupplyNode>0.?engine.piSupplyNode:q.B*.84,bias=m==7?0.:engine.bias,threshold=m==7?engine.cathodeV:0.;
  if(m==2||m==3){spec.coupling=47e-9;spec.gridStop=1500.;}
  Physical a{spec,supply,bias,threshold,q.pairs,rs,m==2||m==3};if(m==7)a.inputC=47e-9;
  PhaseInverter old;GridCoupling g1,g2;auto gridSpec=spec;gridSpec.coupling/=q.pairs;gridSpec.gridLeak*=q.pairs;
