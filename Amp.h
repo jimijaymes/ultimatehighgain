@@ -377,15 +377,21 @@ template<bool LightSolver> struct EngineImpl {
  double feedback=(controls.disableFeedback||activePower==PowerModel::AmericanDiamondModern||miniModern()||activePower==PowerModel::BritishDiamond30||(m==PowerModel::BritishDiamond50&&!controls.ac50Modern))?0.:(m==PowerModel::BritishGold&&(controls.marshallModern||activeChemistry)?presenceNet.vintagePresence(terminal*std::sqrt(8./q.load),dt,(controls.modernPunchy?27000.+1./(1./std::max(1e-6,250000.*std::expm1(std::log(16.)*(1.-std::clamp(controls.modernNfb,0.,1.)))/15.)+1./220000.):140000.*std::pow(47000./140000.,std::clamp(controls.modernNfb,0.,1.))),controls.presence,controls.modernPresenceC,controls.modernResonance,controls.modernResonanceC,controls.modernDeep,controls.modernPunchy):presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::BritishDiamond50&&controls.ac50Modern?((controls.powerTrial&1048576)?470000.:(controls.powerTrial&524288)?330000.:(controls.powerTrial&262144)?220000.:ac50ModernFeedbackR(controls.ac50Damping)):m==PowerModel::AmericanTight&&controls.vhtReferenceNetwork?68000.:((m==PowerModel::AmericanDiamondVintage&&(controls.powerTrial&64))?90000.:(m==PowerModel::BritishGold&&controls.vintage.enabled?std::array<double,5>{27000.,47000.,68000.,100000.,1e15}[std::clamp(controls.vintage.nfb,0,4)]:m==PowerModel::BritishGold&&controls.stockNfb>0&&stockVoice()?(controls.stockNfb==1?68000.:27000.):q.feedbackR))),q.feedbackGround,(activeRevF&&controls.rectoVoice==AmericanDiamondVoice::EarlyRedVintage?25000.*(1.-clamp(controls.orangePresence,0.,1.)):m==PowerModel::AmericanDiamondVintage&&controls.rectoVoice==AmericanDiamondVoice::MultiChannel4Vintage?100000.*(1.-clamp(controls.presence,0.,1.)):coeff.presenceR),(m==PowerModel::AmericanDiamondVintage&&(controls.powerTrial&64))?47e-9:(m==PowerModel::BritishGold&&controls.vintage.enabled&&controls.vintage.presence?680e-9:m==PowerModel::BritishDiamond50&&controls.ac50Modern?100e-9:q.presenceC),(nativeDepth(m,controls.evhVoice)||(m==PowerModel::BritishDiamond50&&controls.ac50Modern))&&!(controls.powerTrial&2097152)?(m==PowerModel::BritishDiamond50&&controls.ac50Modern?std::expm1(std::log(16.)*std::clamp(controls.resonance,0.,1.))/15.:controls.resonance):0.,m==PowerModel::BritishDiamond50&&controls.ac50Modern?1.:.75,m==PowerModel::AmericanWhite?1000000.:(m==PowerModel::BritishDiamond50&&controls.ac50Modern?1000000.:0.),m==PowerModel::BritishDiamond50&&controls.ac50Modern?3.3e-9:4.7e-9,activeRevF?100e-9:0.));
  double d1,d2;if(controls.inverterOnly){splitPhase(v,0.,m,ps,controls.eco,d1,d2);return (d1-d2)/100.*0.251188643150958;}
 #ifdef UHG_PI_FULLAMP_TRIAL
- const bool usePhysical=piFullMode!=0&&m==PowerModel::BritishGold&&controls.vintage.enabled&&!controls.ppimv;
+ const bool usePhysical=piFullMode!=0&&m!=PowerModel::AmericanTight&&!controls.ppimv;
  PhysicalPiTrial::Sample sample{};
  if(usePhysical){
   physicalPI.sourceR=piFullSourceR;
-  sample=physicalPI.step(v,piFullMode,feedback,piRail(m),dt,ps,bias,q.pairs,controls.nonlinearPowerGrid);
+  auto physicalSpec=ps;
+  const bool recto=m==PowerModel::AmericanDiamondVintage||m==PowerModel::AmericanDiamondModern;
+  if(recto){physicalSpec.coupling=47e-9;physicalSpec.gridStop=(controls.powerTrial&32)?750.:1500.;}
+  if(controls.powerTrial&8)physicalSpec.coupling*=.5;
+  physicalPI.threshold=cathodeBias?cathodeV:0.;
+  physicalPI.inputC=m==PowerModel::BritishDiamond30?47e-9:recto?20e-9:22e-9;
+  sample=physicalPI.step(v,piFullMode,feedback,piRail(m),dt,physicalSpec,cathodeBias?0.:bias,q.pairs,recto||controls.nonlinearPowerGrid);
   pi.initialized=true;pi.tailEstimate=sample.k;pi.gridReference=physicalPI.ref;
   // Preserve existing engine loop polarity: physical plate branches swapped at output.
   d1=physicalPI.dc[0]-sample.p1;d2=physicalPI.dc[1]-sample.p2;
-  if(piFullMode==1){double c=(controls.vintage.fizz?100e-12:47e-12)/dt,r1=1./(1./ps.plate1+1./62000.),r2=1./(1./ps.plate2+1./62000.);double i=c*(d1-d2-rectoFilterA)/(1.+c*(r1+r2));d1-=r1*i;d2+=r2*i;rectoFilterA=d1-d2;}
+  if(piFullMode==1&&m==PowerModel::BritishGold&&controls.vintage.enabled){double c=(controls.vintage.fizz?100e-12:47e-12)/dt,r1=1./(1./ps.plate1+1./62000.),r2=1./(1./ps.plate2+1./62000.);double i=c*(d1-d2-rectoFilterA)/(1.+c*(r1+r2));d1-=r1*i;d2+=r2*i;rectoFilterA=d1-d2;}
  }else
 #endif
  splitPhase(v,feedback,m,ps,controls.eco,d1,d2);
@@ -417,7 +423,7 @@ template<bool LightSolver> struct EngineImpl {
  double g1=usePPIMV?grid1.ppimv(d1,bias,dt,gridSpec,cathodeV,source1,audioPot(controls.ppimvLevel),q.pairs,trialGrid)-cathodeV:grid1.process(d1,cathodeBias?0:bias,dt,gridSpec,cathodeV,source1,((rectoNonlinearGrid||trialGrid)&&!(controls.powerTrial&65536)))-cathodeV,g2=usePPIMV?grid2.ppimv(d2,bias,dt,gridSpec,cathodeV,source2,audioPot(controls.ppimvLevel),q.pairs,trialGrid)-cathodeV:grid2.process(d2,cathodeBias?0:bias,dt,gridSpec,cathodeV,source2,(rectoNonlinearGrid||trialGrid))-cathodeV;
 
 #ifdef UHG_PI_FULLAMP_TRIAL
- if(usePhysical&&piFullMode>=3){g1=sample.g2-cathodeV;g2=sample.g1-cathodeV;}
+ if(usePhysical&&piFullMode>=3){g1=(m==PowerModel::BritishDiamond30?sample.g1:sample.g2)-cathodeV;g2=(m==PowerModel::BritishDiamond30?sample.g2:sample.g1)-cathodeV;}
 #endif
 #ifdef UHG_ISOLATION
  auditPiA=d1;auditPiB=d2;
