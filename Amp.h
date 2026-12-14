@@ -5,6 +5,7 @@
 #include "Tubes.h"
 #include "Preamp.h"
 #include "Vintage.h"
+#include "PiPortTrial.h"
 namespace uhg {
 inline double clamp(double x,double a,double b){return std::clamp(x,a,b);}
 // Interpolate feedback-divider magnitude uniformly in dB between the two damping endpoints.
@@ -118,7 +119,11 @@ template<bool LightSolver> struct EngineImpl {
  double testCath=10.,testScreen=310.,testSupply=320.,testGrid1=0.,testGrid2=0.,testPrimaryResidual=0.,testScreenResidual=0.;
 #endif
  struct Prepared {double dt=0;PowerModel model=PowerModel::BritishGold;bool tubeRect=false,spongy=false,valid=false;double target=0;ReactiveLoad load=ReactiveLoad::Legacy;double speakerRe=0.,speakerG=0.,lossZ=0.,lossStep=0.;double invRatio,magStep,invFlux,capG,invG,coilG,invDen,indStep,rs,supplyStep,invSupplyR,screenAlpha,feedbackScale,reflectedZ,screenDrop,cathDen;PhaseInverterSpec ps;double cutA=0,cutDen=0,modernAlpha=0,outputAlpha=0;double presence=-1,modernGain=0,presenceR=0;Tube tube=Tube::EL34;bool tubeValid=false;TubeData tubeData{};double share=0,ref=0,u0=0,plateRef=0,plateSlopeDen=0,outputDen=0,magDen=0;}; Prepared coeff{};
- AuditAA auditInput,auditOutput; Circuit circuit; Controls controls; int oversampling=1; double fs=48000,dt=1./48000; Preamp preamp; VintagePreamp vintagePreamp; AC50Preamp ac50Preamp; PhaseInverter pi; double piSupplyNode=0., rectoPiInputCap=0., rectoFilterA=0., rectoFilterB=0.; GridCoupling grid1,grid2; double magI=0; PresenceNetwork presenceNet; double supply=450, screen=440,bias=-40, fb=0,fbLow=0,flux=0,leak=0,capV=0,indI=0,coilI=0, bassZ=0,trebleZ=0, prev=0,gridBlock=0; double sagCurrentSum=0, sagScreenSum=0; int sagCount=0; double debugPreamp=0; double outputDC=0; double screenEstimate1=440,screenEstimate2=440; double measuredPlate1=0,measuredPlate2=0,measuredScreen=0; double peakPlate=0,cathodeV=0,cutState=0,modernState=0; Tube active=Tube::EL34; bool ready=false,activeAC50Hundred=false,activeAC50Modern=false,activeRevF=false,activeChupa=false,activeChemistry=false; PowerModel activePower=PowerModel::BritishGold;int activeStockHT=0;bool activeVintage50=false;
+ AuditAA auditInput,auditOutput; Circuit circuit; Controls controls; int oversampling=1; double fs=48000,dt=1./48000; Preamp preamp; VintagePreamp vintagePreamp; AC50Preamp ac50Preamp; PhaseInverter pi;
+#ifdef UHG_PI_FULLAMP_TRIAL
+ PhysicalPiTrial physicalPI;
+#endif
+ double piSupplyNode=0., rectoPiInputCap=0., rectoFilterA=0., rectoFilterB=0.; GridCoupling grid1,grid2; double magI=0; PresenceNetwork presenceNet; double supply=450, screen=440,bias=-40, fb=0,fbLow=0,flux=0,leak=0,capV=0,indI=0,coilI=0, bassZ=0,trebleZ=0, prev=0,gridBlock=0; double sagCurrentSum=0, sagScreenSum=0; int sagCount=0; double debugPreamp=0; double outputDC=0; double screenEstimate1=440,screenEstimate2=440; double measuredPlate1=0,measuredPlate2=0,measuredScreen=0; double peakPlate=0,cathodeV=0,cutState=0,modernState=0; Tube active=Tube::EL34; bool ready=false,activeAC50Hundred=false,activeAC50Modern=false,activeRevF=false,activeChupa=false,activeChemistry=false; PowerModel activePower=PowerModel::BritishGold;int activeStockHT=0;bool activeVintage50=false;
  PowerModel selectedPower() const {if(!controls.linkPower)return controls.power; switch(controls.preamp){case PreampModel::BritishDiamond:return PowerModel::BritishDiamond50;case PreampModel::AmericanWhite:return PowerModel::AmericanWhite;case PreampModel::AmericanDiamond:return rectoModern(controls.rectoVoice)?PowerModel::AmericanDiamondModern:PowerModel::AmericanDiamondVintage;case PreampModel::AmericanTight:return PowerModel::AmericanTight;case PreampModel::AmericanWhiteModern:return PowerModel::AmericanWhiteModern;default:return PowerModel::BritishGold;}}
 
  bool chemistryVoice() const {return controls.preamp==PreampModel::BritishGold&&controls.joseArchitecture==BritishGoldArchitecture::Chemistry;}
@@ -128,7 +133,11 @@ template<bool LightSolver> struct EngineImpl {
  bool chupaPower() const {return chupaVoice()&&controls.linkPower&&selectedPower()==PowerModel::BritishGold;}
  static constexpr double chupaRatio=325./350.;
  void prepare(double rate){fs=rate;dt=1/(oversampling*fs);reset();}
- void reset(){auditInput={};auditOutput={};sagCurrentSum=sagScreenSum=0;sagCount=0;preamp={};vintagePreamp={};ac50Preamp={};pi={};piSupplyNode=0.;rectoPiInputCap=rectoFilterA=rectoFilterB=0.;grid1={};grid2={};magI=0;presenceNet={};supply=circuit.B;screen=circuit.screen;fb=fbLow=flux=leak=capV=indI=coilI=bassZ=trebleZ=prev=gridBlock=peakPlate=0;active=controls.tube;outputDC=cathodeV=cutState=modernState=0;ready=false;economyLow=economyHigh=economyCap=economyInd=economyCoil=lossI=economyLossI=0;}
+ void reset(){auditInput={};auditOutput={};sagCurrentSum=sagScreenSum=0;sagCount=0;preamp={};vintagePreamp={};ac50Preamp={};pi={};
+#ifdef UHG_PI_FULLAMP_TRIAL
+ physicalPI={};
+#endif
+ piSupplyNode=0.;rectoPiInputCap=rectoFilterA=rectoFilterB=0.;grid1={};grid2={};magI=0;presenceNet={};supply=circuit.B;screen=circuit.screen;fb=fbLow=flux=leak=capV=indI=coilI=bassZ=trebleZ=prev=gridBlock=peakPlate=0;active=controls.tube;outputDC=cathodeV=cutState=modernState=0;ready=false;economyLow=economyHigh=economyCap=economyInd=economyCoil=lossI=economyLossI=0;}
  // Provisional EL84 local rail conditioning; native EL84 hosts remain unchanged.
  double el84PlateDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::BritishDiamond30&&m!=PowerModel::AmericanDiamondMini?std::max(0.,q.B-350.):0.;}
  double el84ScreenDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::BritishDiamond30&&m!=PowerModel::AmericanDiamondMini?std::max(0.,q.screen-330.):0.;}
@@ -267,12 +276,19 @@ template<bool LightSolver> struct EngineImpl {
  // Preserve the stable same-sample feedback solver for all detailed modes.
  // Same implicit bracketed feedback algorithm as Economy; replay physical state.
  const auto oldPI=pi;const double oldFA=rectoFilterA,oldFB=rectoFilterB;const auto oldPresence=presenceNet;const auto oldGrid1=grid1,oldGrid2=grid2;
+#ifdef UHG_PI_FULLAMP_TRIAL
+ const auto oldPhysicalPI=physicalPI;
+#endif
  const double oldPiSupplyNode=piSupplyNode,oldSupply=supply,oldScreen=screen,oldCath=cathodeV,oldMag=magI,oldFlux=flux,oldCap=capV,oldInd=indI,oldCoil=coilI,oldLoss=lossI,oldPeak=peakPlate,oldCut=cutState,oldModern=modernState;
  auto trial=[&](double terminal){
 #ifdef UHG_ISOLATION
  ++auditFeedbackCalls;
 #endif
- pi=oldPI;rectoFilterA=oldFA;rectoFilterB=oldFB;piSupplyNode=oldPiSupplyNode;presenceNet=oldPresence;grid1=oldGrid1;grid2=oldGrid2;supply=oldSupply;screen=oldScreen;cathodeV=oldCath;magI=oldMag;flux=oldFlux;capV=oldCap;indI=oldInd;coilI=oldCoil;lossI=oldLoss;peakPlate=oldPeak;cutState=oldCut;modernState=oldModern;return detailedTrial(v,m,q,t,ps,cathodeBias,target,terminal);};
+ pi=oldPI;
+#ifdef UHG_PI_FULLAMP_TRIAL
+ physicalPI=oldPhysicalPI;
+#endif
+ rectoFilterA=oldFA;rectoFilterB=oldFB;piSupplyNode=oldPiSupplyNode;presenceNet=oldPresence;grid1=oldGrid1;grid2=oldGrid2;supply=oldSupply;screen=oldScreen;cathodeV=oldCath;magI=oldMag;flux=oldFlux;capV=oldCap;indI=oldInd;coilI=oldCoil;lossI=oldLoss;peakPlate=oldPeak;cutState=oldCut;modernState=oldModern;return detailedTrial(v,m,q,t,ps,cathodeBias,target,terminal);};
  double lo=-4096.,hi=4096.,estimate=std::clamp(fb,lo,hi),fl=0.,fh=0.;bool haveL=false,haveH=false;
  for(int k=0;k<32;++k){double y=trial(estimate);double f=fb-estimate;if(std::abs(f)<((controls.powerTrial&2048)?1e-2:1e-5))return y;if(f>0){lo=estimate;fl=f;haveL=true;}else{hi=estimate;fh=f;haveH=true;}double next=haveL&&haveH?lo+(hi-lo)*fl/(fl-fh):std::clamp(estimate+f*.25,lo,hi);if(k%4==3||!(next>lo&&next<hi))next=(lo+hi)*.5;estimate=next;}
 #ifdef UHG_ISOLATION
@@ -359,7 +375,20 @@ template<bool LightSolver> struct EngineImpl {
  testScreenResidual=0.;
 #endif
  double feedback=(controls.disableFeedback||activePower==PowerModel::AmericanDiamondModern||miniModern()||activePower==PowerModel::BritishDiamond30||(m==PowerModel::BritishDiamond50&&!controls.ac50Modern))?0.:(m==PowerModel::BritishGold&&(controls.marshallModern||activeChemistry)?presenceNet.vintagePresence(terminal*std::sqrt(8./q.load),dt,(controls.modernPunchy?27000.+1./(1./std::max(1e-6,250000.*std::expm1(std::log(16.)*(1.-std::clamp(controls.modernNfb,0.,1.)))/15.)+1./220000.):140000.*std::pow(47000./140000.,std::clamp(controls.modernNfb,0.,1.))),controls.presence,controls.modernPresenceC,controls.modernResonance,controls.modernResonanceC,controls.modernDeep,controls.modernPunchy):presenceNet.process(terminal*coeff.feedbackScale,dt,(m==PowerModel::BritishDiamond50&&controls.ac50Modern?((controls.powerTrial&1048576)?470000.:(controls.powerTrial&524288)?330000.:(controls.powerTrial&262144)?220000.:ac50ModernFeedbackR(controls.ac50Damping)):m==PowerModel::AmericanTight&&controls.vhtReferenceNetwork?68000.:((m==PowerModel::AmericanDiamondVintage&&(controls.powerTrial&64))?90000.:(m==PowerModel::BritishGold&&controls.vintage.enabled?std::array<double,5>{27000.,47000.,68000.,100000.,1e15}[std::clamp(controls.vintage.nfb,0,4)]:m==PowerModel::BritishGold&&controls.stockNfb>0&&stockVoice()?(controls.stockNfb==1?68000.:27000.):q.feedbackR))),q.feedbackGround,(activeRevF&&controls.rectoVoice==AmericanDiamondVoice::EarlyRedVintage?25000.*(1.-clamp(controls.orangePresence,0.,1.)):m==PowerModel::AmericanDiamondVintage&&controls.rectoVoice==AmericanDiamondVoice::MultiChannel4Vintage?100000.*(1.-clamp(controls.presence,0.,1.)):coeff.presenceR),(m==PowerModel::AmericanDiamondVintage&&(controls.powerTrial&64))?47e-9:(m==PowerModel::BritishGold&&controls.vintage.enabled&&controls.vintage.presence?680e-9:m==PowerModel::BritishDiamond50&&controls.ac50Modern?100e-9:q.presenceC),(nativeDepth(m,controls.evhVoice)||(m==PowerModel::BritishDiamond50&&controls.ac50Modern))&&!(controls.powerTrial&2097152)?(m==PowerModel::BritishDiamond50&&controls.ac50Modern?std::expm1(std::log(16.)*std::clamp(controls.resonance,0.,1.))/15.:controls.resonance):0.,m==PowerModel::BritishDiamond50&&controls.ac50Modern?1.:.75,m==PowerModel::AmericanWhite?1000000.:(m==PowerModel::BritishDiamond50&&controls.ac50Modern?1000000.:0.),m==PowerModel::BritishDiamond50&&controls.ac50Modern?3.3e-9:4.7e-9,activeRevF?100e-9:0.));
- double d1,d2;if(controls.inverterOnly){splitPhase(v,0.,m,ps,controls.eco,d1,d2);return (d1-d2)/100.*0.251188643150958;}splitPhase(v,feedback,m,ps,controls.eco,d1,d2);
+ double d1,d2;if(controls.inverterOnly){splitPhase(v,0.,m,ps,controls.eco,d1,d2);return (d1-d2)/100.*0.251188643150958;}
+#ifdef UHG_PI_FULLAMP_TRIAL
+ const bool usePhysical=piFullMode!=0&&m==PowerModel::BritishGold&&controls.vintage.enabled&&!controls.ppimv;
+ PhysicalPiTrial::Sample sample{};
+ if(usePhysical){
+  physicalPI.sourceR=piFullSourceR;
+  sample=physicalPI.step(v,piFullMode,feedback,piRail(m),dt,ps,bias,q.pairs,controls.nonlinearPowerGrid);
+  pi.initialized=true;pi.tailEstimate=sample.k;pi.gridReference=physicalPI.ref;
+  // Preserve existing engine loop polarity: physical plate branches swapped at output.
+  d1=physicalPI.dc[0]-sample.p1;d2=physicalPI.dc[1]-sample.p2;
+  if(piFullMode==1){double c=(controls.vintage.fizz?100e-12:47e-12)/dt,r1=1./(1./ps.plate1+1./62000.),r2=1./(1./ps.plate2+1./62000.);double i=c*(d1-d2-rectoFilterA)/(1.+c*(r1+r2));d1-=r1*i;d2+=r2*i;rectoFilterA=d1-d2;}
+ }else
+#endif
+ splitPhase(v,feedback,m,ps,controls.eco,d1,d2);
  if(m==PowerModel::BritishDiamond30){d1=-d1;d2=-d2; // Physical plate AC polarity; native open loop has no feedback sign dependency.
  double diff=d1-d2;double sourceR=100000.;double a=coeff.cutA;double i=(diff-cutState)/coeff.cutDen;cutState+=a*i;d1-=i*sourceR*.5;d2+=i*sourceR*.5;}
  // Modern presence belongs to the preamp; no invented PI high-cut in power-only or modular mode.
@@ -387,7 +416,11 @@ template<bool LightSolver> struct EngineImpl {
  const bool usePPIMV=m==PowerModel::BritishGold&&!controls.marshallModern&&!activeChemistry&&controls.ppimv;
  double g1=usePPIMV?grid1.ppimv(d1,bias,dt,gridSpec,cathodeV,source1,audioPot(controls.ppimvLevel),q.pairs,trialGrid)-cathodeV:grid1.process(d1,cathodeBias?0:bias,dt,gridSpec,cathodeV,source1,((rectoNonlinearGrid||trialGrid)&&!(controls.powerTrial&65536)))-cathodeV,g2=usePPIMV?grid2.ppimv(d2,bias,dt,gridSpec,cathodeV,source2,audioPot(controls.ppimvLevel),q.pairs,trialGrid)-cathodeV:grid2.process(d2,cathodeBias?0:bias,dt,gridSpec,cathodeV,source2,(rectoNonlinearGrid||trialGrid))-cathodeV;
 
+#ifdef UHG_PI_FULLAMP_TRIAL
+ if(usePhysical&&piFullMode>=3){g1=sample.g2-cathodeV;g2=sample.g1-cathodeV;}
+#endif
 #ifdef UHG_ISOLATION
+ auditPiA=d1;auditPiB=d2;
  if(directGrid){g1=v-cathodeV;g2=-v-cathodeV;}
  testGrid1=g1;testGrid2=g2;
 #endif
