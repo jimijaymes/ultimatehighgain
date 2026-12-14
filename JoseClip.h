@@ -83,8 +83,12 @@ struct KongEraClip {
   auto gridAt=[&](double k){if(gridLaw<=0.||grid<=k)return grid;double D=grid-k,B=driverSource*gridLaw;if(B<=0.)return grid;double lo=0.,hi=std::sqrt(D),x=std::min(hi,std::cbrt(D/B));for(int j=0;j<24;++j){double f=x*x*(1.+B*x)-D;if(std::abs(f)<1e-10)return k+x*x;if(f>0.)hi=x;else lo=x;double next=x-f/(x*(2.+3.*B*x));x=next>lo&&next<hi?next:(lo+hi)*.5;}return k+x*x;};
   auto residual=[&](double v){const double i=branch(v), k=loadedCap+v+(R+a)*i,g=gridAt(k),u=std::max(0.,g-k);return tube(std::max(0.,supply-k),g-k)+gridLaw*u*std::sqrt(u)-k/rk-i-(post&&!joseThresholds?470e-12/dt*(k-cathHistory):0.);};
   double lo=-2.*supply-std::abs(loadedCap),hi=2.*supply+std::abs(loadedCap);
-  for(int j=0;j<40;++j){double v=(lo+hi)*.5;if(residual(v)>0.)lo=v;else hi=v;}
-  const double v=(lo+hi)*.5,i=branch(v);follower=loadedCap+v+(R+a)*i;followerCurrent=tube(std::max(0.,supply-follower),gridAt(follower)-follower);loadedCap+=a*i;cathHistory=follower;
+  double v=(lo+hi)*.5;
+  if(gridLaw>0.){ // Warm-start from previous cathode voltage, with safeguarded secant and bisection fallback.
+   v=std::clamp(cathHistory-loadedCap,lo,hi);double prev=v,prevF=0.;bool have=false;
+   for(int j=0;j<48;++j){double f=residual(v);if(std::abs(f)<1e-12||hi-lo<1e-9)break;if(f>0.)lo=v;else hi=v;double next=(lo+hi)*.5;if(have&&f!=prevF){double sec=v-f*(v-prev)/(f-prevF);if(std::isfinite(sec)&&sec>lo&&sec<hi&&j%4!=3)next=sec;}prev=v;prevF=f;have=true;v=next;}
+  }else{for(int j=0;j<40;++j){double x=(lo+hi)*.5;if(residual(x)>0.)lo=x;else hi=x;}v=(lo+hi)*.5;}
+  const double i=branch(v);follower=loadedCap+v+(R+a)*i;followerCurrent=tube(std::max(0.,supply-follower),gridAt(follower)-follower);loadedCap+=a*i;cathHistory=follower;
   return !post&&t==0.?0.:wiper(v);
  }
  double process(double input,double dt,JoseEra mode,double volume=1.,bool soft=false){
