@@ -4,16 +4,16 @@
 #include <algorithm>
 namespace uhg {
 enum class JoseEra { Open, Zener20, Zener12, Asymmetric, ReverseAsymmetric, SoftAsymmetric };
+enum class ClipCurve { Jose, Kong };
+inline double clippingCurrent(double v,JoseEra mode,ClipCurve curve,bool soft=false);
 // Reduced-order AC-coupled shunt clipper. Voltages are physical volts.
 struct JoseClip {
  double cap=0;
  double process(double input,double dt,JoseEra mode,double volume=1.){
-  constexpr double c=.33e-6, load=1e6;const double rd=350.+(mode==JoseEra::SoftAsymmetric?16000.:0.);
+  constexpr double c=.33e-6, load=1e6;
   volume=std::clamp(volume,0.,1.);const double rs=10000.+load*volume*(1-volume);input*=volume;
   const double a=dt/c, drive=input-cap;
-  const double pos=mode==JoseEra::Zener12?12.65:20.65;
-  const double neg=(mode==JoseEra::Asymmetric||mode==JoseEra::SoftAsymmetric)?12.65:pos;
-  auto current=[&](double v){if(mode==JoseEra::Open)return 0.;return (std::max(0.,v-pos)-std::max(0.,-v-neg))/rd;};
+  auto current=[&](double v){return clippingCurrent(v,mode,ClipCurve::Jose);};
   double lo=std::min(0.,drive), hi=std::max(0.,drive);
   for(int j=0;j<24;++j){double v=(lo+hi)*.5; if(v+(rs+a)*(v/load+current(v))>drive)hi=v;else lo=v;}
   double v=(lo+hi)*.5;cap+=a*(v/load+current(v));return v;
@@ -31,20 +31,41 @@ inline double kongZenerExact(double x,bool low){
 }
 struct KongZenerTable {std::array<std::array<double,4097>,2> data{};KongZenerTable(){for(int d=0;d<2;++d)for(int i=0;i<=4096;++i)data[d][i]=kongZenerExact(40.*i/4096,d!=0);}};
 inline const KongZenerTable kongZenerTable{};
-inline double kongZenerCurrent(double v,JoseEra mode){
+// One monotone piecewise-linear branch evaluator. A physical series R transforms
+// every diode knot (V,I) to (V+R*I,I); inverse interpolation is exact on each segment.
+// Jose's one-slope branch has a closed form; Kong retains its original fitted table.
+// No per-sample nested diode iteration or changes to the outer circuit solvers.
+struct SoftZenerKnots {
+ std::array<std::array<double,4097>,2> voltage{};
+ SoftZenerKnots(){for(int d=0;d<2;++d)for(int j=0;j<=4096;++j)voltage[d][j]=40.*j/4096.+16000.*kongZenerTable.data[d][j];}
+};
+inline const SoftZenerKnots softZenerKnots{};
+inline double clippingCurrent(double v,JoseEra mode,ClipCurve curve,bool soft){
  if(mode==JoseEra::Open)return 0.;
- bool low=mode==JoseEra::Zener12||(mode==JoseEra::Asymmetric&&v<0.)||(mode==JoseEra::ReverseAsymmetric&&v>=0.);
- double x=std::abs(v);if(x>40.)return std::copysign(kongZenerExact(x,low),v);
- double p=x*4096./40.;int i=std::min(4095,int(p));const auto& t=kongZenerTable.data[low];return std::copysign(t[i]+(t[i+1]-t[i])*(p-i),v);
+ if(curve==ClipCurve::Jose){
+  // Preserve the historic Jose polarity and thresholds, including the 350 ohm slope.
+  const double p=mode==JoseEra::Zener12?12.65:20.65;
+  const double n=(mode==JoseEra::Asymmetric||mode==JoseEra::SoftAsymmetric)?12.65:p;
+  const double rd=350.+(mode==JoseEra::SoftAsymmetric?16000.:0.);
+  return (std::max(0.,v-p)-std::max(0.,-v-n))/rd;
+ }
+ const bool low=mode==JoseEra::Zener12||(mode==JoseEra::Asymmetric&&v<0.)||(mode==JoseEra::ReverseAsymmetric&&v>=0.);
+ const double x=std::abs(v);const auto& i=kongZenerTable.data[low];
+ if(soft&&mode==JoseEra::ReverseAsymmetric){
+  const auto& a=softZenerKnots.voltage[low];
+  // Both original Zener curves reach their existing 0.1 A bound below 40 V.
+  if(x>=a.back())return std::copysign(i.back(),v);
+  const int j=int(std::lower_bound(a.begin(),a.end(),x)-a.begin());
+  if(j==0)return std::copysign(i[0],v);
+  const double f=(x-a[j-1])/(a[j]-a[j-1]);
+  return std::copysign(i[j-1]+f*(i[j]-i[j-1]),v);
+ }
+ if(x>40.)return std::copysign(i.back(),v);
+ const double p=x*4096./40.;const int j=std::min(4095,int(p));
+ return std::copysign(i[j]+(i[j+1]-i[j])*(p-j),v);
 }
-// Godzilla Era 4: physical 16k series resistor in the asymmetric shunt branch.
-inline double kongSoftZenerCurrent(double v,JoseEra mode,bool soft){
- if(!soft||mode!=JoseEra::ReverseAsymmetric)return kongZenerCurrent(v,mode);
- constexpr double rs=16000.;
- double x=std::abs(v),sign=std::copysign(1.,v),lo=0.,hi=x;
- for(int j=0;j<24;++j){double d=(lo+hi)*.5;double i=std::abs(kongZenerCurrent(sign*d,mode));if(d+rs*i>x)hi=d;else lo=d;}
- return kongZenerCurrent(sign*(lo+hi)*.5,mode);
-}
+inline double kongZenerCurrent(double v,JoseEra mode){return clippingCurrent(v,mode,ClipCurve::Kong);}
+inline double kongSoftZenerCurrent(double v,JoseEra mode,bool soft){return clippingCurrent(v,mode,ClipCurve::Kong,soft);}
 struct KongEraClip {
  double cap=0.; bool loadedReady=false; double loadedCap=0., cathHistory=0.;
  // Physical order: CF -> 10k / 330nF -> era shunt and master top -> wiper -> EQ.
@@ -55,17 +76,7 @@ struct KongEraClip {
   const double a=dt/C, t=std::clamp(position,0.,1.);
   const double R=series, upper=post?(mode==JoseEra::Open?openIsolation:isolation):std::max(1.,pot*(1-t)), lower=std::max(1.,pot*t);
   const double gl=(post?0.:1./lower)+std::max(0.,eqG), den=1.+upper*gl;
-  const bool modern=mode==JoseEra::Zener12;
-  const double pos=modern?5.65:20.65, neg=mode==JoseEra::Asymmetric?12.65:pos;
-  const double rd=modern?1000.:350., width=modern?.8:0.;
-  auto knee=[&](double x){if(width==0.)return std::max(0.,x);if(x<=-width)return 0.;if(x>=width)return x;return (x+width)*(x+width)/(4*width);};
-  auto clip=[&](double v){
-   if(!joseThresholds)return kongSoftZenerCurrent(v,mode,soft);
-   if(mode==JoseEra::Open)return 0.;
-   const double p=mode==JoseEra::Zener12?12.65:20.65;
-   const double n=(mode==JoseEra::Asymmetric||mode==JoseEra::SoftAsymmetric)?12.65:p;
-   return (std::max(0.,v-p)-std::max(0.,-v-n))/(350.+(mode==JoseEra::SoftAsymmetric?16000.:0.));
-  };
+  auto clip=[&](double v){return clippingCurrent(v,mode,joseThresholds?ClipCurve::Jose:ClipCurve::Kong,soft);};
   if(!loadedReady){double lo=0.,hi=supply;for(int j=0;j<28;++j){double k=(lo+hi)*.5;if(tube(supply-k,grid-k)>k/rk)lo=k;else hi=k;}loadedCap=(lo+hi)*.5;cathHistory=loadedCap;loadedReady=true;}
   auto wiper=[&](double v){return (v-upper*eqHistory)/den;};
   auto branch=[&](double v){return (gl*v+eqHistory)/den+clip(v)+(shunt>0.?v/shunt:0.);};
@@ -78,11 +89,7 @@ struct KongEraClip {
  double process(double input,double dt,JoseEra mode,double volume=1.,bool soft=false){
   constexpr double c=.33e-6, load=1e6; volume=std::clamp(volume,0.,1.);
   const double rs=10000.+load*volume*(1-volume), a=dt/c, drive=input*volume-cap;
-  const bool modern=mode==JoseEra::Zener12;
-  const double pos=modern?5.65:20.65, neg=mode==JoseEra::Asymmetric?12.65:pos;
-  const double rd=modern?1000.:350., width=modern?.8:0.;
-  auto knee=[&](double x){if(width==0.)return std::max(0.,x);if(x<=-width)return 0.;if(x>=width)return x;return (x+width)*(x+width)/(4*width);};
-  auto current=[&](double v){return kongSoftZenerCurrent(v,mode,soft);};
+  auto current=[&](double v){return clippingCurrent(v,mode,ClipCurve::Kong,soft);};
   double lo=std::min(0.,drive),hi=std::max(0.,drive);
   for(int j=0;j<24;++j){double v=(lo+hi)*.5;if(v+(rs+a)*(v/load+current(v))>drive)hi=v;else lo=v;}
   const double v=(lo+hi)*.5;cap+=a*(v/load+current(v));return v;
