@@ -1,0 +1,29 @@
+name: AC50 reciprocal mixer and linked PI
+on:
+  push:
+    branches: [trial/0463-ac50-mixer-linked-pi]
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [0,1,2]
+        modern: [0,1]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -o pipefail
+          g++ -O3 -std=c++17 -pthread -I. tests/ac50_mixer_linked_pi.cpp -o ac50
+          ./ac50 ${{ matrix.channel }} ${{ matrix.modern }} | tee ac50.csv
+          python - <<'PY'
+          import csv,math
+          a=list(csv.reader(open('ac50.csv')))
+          assert len(a)==36
+          assert all(math.isfinite(float(x)) for r in a for x in r[1:])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ac50-linked-${{ matrix.channel }}-${{ matrix.modern }}
+          path: ac50.csv
