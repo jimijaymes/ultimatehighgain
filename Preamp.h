@@ -452,6 +452,18 @@ struct AC50Triode { AuditAA aa;
  if(driveFollower){
  auto tube=[&](double vp,double vg){return coupledKoren?marshallKoren(vp,vg):triodeCurrent(vp,vg);};
  auto follow=[&](double v,double guess){double lo=0,hi=supply,k=std::clamp(guess,lo,hi);for(int j=0;j<12;++j){double gi=coupled?std::max(0.,v-k-.5)/68000.:0.;double f=tube(supply-k,v-k)+gi-k/followerR-eqG*(k-eqDC)-eqHistory;if(std::abs(f)<1e-10)break;if(f>0)lo=k;else hi=k;double eps=.01,d=(tube(supply-k-eps,v-k-eps)-tube(supply-k,v-k))/eps-1./followerR-eqG-(gi>0?1./68000.:0.);double next=k-f/d;k=next>lo&&next<hi?next:(lo+hi)*.5;}return k;};
+ 
+#ifdef UHG_FOLLOWER_GRID_TRIAL
+ if(followerGridTrial){
+  // Exact same-sample plate/cathode KCL for the DC-coupled pair.
+  auto trialFollow=[&](double g){double lo=0.,hi=supply;for(int j=0;j<26;++j){double k=(lo+hi)*.5;double f=tube(supply-k,g-k)+followerIg(g-k)-k/followerR-eqG*(k-eqDC)-eqHistory;if(f>0.)lo=k;else hi=k;}return (lo+hi)*.5;};
+  double lo=0.,hi=supply;
+  for(int j=0;j<28;++j){p=(lo+hi)*.5;follower=trialFollow(p);double ip=solveCurrent(grid,p,base,std::max(cr,1e-6),cr,current);double f=(supply-p)/rp-ip-followerIg(p-follower);if(f>0.)lo=p;else hi=p;}
+  p=(lo+hi)*.5;follower=trialFollow(p);current=solveCurrent(grid,p,base,std::max(cr,1e-6),cr,current);double ig=followerIg(p-follower);cath=base+cr*current;plate=p;
+  auditFollower(p,follower,tube(supply-follower,p-follower),ig,std::max(std::abs((supply-p)/rp-current-ig),std::abs(tube(supply-follower,p-follower)+ig-follower/followerR-eqG*(follower-eqDC)-eqHistory)));
+  return follower;
+ }
+#endif
  follower=follow(p,follower);
  if(coupled){ // Solve plate KCL including follower grid current, warm-started.
  double lo=0,hi=supply;
@@ -720,12 +732,19 @@ struct Preamp {
   // Reuse the cached matrix but retain the original capacitor histories.
   if(!tone.cached||!std::equal(tone.key,tone.key+15,probe.key)){std::copy(probe.key,probe.key+15,tone.key);for(int k=0;k<6;++k)std::copy(probe.inverse[k],probe.inverse[k]+6,tone.inverse[k]);tone.cached=true;}
   double follower=0.;const double position=masterPosition>=0.?masterPosition:1.;
-  const double w=kongEra.loaded(v,godzillaDriverRail,dt,era,position,eqG,i0,[&](double vp,double vg){return eco?marshallKoren(vp,vg):triodeCurrent(vp,vg);},follower,godzillaFollowerCurrent,10000.,0.,0.,godzilla||postJose,postJose?100000.:godzilla&&kongCrunch?100000.:0.,model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla,postJose,(godzilla||postJose)?0.:33000.);
+  const double w=kongEra.loaded(v,godzillaDriverRail,dt,era,position,eqG,i0,[&](double vp,double vg){return eco?marshallKoren(vp,vg):triodeCurrent(vp,vg);},follower,godzillaFollowerCurrent,10000.,0.,0.,godzilla||postJose,postJose?100000.:godzilla&&kongCrunch?100000.:0.,model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla,postJose,(godzilla||postJose)?0.:33000.,stages[p.count-1].plateSource(p.stages[p.count-1]));
   return tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,1e6)*((godzilla||postJose)?position:1.)*(postJose?volume:1.);
  }
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
  if(model==PreampModel::AmericanWhite)v=peaveyCondition(v,supply,dt,peaveyKorenMask);
- const double trialDriverGrid=v; const double followerSupply=roadSupply?roadHT.c:rectoSupply?rectoHT.c:(modernJose||stockMarshall)?godzillaDriverRail:supply; double follower=v; if(model!=PreampModel::AmericanWhite&&!(model==PreampModel::BritishGold && arch==BritishGoldArchitecture::CustomHighGain)){{double lo=0,hi=followerSupply;for(int j=0;j<22;++j){double k=(lo+hi)*.5; if((eco?marshallKoren(followerSupply-k,v-k):triodeCurrent(followerSupply-k,v-k))>k/100000.)lo=k;else hi=k;} follower=(lo+hi)*.5;}}if(rectoSupply)rectoFollowerCurrent=follower/100000.;if(modernJose||stockMarshall)godzillaFollowerCurrent=follower/100000.;if(followerDC==0)followerDC=follower;followerDC+=dt/(.02+dt)*(follower-followerDC);v=(follower-followerDC); if(model==PreampModel::BritishGold && arch==BritishGoldArchitecture::CustomHighGain)v=(follower-followerDC);
+ const double trialDriverGrid=v; const double followerSupply=roadSupply?roadHT.c:rectoSupply?rectoHT.c:(modernJose||stockMarshall)?godzillaDriverRail:supply; double follower=v; if(model!=PreampModel::AmericanWhite&&!(model==PreampModel::BritishGold && arch==BritishGoldArchitecture::CustomHighGain)){{double lo=0,hi=followerSupply;for(int j=0;j<22;++j){double k=(lo+hi)*.5; if((eco?marshallKoren(followerSupply-k,v-k):triodeCurrent(followerSupply-k,v-k))>k/100000.)lo=k;else hi=k;} follower=(lo+hi)*.5;}}
+#ifdef UHG_FOLLOWER_GRID_TRIAL
+ if(followerGridTrial&&model!=PreampModel::AmericanWhite&&!(model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::CustomHighGain)){
+  const double rs=stages[p.count-1].plateSource(p.stages[p.count-1]);auto tube=[&](double vp,double vg){return eco?marshallKoren(vp,vg):triodeCurrent(vp,vg);};
+  double lo=0.,hi=followerSupply;for(int j=0;j<26;++j){double k=(lo+hi)*.5,g=followerGridPort(v,k,rs);if(tube(followerSupply-k,g-k)+followerIg(g-k)>k/100000.)lo=k;else hi=k;}follower=(lo+hi)*.5;double g=followerGridPort(v,follower,rs),ip=tube(followerSupply-follower,g-follower),ig=followerIg(g-follower);auditFollower(g,follower,ip,ig,ip+ig-follower/100000.);
+ }
+#endif
+ if(rectoSupply)rectoFollowerCurrent=follower/100000.;if(modernJose||stockMarshall)godzillaFollowerCurrent=follower/100000.;if(followerDC==0)followerDC=follower;followerDC+=dt/(.02+dt)*(follower-followerDC);v=(follower-followerDC); if(model==PreampModel::BritishGold && arch==BritishGoldArchitecture::CustomHighGain)v=(follower-followerDC);
  const bool clipping=model==PreampModel::BritishGold && arch!=BritishGoldArchitecture::BritishGold80s;
  if(clipping&&!postEQ)v=modernJose?kongEra.process(v,dt,era,volume,model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla):jose.process(v,dt,era,volume);
  const bool rectoFamily=isRecto(model);const bool modern=rectoFamily&&(rectoPresenceMode<0?(rectoModern(recto)||rectoRaw(recto)):rectoPresenceMode!=0);
