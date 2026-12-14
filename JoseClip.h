@@ -80,7 +80,7 @@ struct KongEraClip {
   auto wiper=[&](double v){return (v-upper*eqHistory)/den;};
   auto branch=[&](double v){return (gl*v+eqHistory)/den+clip(v)+(shunt>0.?v/shunt:0.);};
   // Optional finite driver port; original Godzilla route remains numerically unchanged.
-  auto gridAt=[&](double k){if(gridLaw<=0.||grid<=k)return grid;double lo=k,hi=grid;for(int j=0;j<18;++j){double x=(lo+hi)*.5,u=x-k;if(x+driverSource*gridLaw*u*std::sqrt(u)>grid)hi=x;else lo=x;}return (lo+hi)*.5;};
+  auto gridAt=[&](double k){if(gridLaw<=0.||grid<=k)return grid;double D=grid-k,B=driverSource*gridLaw;if(B<=0.)return grid;double lo=0.,hi=std::sqrt(D),x=std::min(hi,std::cbrt(D/B));for(int j=0;j<24;++j){double f=x*x*(1.+B*x)-D;if(std::abs(f)<1e-10)return k+x*x;if(f>0.)hi=x;else lo=x;double next=x-f/(x*(2.+3.*B*x));x=next>lo&&next<hi?next:(lo+hi)*.5;}return k+x*x;};
   auto residual=[&](double v){const double i=branch(v), k=loadedCap+v+(R+a)*i,g=gridAt(k),u=std::max(0.,g-k);return tube(std::max(0.,supply-k),g-k)+gridLaw*u*std::sqrt(u)-k/rk-i-(post&&!joseThresholds?470e-12/dt*(k-cathHistory):0.);};
   double lo=-2.*supply-std::abs(loadedCap),hi=2.*supply+std::abs(loadedCap);
   for(int j=0;j<40;++j){double v=(lo+hi)*.5;if(residual(v)>0.)lo=v;else hi=v;}
