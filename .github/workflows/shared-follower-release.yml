@@ -1,0 +1,36 @@
+name: Shared follower 0.4.63 release validation
+on:
+  push:
+    branches: [candidate/0463-shared-follower]
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,3,4,5,6,7,9,10,11,12,13,14,15,16,17,18,19,20,25]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -o pipefail
+          g++ -O3 -std=c++17 -pthread -I. -DUHG_LEGACY_FOLLOWER_PORT tests/shared_follower_release.cpp -o legacy
+          g++ -O3 -std=c++17 -pthread -I. tests/shared_follower_release.cpp -o candidate
+          ./legacy ${{ matrix.model }} | tee legacy.csv
+          ./candidate ${{ matrix.model }} | tee candidate.csv
+          python - <<'PY'
+          import csv,math
+          a=list(csv.reader(open('legacy.csv')));b=list(csv.reader(open('candidate.csv')))
+          assert len(a)==len(b)==6
+          for x,y in zip(a,b):
+              assert all(math.isfinite(float(v)) for v in x[1:]+y[1:])
+              print("release",x[1],x[3],x[5],x[6], "pre_vpp",x[8],y[8],"speaker",x[11],y[11],"THD",x[12],y[12],"CPU ratio",float(y[19])/float(x[19]))
+              if int(x[1]) in (0,5,6,7,9,20,25):
+                  assert max(abs(float(x[j])-float(y[j])) for j in (7,8,11,12,13,15)) < 1e-7, "unaffected route regression"
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: follower-release-${{ matrix.model }}
+          path: |
+            legacy.csv
+            candidate.csv
