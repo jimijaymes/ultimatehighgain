@@ -1,0 +1,91 @@
+name: Boost I II stage drive before and after 0.4.58
+on:
+  push:
+    branches: [trial/0458-boost-stage-drive]
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ac0f1d8272cecf02effaf7a416e9e23871276144
+          path: baseline
+      - name: Instrument stage grid and output signals without altering processing
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          for folder in (Path('.'),Path('baseline')):
+              p=folder/'Preamp.h'
+              s=p.read_text()
+              a='namespace uhg {'
+              assert s.count(a)==1
+              s=s.replace(a,a+'\ninline thread_local double boostTraceGrid[4]{},boostTraceCath[4]{},boostTraceOut[4]{};')
+              a=' v=stages[i].process(v,'
+              assert s.count(a)==1
+              start=s.index(a)
+              end=s.index('\n',start)
+              s=s[:end]+'\n if(i<4){boostTraceGrid[i]=stages[i].gridHistory;boostTraceCath[i]=stages[i].cath;boostTraceOut[i]=v;}'+s[end:]
+              p.write_text(s)
+          s=Path('preamp_test.cpp').read_text()
+          a=s.index('constexpr Trial trials[]=')
+          s=s[:a]+'''
+          int main(){
+           using namespace uhg;
+           constexpr double tau=6.283185307179586,fs=48000.;
+           constexpr int n=9600,settle=14400;
+           std::cout<<std::setprecision(12)<<"boost,stage,smooth,gain1,gain2,input_peak,hz,signal,out_rms,out_fund,thd_imd_pct";
+           for(int j=1;j<=4;++j)std::cout<<",s"<<j<<"_grid_ac_rms_v,s"<<j<<"_grid_to_cathode_ac_rms_v,s"<<j<<"_grid_to_cathode_dc_v,s"<<j<<"_out_ac_rms_v,s"<<j<<"_out_peak_ac_v";
+           std::cout<<"\\n";
+           for(int boost:{1,3})for(int stage:{0,1,2,3})for(int smooth:{0,1})for(double g1:{.25,.5,.75})for(double g2:{.3,.7})for(double level:{.005,.015,.05})for(double hz:{100.,1000.,700.}){
+            Engine e;auto& c=e.controls;c.preamp=PreampModel::Jose;c.joseArchitecture=JoseArchitecture::HBE;
+            c.joseStageMode=boost;c.joseExtraStage=boost==1;c.joseAdd=stage!=0;c.kongHybrid=stage==3;c.joseBias=stage==2?ColdBias::Soldano:ColdBias::Marshall;
+            c.joseEra=JoseEra::Open;c.gain=g1;c.joseGain2=g2;c.master=.25;c.brightMode=10;c.kongBright2=10;c.kongTight=false;c.marshallModern=true;c.kongSmooth=smooth;e.prepare(fs);
+            bool two=hz==700.;double f[8]={hz,2*hz,3*hz,4*hz,5*hz,6*hz,7*hz,8*hz};if(two){double tf[]={700,1100,300,1500,400,1800,2100,3300};std::copy(tf,tf+8,f);}
+            double sum=0,dc=0,re[8]{},im[8]{},sv[4][3]{},sq[4][3]{},lo[4]{1e9,1e9,1e9,1e9},hi[4]{-1e9,-1e9,-1e9,-1e9};
+            for(int i=0;i<settle+n;++i){
+             double t=i/fs,x=two?level*.5*(std::sin(tau*700*t)+std::sin(tau*1100*t)):level*std::sin(tau*hz*t);
+             double y=e.processPreampOnly(x);if(!std::isfinite(y))return 3;if(i<settle)continue;
+             sum+=y*y;dc+=y;
+             for(int h=0;h<8;++h){re[h]+=y*std::cos(tau*f[h]*t);im[h]+=y*std::sin(tau*f[h]*t);}
+             for(int j=0;j<4;++j){double a[3]={boostTraceGrid[j],boostTraceGrid[j]-boostTraceCath[j],boostTraceOut[j]};for(int k=0;k<3;++k){if(!std::isfinite(a[k]))return 4;sv[j][k]+=a[k];sq[j][k]+=a[k]*a[k];}lo[j]=std::min(lo[j],a[2]);hi[j]=std::max(hi[j],a[2]);}
+            }
+            double amp[8]{};for(int h=0;h<8;++h)amp[h]=2.*std::hypot(re[h],im[h])/n;
+            double fund=two?std::hypot(amp[0],amp[1]):amp[0],err=0;for(int h=two?2:1;h<(two?6:8);++h)err+=amp[h]*amp[h];
+            auto rms=[&](int j,int k){return std::sqrt(std::max(0.,sq[j][k]/n-std::pow(sv[j][k]/n,2)));};
+            std::cout<<boost<<','<<stage<<','<<smooth<<','<<g1<<','<<g2<<','<<level<<','<<hz<<','<<(two?"IMD":"sine")<<','<<std::sqrt(std::max(0.,sum/n-std::pow(dc/n,2)))<<','<<fund<<','<<100.*std::sqrt(err)/std::max(fund,1e-15);
+            for(int j=0;j<4;++j)std::cout<<','<<rms(j,0)<<','<<rms(j,1)<<','<<sv[j][1]/n<<','<<rms(j,2)<<','<<std::max(hi[j]-sv[j][2]/n,sv[j][2]/n-lo[j]);
+            std::cout<<'\\n';
+           }
+           return 0;
+          }
+          '''
+          for folder in (Path('.'),Path('baseline')):
+              (folder/'boost_stage_drive.cpp').write_text(s)
+          PY
+      - name: Compile and measure both revisions
+        run: |
+          set -o pipefail
+          g++ -O3 -std=c++17 -pthread boost_stage_drive.cpp -o new
+          g++ -O3 -std=c++17 -pthread baseline/boost_stage_drive.cpp -o old
+          ./old > old.csv & p=$!
+          ./new > new.csv & q=$!
+          wait "$p"
+          wait "$q"
+          python - <<'PY'
+          import csv
+          a=list(csv.DictReader(open('old.csv')))
+          b=list(csv.DictReader(open('new.csv')))
+          assert len(a)==len(b)==864,(len(a),len(b))
+          assert all(list(x.values())[:8]==list(y.values())[:8] for x,y in zip(a,b))
+          print('Verified 1728 stage drive measurement rows')
+          PY
+          echo 'OLD'; cat old.csv
+          echo 'NEW'; cat new.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: boost-stage-drive-0456-vs-0458
+          path: |
+            old.csv
+            new.csv
