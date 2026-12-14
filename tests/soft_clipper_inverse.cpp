@@ -54,6 +54,24 @@ int main(int argc,char**argv){
   for(bool ref:{true,false}){softClipReferenceTrial=ref;auto start=Clock::now();for(int j=0;j<200000;++j)sink+=kongSoftZenerCurrent(400*std::sin(j*.013),JoseEra::ReverseAsymmetric,true);std::cout<<"current_speed,"<<ref<<','<<std::chrono::duration<double>(Clock::now()-start).count()<<'\n';}
   return 0;
  }
+ if(task==4){
+  // Reproduce the reported failure at ordinary controls, including switching the live clipping mode.
+  for(bool godzilla:{false,true})for(bool reference:{true,false})for(bool full:{false,true})for(int os:{1,4}){
+   softClipReferenceTrial=reference;
+   Engine e;auto& c=e.controls;
+   c.preamp=PreampModel::BritishGold;c.joseArchitecture=godzilla?BritishGoldArchitecture::Godzilla:BritishGoldArchitecture::JoseClassic;
+   c.joseStageMode=0;c.joseExtraStage=false;c.joseAdd=false;c.gain=c.joseGain2=c.bass=c.mid=c.treble=c.presence=.5;c.master=.25;c.marshallModern=godzilla;c.reactiveLoad=ReactiveLoad::I;
+   c.brightMode=c.kongBright2=10;c.joseEra=JoseEra::Open;e.oversampling=os;e.prepare(fs);
+   for(int mode:{0,1,2}){
+    c.joseEra=mode==1?(godzilla?JoseEra::ReverseAsymmetric:JoseEra::SoftAsymmetric):JoseEra::Open;
+    double sum=0.,peak=0.,maxBlock=0.;auto start=Clock::now(),block=start;int count=0;
+    for(int n=0;n<9600;++n){double t=n/fs,x=.025*(.7*std::sin(tau*220*t)+.3*std::sin(tau*700*t));double y=full?e.process(x):e.processPreampOnly(x);if(!std::isfinite(y))throw std::runtime_error("nonfinite basic");if(n>=4800){sum+=y*y;peak=std::max(peak,std::abs(y));++count;}if(n%128==127){auto now=Clock::now();maxBlock=std::max(maxBlock,std::chrono::duration<double>(now-block).count());block=now;}}
+    std::cout<<"basic,"<<godzilla<<','<<reference<<','<<full<<','<<os<<','<<mode<<','<<std::sqrt(sum/count)<<','<<peak<<','<<std::chrono::duration<double>(Clock::now()-start).count()<<','<<maxBlock<<'\n';
+    if(sum<1e-12)throw std::runtime_error("silent basic");
+   }
+  }
+  return 0;
+ }
  int boost=task==1?1:task==2?3:0;
  for(int stage:{0,1,3})for(int os:{1,4})for(bool full:{false,true})for(int cpu:{0,1}){
   if(cpu==1&&(!full||os==4))continue;
