@@ -1,0 +1,23 @@
+name: Soft clipper inverse CPU and audio comparison
+on:
+  push:
+    branches: [trial/0461-soft-clipper-inverse]
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [0,1,2,3]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and measure
+        run: |
+          set -o pipefail
+          g++ -O3 -std=c++17 -pthread -I. tests/soft_clipper_inverse.cpp -o soft_test
+          ./soft_test ${{ matrix.task }} | tee soft-${{ matrix.task }}.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: soft-clipper-${{ matrix.task }}
+          path: soft-${{ matrix.task }}.csv
