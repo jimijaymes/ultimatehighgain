@@ -46,8 +46,8 @@ inline double clippingCurrent(double v,JoseEra mode,ClipCurve curve,bool soft){
  // parameter enters the voltage equation as an additive offset, so translate
  // the existing 24/15 V table to 20/12 V for Jose without another solver.
  const bool jose=curve==ClipCurve::Jose;
- const bool low=mode==JoseEra::Zener12||((mode==JoseEra::Asymmetric||mode==JoseEra::SoftAsymmetric)&&v<0.)||(mode==JoseEra::ReverseAsymmetric&&!jose&&v>=0.);
- const bool seriesSoft=mode==JoseEra::SoftAsymmetric||(soft&&mode==JoseEra::ReverseAsymmetric);
+ const bool low=mode==JoseEra::Zener12||((mode==JoseEra::Asymmetric||(jose&&mode==JoseEra::SoftAsymmetric))&&v<0.)||(mode==JoseEra::ReverseAsymmetric&&!jose&&v>=0.);
+ const bool seriesSoft=(jose&&mode==JoseEra::SoftAsymmetric)||(soft&&mode==JoseEra::ReverseAsymmetric);
  const double voltageOffset=jose?(low?3.:4.):0.;
  const double x=std::abs(v)+voltageOffset;const auto& i=kongZenerTable.data[low];
  if(seriesSoft){
