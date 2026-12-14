@@ -1,0 +1,29 @@
+name: Shared PI input loading trial
+on:
+  push:
+    branches: [trial/0462-pi-input-loading]
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Measure baseline and physical input port
+        run: |
+          set -o pipefail
+          g++ -O3 -std=c++17 -pthread -I. tests/pi_input_loading.cpp -o pi_loading
+          ./pi_loading ${{ matrix.model }} | tee loading-${{ matrix.model }}.csv
+          python - <<'PY'
+          import csv,math
+          r=list(csv.reader(open('loading-${{ matrix.model }}.csv')))
+          assert len(r)==(28 if ${{ matrix.model }}==10 else 60 if ${{ matrix.model }} in [0,3,5] else 52)
+          assert all(math.isfinite(float(x)) for a in r for x in a[1:])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pi-input-loading-${{ matrix.model }}
+          path: loading-${{ matrix.model }}.csv
