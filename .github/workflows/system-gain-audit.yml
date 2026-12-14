@@ -1,0 +1,29 @@
+name: System-wide physical gain and sensitivity audit
+on:
+  push:
+    branches: [trial/0462-system-gain-audit]
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Measure physical voltages and distortion
+        run: |
+          set -o pipefail
+          g++ -O3 -std=c++17 -pthread -I. tests/system_gain_audit.cpp -o system_probe
+          ./system_probe ${{ matrix.task }} | tee system-${{ matrix.task }}.csv
+          python - <<'PY'
+          import csv,math
+          r=list(csv.reader(open('system-${{ matrix.task }}.csv')))
+          assert len(r)==(35 if ${{ matrix.task }}<10 else 16)
+          assert all(math.isfinite(float(x)) for a in r for x in a[1:])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: system-gain-${{ matrix.task }}
+          path: system-${{ matrix.task }}.csv
