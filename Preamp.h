@@ -573,7 +573,8 @@ struct Preamp {
  p.stages[1].plateC=0.;
  ++p.count;
  }
- if(godzilla&&(inserted||peakerMode>0)){int last=lateBoost?2:p.count-1,target=inserted?2:1;double cap=p.stages[last].peakC;double resistor=p.stages[last].seriesR;p.stages[last].peakC=0.;if(peakerMode==2)p.stages[last].seriesR=1.;if(peakerMode==1||(inserted&&peakerMode==0)){p.stages[last].seriesR=1.;p.stages[target].seriesR=resistor;p.stages[target].peakC=cap;}if(inserted&&peakerMode>=1){p.stages[1].peakC=0.;p.stages[1].seriesR=1.;}if(inserted&&peakerMode==2){p.stages[target].peakC=0.;p.stages[target].seriesR=1.;}}
+ // Standard Boost II Smooth II retains the original second peaker after Gain 2; snubbers and early divider handle smoothing.
+ if(godzilla&&(inserted||peakerMode>0)&&!(lateBoost&&peakerMode==1&&!kongTitan&&!kongCrunch&&!kongLowHT)){int last=lateBoost?2:p.count-1,target=inserted?2:1;double cap=p.stages[last].peakC;double resistor=p.stages[last].seriesR;p.stages[last].peakC=0.;if(peakerMode==2)p.stages[last].seriesR=1.;if(peakerMode==1||(inserted&&peakerMode==0)){p.stages[last].seriesR=1.;p.stages[target].seriesR=resistor;p.stages[target].peakC=cap;}if(inserted&&peakerMode>=1){p.stages[1].peakC=0.;p.stages[1].seriesR=1.;}if(inserted&&peakerMode==2){p.stages[target].peakC=0.;p.stages[target].seriesR=1.;}}
  const bool low=lowInput&&(model==PreampModel::BritishGold80s||(model==PreampModel::BritishGold&&(arch==BritishGoldArchitecture::BritishGold80s||arch==BritishGoldArchitecture::Jose||arch==BritishGoldArchitecture::Chemistry)));
  const int firstStage=low?(joseFront?2:1):0;
  if(model==PreampModel::AmericanTight){if(!pittHi){p.stages[2]=p.stages[3];p.count=3;}if(pittBoost)p.stages[1].atten*=1.7;if(pittEdge)p.stages[1].peakC=470e-12;if(pittShift){p.ct*=1.5;p.cb*=1.5;p.cm*=1.5;}}
