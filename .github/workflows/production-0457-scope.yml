@@ -1,0 +1,58 @@
+name: Production 0.4.57 scope verification
+on:
+  push:
+    branches: [main, release/0.4.57]
+    paths: ['Amp.h','Preamp.h','Vintage.h','tests/production_0457_scope.cpp','.github/workflows/production-0457-scope.yml','CMakeLists.txt']
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ac0f1d8272cecf02effaf7a416e9e23871276144
+          path: baseline
+      - name: Compile both exact revisions
+        run: |
+          g++ -O2 -std=c++17 -pthread -Ibaseline tests/production_0457_scope.cpp -o old
+          g++ -O2 -std=c++17 -pthread -I. tests/production_0457_scope.cpp -o new
+      - name: Compare all samples, requiring exact parity outside Standard Boost I Off/I
+        run: |
+          ./old > old.csv
+          ./new > new.csv
+          python - <<'PY'
+          import csv, math
+          from collections import defaultdict
+          cases=defaultdict(lambda:[0,0.,0.])
+          with open('old.csv') as a, open('new.csv') as b:
+              for x,y in zip(csv.reader(a),csv.reader(b),strict=True):
+                  assert x[:4]==y[:4]
+                  u=float(x[4])
+                  v=float(y[4])
+                  q=cases[tuple(x[:3])]
+                  q[0]+=1
+                  q[1]=max(q[1],abs(u-v))
+                  q[2]=max(q[2],abs(u))
+          with open('parity.csv','w') as f:
+              w=csv.writer(f)
+              w.writerow(['engine','case','signal','samples','max_abs_error','peak','relative_error'])
+              for k,q in cases.items():
+                  w.writerow([*k,*q,q[1]/max(q[2],1e-15)])
+          def revised(k):
+              p=k[1].split('_')
+              return len(p)==5 and p[:3]==['godzilla','0','1'] and p[4] in ('0','1')
+          changed=[(k,q) for k,q in cases.items() if revised(k)]
+          assert len(changed)==32, len(changed)
+          assert all(q[1]>1e-10+1e-9*q[2] for k,q in changed)
+          bad=[(k,q) for k,q in cases.items() if not revised(k) and q[1]!=0.]
+          print('Expected changed cases:',len(changed),'unchanged cases:',len(cases)-len(changed))
+          print('Cases:',len(cases),'samples:',sum(q[0] for q in cases.values()),'mismatches:',len(bad))
+          for k,q in bad[:50]: print(k,q)
+          assert not bad
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: production-0457-scope
+          path: parity.csv

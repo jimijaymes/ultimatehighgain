@@ -39,7 +39,14 @@ jobs:
               w.writerow(['engine','case','signal','samples','max_abs_error','peak','relative_error'])
               for k,q in cases.items():
                   w.writerow([*k,*q,q[1]/max(q[2],1e-15)])
-          bad=[(k,q) for k,q in cases.items() if q[1]>1e-10+1e-9*q[2]]
+          # 0.4.57 intentionally changes Standard Boost I only with Smooth Off/I.
+          def revised(k):
+              p=k[1].split('_')
+              return len(p)==5 and p[:3]==['godzilla','0','1'] and p[4] in ('0','1')
+          changed=[(k,q) for k,q in cases.items() if revised(k)]
+          assert changed and all(q[1]>1e-10+1e-9*q[2] for k,q in changed)
+          bad=[(k,q) for k,q in cases.items() if not revised(k) and q[1]>1e-10+1e-9*q[2]]
+          print('Intentional revised cases:',len(changed))
           print('Cases:',len(cases),'samples:',sum(q[0] for q in cases.values()),'mismatches:',len(bad))
           for k,q in bad[:50]: print(k,q)
           assert not bad
