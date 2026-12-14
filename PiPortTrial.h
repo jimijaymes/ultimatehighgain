@@ -31,17 +31,18 @@ struct PhysicalPiTrial{
   double rhs=gc*(p-outCharge[side])+gl*bias,den=gc+gl,v=rhs/den,w=v;
   if(v>threshold&&nonlinear&&piFast){double u=positiveRoot(den,(den/gs+1.)*pairs*1e-4,rhs-den*threshold);v=threshold+u;w=v+pairs*1e-4*u*std::sqrt(u)/gs;}
   else if(v>threshold){if(nonlinear){double lo=threshold,hi=v;double x=(lo+hi)*.5;for(int z=0;z<18;++z){double u=std::max(0.,x-threshold),ig=pairs*1e-4*u*std::sqrt(u),f=den*(x+ig/gs)+ig-rhs;if(std::abs(f)<1e-10)break;if(f>0)hi=x;else lo=x;double d=den+(den/gs+1.)*pairs*1.5e-4*std::sqrt(u),next=x-f/d;if(z<17)x=next>lo&&next<hi?next:(lo+hi)*.5;}v=x;double u=v-threshold;w=v+pairs*1e-4*u*std::sqrt(u)/gs;}else{w=(rhs+gs*threshold)/(den+gs);v=threshold;}}
-  double slope=0.,ipP=0.,ipG=0.,ipK=0.,capP=0.;
+  double slope=0.,ipP=0.,ipG=0.,ipK=0.,capP=0.,ip=0.;
   if(piFast){
    constexpr double K=.0012/(1.125*1.0606601717798212);
    double vp=p-k,u=std::max(0.,1.125+g-k+2.+(vp-250.)/100.),root=std::sqrt(u);
-   double ipSlope=K*(.015*root*std::clamp(vp/10.,0.,1.)+((vp>0.&&vp<10.)?u*root/10.:0.));
+   double knee=std::clamp(vp/10.,0.,1.);ip=K*u*root*knee;
+    double ipSlope=K*(.015*root*knee+((vp>0.&&vp<10.)?u*root/10.:0.));
    double dg=(v>threshold&&nonlinear)?pairs*1.5e-4*std::sqrt(v-threshold):0.;
    double capSlope=gc*gl/den;
    if(rhs/den>threshold)capSlope=nonlinear?gc*(gl*(1.+dg/gs)+dg)/(den*(1.+dg/gs)+dg):gc*(gl+gs)/(den+gs);
-   slope=ipSlope+capSlope;ipP=ipSlope;ipG=K*1.5*root*std::clamp(vp/10.,0.,1.);ipK=-ipP-ipG;capP=capSlope;
+   slope=ipSlope+capSlope;ipP=ipSlope;ipG=K*1.5*root*knee;ipK=-ipP-ipG;capP=capSlope;
   }
-  return {p,current(p,g,k),v,gc*(p-outCharge[side]-w),slope,ipP,ipG,ipK,capP};
+  return {p,piFast?ip:current(p,g,k),v,gc*(p-outCharge[side]-w),slope,ipP,ipG,ipK,capP};
  }
  Plate solvePlate(double g,double k,double rp,int side,bool loaded){
   if(!loaded){double p=supply-rp*PhaseInverter::current(g,k,supply,rp);return output(p,g,k,rp,side,false);}
