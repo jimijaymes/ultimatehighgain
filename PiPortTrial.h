@@ -6,7 +6,7 @@ inline thread_local double piFullSourceR=50000.;
 struct Port{double grid=0,ig=0,returnI=0,capI=0;};
 struct Plate{double p=0,ip=0,g=0,ic=0;};
 struct PhysicalPiTrial{
- double dt=1./48000.,feedback=0.,feedbackCap=0.,diffHistory=0.,lastInput=0.,lastError=0.;
+ double dt=1./48000.,feedback=0.,feedbackCap=0.,diffHistory=0.,lastInput=0.,lastError=0.,lastPortCurrent=0.;
  PhaseInverterSpec spec;double supply=0.,bias=0.,threshold=0.,pairs=2.,sourceR=50000.;bool nonlinear=true;
  double inputC=22e-9,referenceC=100e-9,rg=1e6; // provisional common LTP values, not a schematic transcription
  double inCharge[2]{},outCharge[2]{},dc[2]{},cath=0,ref=0;bool ready=false;
@@ -53,7 +53,7 @@ struct PhysicalPiTrial{
   if(physicalInput){inCharge[0]+=dt/inputC*a.capI;inCharge[1]+=dt/referenceC*b.capI;}
   if(loaded){outCharge[0]+=dt/spec.coupling*p.ic;outCharge[1]+=dt/spec.coupling*q.ic;}
   double err=std::abs(f)/spec.tail;if(loaded)err=std::max({err,std::abs((supply-p.p)/spec.plate1-p.ip-p.ic),std::abs((supply-q.p)/spec.plate2-q.ip-q.ic)});
-  lastInput=physicalInput?a.grid-j:drive;lastError=err;return {lastInput,p.g,q.g,p.p,q.p,cath,j,a.ig,b.ig,p.ic,q.ic,err};
+  lastPortCurrent=physicalInput?a.capI:0.;lastInput=physicalInput?a.grid-j:drive;lastError=err;return {lastInput,p.g,q.g,p.p,q.p,cath,j,a.ig,b.ig,p.ic,q.ic,err};
  }
 };
 }
