@@ -1,0 +1,32 @@
+name: Reactive load full amp comparison
+on:
+  push:
+    branches: [release/0.4.61]
+    paths: ['tests/reactive_load_comparison.cpp','.github/workflows/reactive-load-comparison.yml','Amp.h']
+  workflow_dispatch:
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        amp: [0, 1, 2, 3]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and measure
+        run: |
+          set -o pipefail
+          g++ -O3 -std=c++17 -pthread -I. tests/reactive_load_comparison.cpp -o load_probe
+          ./load_probe ${{ matrix.amp }} | tee load-${{ matrix.amp }}.csv
+          python - <<'PY'
+          import csv,math
+          rows=list(csv.reader(open('load-${{ matrix.amp }}.csv')))
+          assert len(rows)==102,len(rows)
+          assert all(math.isfinite(float(x)) for r in rows for x in r[1:])
+          print('Verified 102 measurements')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reactive-load-amp-${{ matrix.amp }}
+          path: load-${{ matrix.amp }}.csv
