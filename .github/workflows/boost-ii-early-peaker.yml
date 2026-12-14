@@ -1,0 +1,68 @@
+name: Boost II early peaker comparison
+on:
+  push:
+    branches: [trial/boost-ii-early-peaker-0457]
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply trial networks before Gain 1 in Standard Boost II only
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('Preamp.h')
+          s=p.read_text()
+          def rep(a,b):
+              global s
+              assert s.count(a)==1,a
+              s=s.replace(a,b)
+          rep('namespace uhg {','namespace uhg {\ninline thread_local int boostIIPeakerTrial=0;')
+          rep('  const bool titanDivider=godzilla&&kongTitan&&first;','  const bool boostIIPeaker=boostIIPeakerTrial>0&&godzilla&&!kongTitan&&!kongCrunch&&!kongLowHT&&lateBoost&&first&&peakerMode==0;\n  if(boostIIPeaker){p.stages[i].seriesR=boostIIPeakerTrial==1?470e3:220e3;p.stages[i].peakC=boostIIPeakerTrial==1?470e-12:220e-12;}\n  const bool titanDivider=godzilla&&kongTitan&&first;')
+          rep('const bool afterPot=!boost220&&!titanDivider&&','const bool afterPot=!boostIIPeaker&&!boost220&&!titanDivider&&')
+          rep('afterPot,feelLoad,boost220?','afterPot,feelLoad,(boostIIPeaker&&boostIIPeakerTrial==2)?1./220000.:boost220?')
+          p.write_text(s)
+          s=Path('preamp_test.cpp').read_text()
+          a=s.index('constexpr Trial trials[]=')
+          b=s.index(';',a)+1
+          s=s[:a]+'constexpr Trial trials[]={{"Stock_Off",0,false},{"OldPeaker_Off",1,false},{"NewPeaker_Off",2,false},{"Stock_I",3,false},{"OldPeaker_I",4,false},{"NewPeaker_I",5,false},{"Stock_II",6,false},{"OldPeaker_II",7,false},{"NewPeaker_II",8,false},{"Stock_III",9,false},{"OldPeaker_III",10,false},{"NewPeaker_III",11,false}};'+s[b:]
+          s=s.replace('Engine e;auto& c=e.controls;','boostIIPeakerTrial=trial.mask%3;Engine e;auto& c=e.controls;c.kongSmooth=trial.mask/3;')
+          s=s.replace('c.kongTight=true','c.kongTight=false')
+          s=s.replace('else e.preamp.titanTrial=trial.mask;','else e.preamp.titanTrial=0;')
+          s=s[:s.index('int main(){if(int x=originalPreampSmoke())')]+'''
+          int main(){
+           std::cout<<std::setprecision(17)<<"trial,boost,stage,gain,input_peak,signal,hz,rms,peak,fundamental_peak,thd_or_selected_imd_pct,bin1_dbc,bin2_dbc,bin3_dbc,bin4_dbc,bin5_dbc,bin6_dbc,bin7_dbc,bin8_dbc,bin9_dbc,match\\n";
+           for(auto t:trials)for(int stage:{0,1,2,3})for(double gain:{.5,.75}){
+            for(double hz:{80.,100.,150.,200.,300.,400.,500.,700.,800.,1000.,1500.,2000.,3000.,4000.,5000.,6000.})if(int x=probe(t,3,stage,gain,hz,.0001))return x;
+            for(double hz:{100.,400.,1000.,2000.})if(int x=probe(t,3,stage,gain,hz,.05))return x;
+            if(int x=probe(t,3,stage,gain,700.,.05,true))return x;
+           }return 0;}
+          '''
+          Path('boost_ii_peaker_test.cpp').write_text(s)
+          PY
+      - name: Compile and measure
+        run: |
+          set -o pipefail
+          g++ -O3 -std=c++17 -pthread boost_ii_peaker_test.cpp -o boost_ii_peaker_test
+          ./boost_ii_peaker_test | tee boost-ii.csv
+      - name: Verify full bypass in Smooth II and III
+        run: |
+          python - <<'PY'
+          import csv
+          with open('boost-ii.csv') as f:
+              rows=list(csv.DictReader(f))
+          assert len(rows)==2016,len(rows)
+          def key(r):return tuple(r[k] for k in ('stage','gain','input_peak','signal','hz'))
+          for mode in ('II','III'):
+              def data(name):
+                  return {key(r):{k:v for k,v in r.items() if k!='trial'} for r in rows if r['trial']==name+'_'+mode}
+              a,b,c=data('Stock'),data('OldPeaker'),data('NewPeaker')
+              assert len(a)==168 and a==b==c,mode
+              print('Smooth '+mode+': all 336 comparison rows identical')
+          print('Total measurements:',len(rows))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: boost-ii-early-peaker-comparison
+          path: boost-ii.csv
