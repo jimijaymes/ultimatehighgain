@@ -1,0 +1,22 @@
+name: AC50 mixer and Rectifier presence network isolation
+on:
+  push:
+    branches: [trial/0462-passive-mixer-presence]
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [0,1,2,3,4]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -o pipefail
+          g++ -O3 -std=c++17 -pthread -I. tests/passive_mixer_presence.cpp -o passive
+          ./passive ${{ matrix.job }} | tee passive.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: passive-${{ matrix.job }}
+          path: passive.csv
