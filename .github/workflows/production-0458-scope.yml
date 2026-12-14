@@ -17,7 +17,7 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -pthread -Ibaseline tests/production_0457_scope.cpp -o old
           g++ -O2 -std=c++17 -pthread -I. tests/production_0457_scope.cpp -o new
-      - name: Compare all samples, requiring exact parity outside Standard Boost II Off/I
+      - name: Compare all samples, requiring exact parity outside Standard Boost II and Boost I II/III
         run: |
           ./old > old.csv
           ./new > new.csv
@@ -41,9 +41,9 @@ jobs:
                   w.writerow([*k,*q,q[1]/max(q[2],1e-15)])
           def revised(k):
               p=k[1].split('_')
-              return len(p)==5 and p[:3]==['godzilla','0','3'] and p[4] in ('0','1')
+              return len(p)==5 and p[:2]==['godzilla','0'] and (p[2]=='3' or (p[2]=='1' and p[4] in ('2','3')))
           changed=[(k,q) for k,q in cases.items() if revised(k)]
-          assert len(changed)==32, len(changed)
+          assert len(changed)==96, len(changed)
           assert all(q[1]>1e-10+1e-9*q[2] for k,q in changed)
           bad=[(k,q) for k,q in cases.items() if not revised(k) and q[1]!=0.]
           print('Expected changed cases:',len(changed),'unchanged cases:',len(cases)-len(changed))
