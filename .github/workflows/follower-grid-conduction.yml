@@ -1,0 +1,29 @@
+name: Cathode follower grid conduction isolation
+on:
+  push:
+    branches: [trial/0462-follower-grid-conduction]
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10,11,12,13]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare production, coupled linear and nonlinear grid conduction
+        run: |
+          set -o pipefail
+          g++ -O3 -std=c++17 -pthread -I. tests/follower_grid_conduction.cpp -o cf_trial
+          ./cf_trial ${{ matrix.model }} | tee cf-${{ matrix.model }}.csv
+          python - <<'PY'
+          import csv,math
+          r=list(csv.reader(open('cf-${{ matrix.model }}.csv')))
+          assert len(r)==20
+          assert all(math.isfinite(float(x)) for a in r for x in a[1:])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cf-grid-${{ matrix.model }}
+          path: cf-${{ matrix.model }}.csv
