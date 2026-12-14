@@ -38,7 +38,18 @@ int main(int argc,char**argv){
   double err=0.,relative=0.,peak=0.;auto start=Clock::now();double sum=0.;
   for(int j=-16000;j<=16000;++j){double v=j*.1;double a=kongSoftZenerCurrentReference(v,JoseEra::ReverseAsymmetric,true),b=kongSoftZenerCurrent(v,JoseEra::ReverseAsymmetric,true);err=std::max(err,std::abs(a-b));peak=std::max(peak,std::abs(a));sum+=(a-b)*(a-b);if(std::abs(a)>1e-6)relative=std::max(relative,std::abs(a-b)/std::abs(a));}
   std::cout<<"curve,"<<err<<','<<relative<<','<<peak<<','<<std::sqrt(sum/32001)<<'\n';
-  if(err>1e-6) return 2;
+  // The reference has finite bisection resolution: check the actual series-branch voltage equation as well.
+  double maxResidual=0.,maxOperatingError=0.;
+  for(int j=-16000;j<=16000;++j){
+   const double x=std::abs(j*.1);const bool low=j>=0;const auto& v=kongSoftZenerTable.voltage[low];const auto& i=kongZenerTable.data[low];
+   if(x>v.back())continue;
+   const double cur=std::abs(kongSoftZenerCurrent(j*.1,JoseEra::ReverseAsymmetric,true));
+   const double d=x-16000.*cur;
+   maxResidual=std::max(maxResidual,std::abs(kongZenerCurrent(std::copysign(d,j*.1),JoseEra::ReverseAsymmetric)-std::copysign(cur,j*.1)));
+   if(x<=400.)maxOperatingError=std::max(maxOperatingError,std::abs(cur-std::abs(kongSoftZenerCurrentReference(j*.1,JoseEra::ReverseAsymmetric,true))));
+  }
+  std::cout<<"curve_residual,"<<maxResidual<<','<<maxOperatingError<<'\n';
+  if(maxResidual>1e-9||relative>1e-4||maxOperatingError>3e-6)return 2;
   volatile double sink=0.;
   for(bool ref:{true,false}){softClipReferenceTrial=ref;auto start=Clock::now();for(int j=0;j<200000;++j)sink+=kongSoftZenerCurrent(400*std::sin(j*.013),JoseEra::ReverseAsymmetric,true);std::cout<<"current_speed,"<<ref<<','<<std::chrono::duration<double>(Clock::now()-start).count()<<'\n';}
   return 0;
