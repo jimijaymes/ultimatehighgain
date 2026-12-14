@@ -1,0 +1,17 @@
+name: Vintage absolute rail and swing audit
+on:
+  push:
+    branches: [trial/0462-vintage-rail-bounds]
+jobs:
+  bounds:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -o pipefail
+          g++ -O3 -std=c++17 -pthread -I. tests/vintage_rail_bounds.cpp -o bounds
+          ./bounds | tee bounds.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vintage-absolute-voltages
+          path: bounds.csv
