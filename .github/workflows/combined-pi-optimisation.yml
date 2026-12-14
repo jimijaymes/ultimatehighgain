@@ -1,0 +1,30 @@
+name: Combined PI solver performance and parity
+on:
+  push:
+    branches: [trial/0462-combined-pi-optimisation]
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -o pipefail
+          g++ -O3 -std=c++17 -pthread -I. tests/combined_pi_optimisation.cpp -o piopt
+          ./piopt ${{ matrix.model }} | tee piopt.csv
+          python - <<'PY'
+          import csv,math
+          rows=list(csv.reader(open('piopt.csv')))
+          assert len(rows)==20
+          assert all(math.isfinite(float(x)) for r in rows for x in r[1:])
+          for a,b in zip(rows[10:15],rows[15:20]):
+              print("parity",a[1],a[5],a[6], "speaker_rms_delta",float(b[11])-float(a[11]),"THD_delta",float(b[12])-float(a[12]),"speedup",float(a[19])/max(1e-12,float(b[19])))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: piopt-${{ matrix.model }}
+          path: piopt.csv
