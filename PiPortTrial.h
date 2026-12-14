@@ -1,0 +1,60 @@
+#pragma once
+#ifdef UHG_PI_FULLAMP_TRIAL
+namespace uhg {
+inline thread_local int piFullMode=0;
+inline thread_local double piFullSourceR=50000.;
+struct Port{double grid=0,ig=0,returnI=0,capI=0;};
+struct Plate{double p=0,ip=0,g=0,ic=0;};
+struct PhysicalPiTrial{
+ double dt=1./48000.,feedback=0.,feedbackCap=0.,diffHistory=0.,lastInput=0.,lastError=0.;
+ PhaseInverterSpec spec;double supply=0.,bias=0.,threshold=0.,pairs=2.,sourceR=50000.;bool nonlinear=true;
+ double inputC=22e-9,referenceC=100e-9,rg=1e6; // provisional common LTP values, not a schematic transcription
+ double inCharge[2]{},outCharge[2]{},dc[2]{},cath=0,ref=0;bool ready=false;
+ double current(double p,double g,double k){constexpr double K=.0012/(1.125*1.0606601717798212);double u=std::max(0.,1.125+g-k+2.+(p-k-250.)/100.);return K*u*std::sqrt(u)*std::clamp((p-k)/10.,0.,1.);}
+ Port input(double signal,double k,double j,int side){
+  double gc=1./((side?0.:sourceR)+dt/(side?referenceC:inputC)),gl=1./rg,rhs=gc*(signal-inCharge[side])+gl*j,g=rhs/(gc+gl);
+  if(g>k){double lo=k,hi=g;for(int z=0;z<16;++z){double v=(lo+hi)*.5,u=v-k;if((gc+gl)*v+1e-4*u*std::sqrt(u)>rhs)hi=v;else lo=v;}g=(lo+hi)*.5;}
+  double u=std::max(0.,g-k);return {g,1e-4*u*std::sqrt(u),gl*(g-j),gc*(signal-inCharge[side]-g)};
+ }
+ Plate output(double p,double g,double k,double rp,int side,bool coupled){
+  double gc=spec.coupling/dt,gl=1./spec.gridLeak,gs=1./(spec.gridStop*pairs);
+  double rhs=gc*(p-outCharge[side])+gl*bias,den=gc+gl,v=rhs/den,w=v;
+  if(v>threshold){if(nonlinear){double lo=threshold,hi=v;double x=(lo+hi)*.5;for(int z=0;z<18;++z){double u=std::max(0.,x-threshold),ig=pairs*1e-4*u*std::sqrt(u),f=den*(x+ig/gs)+ig-rhs;if(std::abs(f)<1e-10)break;if(f>0)hi=x;else lo=x;double d=den+(den/gs+1.)*pairs*1.5e-4*std::sqrt(u),next=x-f/d;if(z<17)x=next>lo&&next<hi?next:(lo+hi)*.5;}v=x;double u=v-threshold;w=v+pairs*1e-4*u*std::sqrt(u)/gs;}else{w=(rhs+gs*threshold)/(den+gs);v=threshold;}}
+  return {p,current(p,g,k),v,gc*(p-outCharge[side]-w)};
+ }
+ Plate solvePlate(double g,double k,double rp,int side,bool loaded){
+  if(!loaded){double p=supply-rp*PhaseInverter::current(g,k,supply,rp);return output(p,g,k,rp,side,false);}
+  // Physical polarity: a rising plate sources charging current into the power grid network.
+  // Plate KCL includes that current, without a second artificial plate source resistor.
+  double lo=std::min(0.,outCharge[side]+bias)-supply,hi=std::max(supply,outCharge[side]+threshold)+supply;
+  double p=std::clamp(dc[side],lo,hi);Plate a{};for(int z=0;z<26;++z){a=output(p,g,k,rp,side,true);double f=(supply-p)/rp-a.ip-a.ic;if(std::abs(f)<1e-9||z==25)return a;if(f>0)lo=p;else hi=p;double pp=p+.01;auto b=output(pp,g,k,rp,side,true);double d=-1./rp-(b.ip+b.ic-a.ip-a.ic)/.01;double next=p-f/d;p=std::isfinite(next)&&next>lo&&next<hi?next:(lo+hi)*.5;}return a;
+ }
+ struct Sample{double in,g1,g2,p1,p2,k,j,ig1,ig2,ic1,ic2,residual;};
+ Sample step(double drive,int mode,double fb,double rail,double step,PhaseInverterSpec cfg,double fixedBias,double pairCount,bool nl){
+ dt=step;feedback=fb;supply=rail;spec=cfg;bias=fixedBias;pairs=pairCount;nonlinear=nl;
+  bool physicalInput=mode==1||mode==4,loaded=mode>=3;
+  if(!ready){PhaseInverter pi;double a,b;pi.process(0.,0.,supply,dt,a,b,spec);cath=pi.tailEstimate;ref=pi.gridReference;dc[0]=pi.dc1;dc[1]=pi.dc2;for(int z=0;z<2;++z){inCharge[z]=-ref;outCharge[z]=dc[z]-bias;}ready=true;}
+  feedbackCap+=dt/(.1+dt)*(feedback-feedbackCap);const double acFeedback=feedback-feedbackCap;
+ Port a{},b{};Plate p{},q{};double j=0.,f=0.;
+  auto eval=[&](double k){
+   if(physicalInput){
+    // Junction below bias resistor: current balance includes grid-return current.
+    double rt=spec.tail-spec.biasR;j=feedback+(k-feedback)*rt/spec.tail;
+    for(int z=0;z<4;++z){a=input(drive,k,j,0);b=input(feedback,k,j,1);j=(k/spec.biasR+feedback/rt+a.returnI+b.returnI)/(1./spec.biasR+1./rt);}
+    a=input(drive,k,j,0);b=input(feedback,k,j,1);
+   }else{j=(k-feedback)*(1.-spec.biasR/spec.tail);a={drive+ref,0.,0.,0.};b={acFeedback+ref,0.,0.,0.};}
+   p=solvePlate(a.grid,k,spec.plate1,0,loaded);q=solvePlate(b.grid,k,spec.plate2,1,loaded);
+   f=physicalInput?(p.ip+q.ip+a.ig+b.ig)*spec.biasR+j-k:feedback+(p.ip+q.ip)*spec.tail-k;
+   return f;
+  };
+  double lo=std::min(0.,feedback),hi=supply,k=std::clamp(cath,lo,hi),prev=0.,prevF=0.;for(int z=0;z<24;++z){double f=eval(k);if(std::abs(f)<1e-6)break;if(f>0)lo=k;else hi=k;double next=(lo+hi)*.5;if(z&&f!=prevF){double sec=k-f*(k-prev)/(f-prevF);if(sec>lo&&sec<hi&&z%5!=4)next=sec;}prev=k;prevF=f;if(z<23)k=next;}
+  cath=k;eval(cath);
+  ref+=dt/(.022+dt)*(j-ref);
+  if(physicalInput){inCharge[0]+=dt/inputC*a.capI;inCharge[1]+=dt/referenceC*b.capI;}
+  if(loaded){outCharge[0]+=dt/spec.coupling*p.ic;outCharge[1]+=dt/spec.coupling*q.ic;}
+  double err=std::abs(f)/spec.tail;if(loaded)err=std::max({err,std::abs((supply-p.p)/spec.plate1-p.ip-p.ic),std::abs((supply-q.p)/spec.plate2-q.ip-q.ic)});
+  lastInput=physicalInput?a.grid-j:drive;lastError=err;return {lastInput,p.g,q.g,p.p,q.p,cath,j,a.ig,b.ig,p.ic,q.ic,err};
+ }
+};
+}
+#endif
