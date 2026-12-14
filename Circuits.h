@@ -65,6 +65,9 @@ struct PhaseInverter {
  return (a*(gridSlope-1.01)-b)/(1+a*r/100.+b*r);
  }
  double feedbackCap=0; double gridReference=0;
+#ifdef UHG_PI_INPUT_TRIAL
+ double inputCap=0.,inputNode=0.,inputCurrent=0.,inputLoadCurrent=0.;bool inputReady=false;double inputSourceR=0.,inputCoupling=22e-9,inputReturn=1e6;
+#endif
  double tailEstimate=0, cachedDt=0, alpha=0, cachedBias=0,cachedTail=0,gridFactor=0;
  void process(double input,double feedback,double supply,double dt,double &o1,double &o2,PhaseInverterSpec spec={},bool eco=false){
  if(cachedDt!=dt){cachedDt=dt;alpha=1-std::exp(-6.283185307*2*dt);}if(cachedBias!=spec.biasR||cachedTail!=spec.tail){cachedBias=spec.biasR;cachedTail=spec.tail;gridFactor=1-spec.biasR/spec.tail;}
@@ -75,25 +78,57 @@ struct PhaseInverter {
  double cath=initialized?std::clamp(tailEstimate,lo,hi):supply*.03;
  double prevCath=0.,prevF=0.;bool havePrev=false;
  double seed1=0.,seed2=0.;
- for(int k=0;k<(eco?14:20);++k){
+#ifdef UHG_PI_INPUT_TRIAL
+ const bool physicalInput=inputSourceR>0.;
+ // The handoff already includes nominal grid-return termination. Undo ONLY
+ // that linear termination when reconstructing the source's Thevenin voltage.
+ // This is a port approximation, not a new gain knob or a full tone-stack solve.
+ const double src=input*(1.+inputSourceR/inputReturn);
+ const double zs=inputSourceR+dt/inputCoupling,gs=1./zs,gl=1./inputReturn;
+ double candidateCap=inputCap,candidateNode=inputNode,candidateCurrent=0.,candidateLoad=0.;
+ const int iterations=physicalInput?32:(eco?14:20);
+#else
+ const int iterations=eco?14:20;
+#endif
+ for(int k=0;k<iterations;++k){
  double gridDC=initialized?gridReference:(cath-feedback)*gridFactor;
- i1=current(input+gridDC,cath,supply,spec.plate1,k?&seed1:nullptr);
+ double driven=input+gridDC,ig=0.;
+#ifdef UHG_PI_INPUT_TRIAL
+ if(physicalInput){
+  // A coupling capacitor into a bootstrapped grid return and the same
+  // smooth forward grid-current law used elsewhere in the amplifier.
+  const double charge=inputReady?inputCap:-gridDC;
+  const double rhs=gs*(src-charge)+gl*gridDC,g=gs+gl,threshold=cath+.5;
+  driven=rhs/g;
+  if(driven>threshold){
+   double l=threshold,h=driven;
+   for(int j=0;j<18;++j){double x=(l+h)*.5,u=x-threshold;if(g*x+.0001*u*std::sqrt(u)>rhs)h=x;else l=x;}
+   driven=(l+h)*.5;double u=std::max(0.,driven-threshold);ig=.0001*u*std::sqrt(u);
+  }
+  candidateNode=driven-gridDC;candidateCurrent=ig;candidateLoad=gs*(src-charge-driven);candidateCap=charge+dt/inputCoupling*candidateLoad;
+ }
+#endif
+ i1=current(driven,cath,supply,spec.plate1,k?&seed1:nullptr);
  i2=current(gridFeedback+gridDC,cath,supply,spec.plate2,k?&seed2:nullptr);
  seed1=i1;seed2=i2;
 
- double f=feedback+(i1+i2)*spec.tail-cath;
+ double f=feedback+(i1+i2+ig)*spec.tail-cath;
  if(std::abs(f)<1e-5)break;
  if(f>0)lo=cath;else hi=cath;
- if(k+1==(eco?14:20))break;
+ if(k+1==iterations)break;
  double next=(lo+hi)*.5;
- if(eco&&havePrev&&f!=prevF){const double sec=cath-f*(cath-prevCath)/(f-prevF);if(sec>lo&&sec<hi)next=sec;}
+ if((eco||ig>0.)&&havePrev&&f!=prevF){const double sec=cath-f*(cath-prevCath)/(f-prevF);if(sec>lo&&sec<hi)next=sec;}
  const double gs=initialized?0.:gridFactor;
  const double slope=spec.tail*(cathSlope(input+gridDC,cath,supply,spec.plate1,i1,gs)+cathSlope(gridFeedback+gridDC,cath,supply,spec.plate2,i2,gs))-1.;
  const double nr=cath-f/slope;
- if(std::isfinite(nr)&&nr>lo&&nr<hi)next=nr;
+ if(ig==0.&&std::isfinite(nr)&&nr>lo&&nr<hi)next=nr;
  prevCath=cath;prevF=f;havePrev=true;cath=next;
  }
  tailEstimate=cath;
+#ifdef UHG_PI_INPUT_TRIAL
+ if(physicalInput){inputCap=candidateCap;inputNode=candidateNode;inputCurrent=candidateCurrent;inputLoadCurrent=candidateLoad;inputReady=true;}
+ else{inputReady=false;inputNode=input;inputCurrent=inputLoadCurrent=0.;}
+#endif
  if(!initialized) gridReference=(cath-feedback)*gridFactor;
  else gridReference += dt/(0.022+dt)*((cath-feedback)*gridFactor-gridReference);
  double p1=supply-i1*spec.plate1,p2=supply-i2*spec.plate2;if(!initialized){dc1=p1;dc2=p2;initialized=true;}dc1+=alpha*(p1-dc1);dc2+=alpha*(p2-dc2);o1=dc1-p1;o2=dc2-p2;
