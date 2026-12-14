@@ -545,7 +545,7 @@ struct Preamp {
   double p=(lo+hi)*.5,g=grid(p);peaveyInCap+=(input-peaveyInCap-g)*gi*dt/ci;peaveyFbCap+=(p-peaveyFbCap-g)*gf*dt/cf;peaveyCath+=(dt/(.01+dt))*(rk*((peaveyKorenMask&64)?marshallKoren(p-peaveyCath,g-peaveyCath):triodeCurrent(p-peaveyCath,g-peaveyCath))-peaveyCath);return p;
  }
  PreampStage frontBoost;
- std::array<PreampStage,5> stages{}; ToneStack tone; JoseClip jose; KongEraClip kongEra; PreampModel active=PreampModel::BritishGold80s; AmericanWhiteModernVoice evhActive=AmericanWhiteModernVoice::Blue; bool initialized=false; bool joseCoupledActive=false; int stageModeActive=2; bool extraActive=true,addActive=false,lowActive=false,gain2Ready=false; double gain1DC=0; bool gain1Ready=false; double gain2DC=0; double outputDC=0, followerDC=0; union{double godzillaRail=0.;double hbeRail;};union{double godzillaDriverRail=0.;double hbeDriverRail;};union{double godzillaFollowerCurrent=.001;double hbeFollowerCurrent;}; BritishGoldArchitecture archActive=BritishGoldArchitecture::Legacy; ColdBias biasActive=ColdBias::Native; CathodeBypass bypassActive=CathodeBypass::Native;
+ std::array<PreampStage,5> stages{}; ToneStack tone; JoseClip jose; KongEraClip kongEra,sharedFollower; PreampModel active=PreampModel::BritishGold80s; AmericanWhiteModernVoice evhActive=AmericanWhiteModernVoice::Blue; bool initialized=false; bool joseCoupledActive=false; int stageModeActive=2; bool extraActive=true,addActive=false,lowActive=false,gain2Ready=false; double gain1DC=0; bool gain1Ready=false; double gain2DC=0; double outputDC=0, followerDC=0; union{double godzillaRail=0.;double hbeRail;};union{double godzillaDriverRail=0.;double hbeDriverRail;};union{double godzillaFollowerCurrent=.001;double hbeFollowerCurrent;}; BritishGoldArchitecture archActive=BritishGoldArchitecture::Legacy; ColdBias biasActive=ColdBias::Native; CathodeBypass bypassActive=CathodeBypass::Native;
  double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,BritishGoldArchitecture arch=BritishGoldArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,AmericanDiamondVoice recto=AmericanDiamondVoice::EarlyRed,AmericanWhiteModernVoice evh=AmericanWhiteModernVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false,bool joseAdd=false,bool lowInput=false,int stageMode=2,double masterPosition=-1.,bool kongTight=false,int peaveyKorenMask=255,double kongTrim=.67,int kongBright2=8,int rectoPresenceMode=-1,bool stockGainPlus=false,bool stockV2Boost=false,bool joseCoupledClip=false,int midBoost=0,bool hybrid=false){
  bool evhFamily=model==PreampModel::AmericanWhiteModern; if(!evhFamily)evh=model==PreampModel::AmericanWhiteModernRed?AmericanWhiteModernVoice::Red:AmericanWhiteModernVoice::Blue; model=resolveEVH(model,evh);
  model=resolveRecto(model,recto);
@@ -755,7 +755,7 @@ struct Preamp {
  }
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
  if(model==PreampModel::AmericanWhite)v=peaveyCondition(v,supply,dt,peaveyKorenMask);
- const double trialDriverGrid=v; const double followerSupply=roadSupply?roadHT.c:rectoSupply?rectoHT.c:(modernJose||stockMarshall)?godzillaDriverRail:supply; double follower=v; if(model!=PreampModel::AmericanWhite&&!(model==PreampModel::BritishGold && arch==BritishGoldArchitecture::CustomHighGain)){{double lo=0,hi=followerSupply;for(int j=0;j<22;++j){double k=(lo+hi)*.5; if((eco?marshallKoren(followerSupply-k,v-k):triodeCurrent(followerSupply-k,v-k))>k/100000.)lo=k;else hi=k;} follower=(lo+hi)*.5;}}if(rectoSupply)rectoFollowerCurrent=follower/100000.;if(modernJose||stockMarshall)godzillaFollowerCurrent=follower/100000.;if(followerDC==0)followerDC=follower;followerDC+=dt/(.02+dt)*(follower-followerDC);v=(follower-followerDC); if(model==PreampModel::BritishGold && arch==BritishGoldArchitecture::CustomHighGain)v=(follower-followerDC);
+ const double trialDriverGrid=v; const double followerSupply=roadSupply?roadHT.c:rectoSupply?rectoHT.c:(modernJose||stockMarshall)?godzillaDriverRail:supply; double follower=v; const bool legacyFollower=eco||!(isRecto(model)||stockMarshall); if(legacyFollower&&model!=PreampModel::AmericanWhite&&!(model==PreampModel::BritishGold && arch==BritishGoldArchitecture::CustomHighGain)){{double lo=0,hi=followerSupply;for(int j=0;j<22;++j){double k=(lo+hi)*.5; if((eco?marshallKoren(followerSupply-k,v-k):triodeCurrent(followerSupply-k,v-k))>k/100000.)lo=k;else hi=k;} follower=(lo+hi)*.5;}}if(legacyFollower&&rectoSupply)rectoFollowerCurrent=follower/100000.;if(legacyFollower&&(modernJose||stockMarshall))godzillaFollowerCurrent=follower/100000.;if(followerDC==0)followerDC=follower;followerDC+=dt/(.02+dt)*(follower-followerDC);v=(follower-followerDC); if(model==PreampModel::BritishGold && arch==BritishGoldArchitecture::CustomHighGain)v=(follower-followerDC);
  const bool clipping=model==PreampModel::BritishGold && arch!=BritishGoldArchitecture::BritishGold80s;
  if(clipping&&!postEQ)v=modernJose?kongEra.process(v,dt,era,volume,model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla):jose.process(v,dt,era,volume);
  const bool rectoFamily=isRecto(model);const bool modern=rectoFamily&&(rectoPresenceMode<0?(rectoModern(recto)||rectoRaw(recto)):rectoPresenceMode!=0);
@@ -804,6 +804,21 @@ struct Preamp {
   if(postRecoveryDC==0.)postRecoveryDC=p;postRecoveryDC+=dt/(.02+dt)*(p-postRecoveryDC);return p-postRecoveryDC;
  }
  const bool revFStack=model==PreampModel::AmericanDiamondOrange||model==PreampModel::AmericanDiamondRed;
+ // Shared loaded follower: keep native circuit values and post-EQ clipping.
+ if(!eco&&(rectoFamily||stockMarshall)){
+  const double b=audioPot(bass);auto probe=tone;double i0=0.;
+  probe.process(0.,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,1.,presenceR,25000.,revFStack?1100000.:0.,3e-9,termination,false,&i0,rk4?(modern?1.:1e7):0.,rk4?180e-12:0.,(rk3||rk4)?220000.:0.,(rk3||rk4)?100e-12:0.,rectoFamily);
+  const double eqG=std::max(0.,1.-probe.inverse[5][5]);
+  const double rs=stages[p.count-1].plateSource(p.stages[p.count-1]);
+  double k=0.,ip=0.;
+  const double w=sharedFollower.loaded(trialDriverGrid,followerSupply,dt,JoseEra::Open,1.,eqG,i0,[](double vp,double vg){return marshallKoren(vp,vg);},k,ip,0.,0.,0.,true,100000.,false,true,0.,0.,rs,1e-4);
+  if(rectoFamily)rectoFollowerCurrent=ip;else godzillaFollowerCurrent=ip;
+  double result=tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,1.,presenceR,25000.,revFStack?1100000.:0.,3e-9,termination,false,nullptr,rk4?(modern?1.:1e7):0.,rk4?180e-12:0.,(rk3||rk4)?220000.:0.,(rk3||rk4)?100e-12:0.,rectoFamily);
+  if(postJose){if(era!=JoseEra::Open)result=jose.process(result,dt,era,volume);else result*=volume;}
+  else if(clipping&&postEQ)result=jose.process(result,dt,era,volume);
+  return result*wiper;
+ }
+
  // Rev F R215: approximate deselected stack by its nominal 100k AC input impedance in series with 1M. No second solver.
  v=tone.process(v,dt,(stockMarshall||traditional||modernJose||rectoFamily)?audioPot(bass):bass,mid,treble,p.slope,p.ct,p.cb,p.cm,model==PreampModel::BritishGold && arch==BritishGoldArchitecture::CustomHighGain?38000.:600.,presenceR,25000.,revFStack?1100000.:0.,3e-9,termination,false,nullptr,rk4?(modern?1.:1e7):0.,rk4?180e-12:0.,(rk3||rk4)?220000.:0.,(rk3||rk4)?100e-12:0.,rectoFamily);
  if(postJose){if(era!=JoseEra::Open)v=jose.process(v,dt,era,volume);else v*=volume;}else if(clipping&&postEQ)v=modernJose?kongEra.process(v,dt,era,volume,model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla):jose.process(v,dt,era,volume);return v*wiper;
