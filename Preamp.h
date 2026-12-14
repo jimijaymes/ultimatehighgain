@@ -805,7 +805,7 @@ struct Preamp {
  }
  const bool revFStack=model==PreampModel::AmericanDiamondOrange||model==PreampModel::AmericanDiamondRed;
  // Rev F R215: approximate deselected stack by its nominal 100k AC input impedance in series with 1M. No second solver.
- v=tone.process(v,dt,(stockMarshall||traditional||modernJose||rectoFamily)?audioPot(bass):bass,mid,treble,p.slope,p.ct,p.cb,p.cm,model==PreampModel::BritishGold && arch==BritishGoldArchitecture::CustomHighGain?38000.:600.,presenceR,25000.,revFStack?1100000.:0.,3e-9,termination,false,nullptr,rk4?(modern?1.:1e7):0.,rk4?180e-12:0.,(rk3||rk4)?220000.:0.,(rk3||rk4)?100e-12:0.);
+ v=tone.process(v,dt,(stockMarshall||traditional||modernJose||rectoFamily)?audioPot(bass):bass,mid,treble,p.slope,p.ct,p.cb,p.cm,model==PreampModel::BritishGold && arch==BritishGoldArchitecture::CustomHighGain?38000.:600.,presenceR,25000.,revFStack?1100000.:0.,3e-9,termination,false,nullptr,rk4?(modern?1.:1e7):0.,rk4?180e-12:0.,(rk3||rk4)?220000.:0.,(rk3||rk4)?100e-12:0.,rectoFamily);
  if(postJose){if(era!=JoseEra::Open)v=jose.process(v,dt,era,volume);else v*=volume;}else if(clipping&&postEQ)v=modernJose?kongEra.process(v,dt,era,volume,model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla):jose.process(v,dt,era,volume);return v*wiper;
  }
 };
