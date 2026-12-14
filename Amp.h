@@ -113,7 +113,7 @@ inline const LightEmissionTable lightEmission{};
 template<bool LightSolver> struct EngineImpl {
  static constexpr bool lightSolver=LightSolver;
 #ifdef UHG_ISOLATION
- bool freezeCath=false,freezeScreen=false,freezeSupply=false,directGrid=false;
+ bool freezeCath=false,freezeScreen=false,freezeSupply=false,directGrid=false,auditDirectGridAC=false;
  unsigned long long auditFeedbackCalls=0,auditFeedbackExhausted=0; double auditPiInput=0.,auditPreampVolts=0.,auditPiA=0.,auditPiB=0.,auditFeedbackVolts=0.;
  double testCath=10.,testScreen=310.,testSupply=320.,testGrid1=0.,testGrid2=0.,testPrimaryResidual=0.,testScreenResidual=0.;
 #endif
@@ -392,6 +392,7 @@ template<bool LightSolver> struct EngineImpl {
 
 #ifdef UHG_ISOLATION
  if(directGrid){g1=v-cathodeV;g2=-v-cathodeV;}
+ if(auditDirectGridAC){const double dc=cathodeBias?0.:bias;g1=dc+v-cathodeV;g2=dc-v-cathodeV;}
  testGrid1=g1;testGrid2=g2;
 #endif
  // Solve plate/screen current against the same instantaneous reflected voltage.
