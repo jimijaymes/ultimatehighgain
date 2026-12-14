@@ -1,7 +1,7 @@
 name: Shared follower 0.4.63 release validation
 on:
   push:
-    branches: [candidate/0463-shared-follower]
+    branches: [candidate/0463-shared-follower, trial/0463-follower-root-optimisation]
 jobs:
   compare:
     strategy:
@@ -15,12 +15,21 @@ jobs:
           set -o pipefail
           g++ -O3 -std=c++17 -pthread -I. -DUHG_LEGACY_FOLLOWER_PORT tests/shared_follower_release.cpp -o legacy
           g++ -O3 -std=c++17 -pthread -I. tests/shared_follower_release.cpp -o candidate
+          git show 72b25a96b7b3e97a06fe8a08dcaa768205b7a84d:JoseClip.h > original-follower.h
+          cp JoseClip.h optimized-follower.h
+          cp original-follower.h JoseClip.h
+          g++ -O3 -std=c++17 -pthread -I. tests/shared_follower_release.cpp -o reference
+          cp optimized-follower.h JoseClip.h
+          ./reference ${{ matrix.model }} | tee reference.csv
           ./legacy ${{ matrix.model }} | tee legacy.csv
           ./candidate ${{ matrix.model }} | tee candidate.csv
           python - <<'PY'
           import csv,math
           a=list(csv.reader(open('legacy.csv')));b=list(csv.reader(open('candidate.csv')))
-          assert len(a)==len(b)==6
+          ref=list(csv.reader(open('reference.csv')))
+          assert len(a)==len(b)==len(ref)==6
+          for x,y in zip(ref,b):
+              print('optimized',x[1],x[5],x[6],'CPU ratio',float(y[19])/float(x[19]),'pre_vpp delta',float(y[8])-float(x[8]),'THD delta',float(y[12])-float(x[12]),'harmonic max delta',max(abs(float(x[j])-float(y[j])) for j in range(21,28)))
           for x,y in zip(a,b):
               assert all(math.isfinite(float(v)) for v in x[1:]+y[1:])
               print("release",x[1],x[3],x[5],x[6], "pre_vpp",x[8],y[8],"speaker",x[11],y[11],"THD",x[12],y[12],"CPU ratio",float(y[19])/float(x[19]))
@@ -34,3 +43,4 @@ jobs:
           path: |
             legacy.csv
             candidate.csv
+            reference.csv
