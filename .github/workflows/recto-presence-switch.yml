@@ -1,0 +1,17 @@
+name: Rectifier presence branch and loading isolation
+on:
+  push:
+    branches: [trial/0463-ac50-mixer-linked-pi]
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -o pipefail
+          g++ -O3 -std=c++17 -pthread -I. tests/recto_presence_switch.cpp -o recto
+          ./recto | tee recto.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recto-presence-switch
+          path: recto.csv
