@@ -39,10 +39,10 @@ jobs:
               w.writerow(['engine','case','signal','samples','max_abs_error','peak','relative_error'])
               for k,q in cases.items():
                   w.writerow([*k,*q,q[1]/max(q[2],1e-15)])
-          # 0.4.57/0.4.58 intentionally change Standard Boost I/II only with Smooth Off/I.
+          # 0.4.57 through 0.4.59 intentionally change Standard Boost I/II across Smooth modes.
           def revised(k):
               p=k[1].split('_')
-              return len(p)==5 and p[:2]==['godzilla','0'] and p[2] in ('1','3') and p[4] in ('0','1')
+              return len(p)==5 and p[:2]==['godzilla','0'] and p[2] in ('1','3')
           changed=[(k,q) for k,q in cases.items() if revised(k)]
           assert changed and all(q[1]>1e-10+1e-9*q[2] for k,q in changed)
           bad=[(k,q) for k,q in cases.items() if not revised(k) and q[1]>1e-10+1e-9*q[2]]

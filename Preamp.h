@@ -695,13 +695,16 @@ struct Preamp {
   // Linear 1M track, 22k permanent lower resistor; preserve the previous nominal maximum ratios with switched upper resistors. Nonzero floor, nominal 33.34 dB sweep.
   if(fixedRecoveryPot){pos=std::clamp(kongBoostLevel,0.,1.);p.stages[i].potTrackOverride=1e6;p.stages[i].potBottomFixed=22e3;p.stages[i].potTopFixed=lateBoost?(joseAdd?1022e3:1533e3):(joseAdd?0.:255.5e3);}
   // The reported 68k/100k divider belongs before Gain 1, not across the tube grid.
-  // Standard Boost I/II: independent pre-Gain-1 network, bypassed completely in Smooth II/III.
+  // Standard Boost I/II: peaker active in Off/I; resistive divider only in II/III.
   const bool boost220=godzilla&&!kongTitan&&!kongCrunch&&!kongLowHT&&(inserted||lateBoost)&&first&&peakerMode==0;
   if(boost220){p.stages[i].seriesR=220000.;p.stages[i].peakC=220e-12;}
+  // Smooth II/III retain a resistive divider before Gain 1, independent of the relocated peaker.
+  const bool smoothDivider=godzilla&&!kongTitan&&!kongCrunch&&!kongLowHT&&(inserted||lateBoost)&&first&&peakerMode>0;
+  if(smoothDivider)sourceR+=100000.;
   const bool titanDivider=godzilla&&kongTitan&&first;
   if(titanDivider){p.stages[i].seriesR=68000.;p.stages[i].peakC=0.;}
   const bool afterPot=!boost220&&!titanDivider&&(godzilla&&(inserted||peakerMode>0)?((peakerMode==1||(inserted&&peakerMode==0))&&i==(inserted?2:1))||(inserted&&first?false:fixedRecoveryPot||first||second):fixedEarlyPot?true:fixedRecoveryPot?!peakerMode:(!(inserted&&first)&&((modernJose&&(first||(second&&!(peakerMode&&kongFinal))))||(chemistry&&first))));
- v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||chemistry)?(postJose&&joseAdd?3:2):((stageMode==-1?1:2)+(inserted?1:0)))?godzillaRail:godzillaDriverRail):supply,dt,p.stages[i],pos,bright,first||second||fixedRecoveryPot||fixedEarlyPot,eco,1.,false,revF&&first,(revF||model==PreampModel::AmericanDiamondMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::AmericanDiamondMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?(joseFront?(i==0?-1:i-1):i):-1,low,model==PreampModel::AmericanWhite&&first,model!=PreampModel::AmericanWhite||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::AmericanWhiteModernRed,afterPot,feelLoad,boost220?1./220000.:titanDivider?1./100000.+(peakerMode?1./470000.:0.):modernJose&&first&&peakerMode?1./470000.:chemistry&&i==1&&!low?1./500000.:0.);
+ v=stages[i].process(v,roadSupply?(i==0?roadHT.e:i<3?roadHT.d:roadHT.c):rectoSupply?(i==0?rectoHT.e:i<3?rectoHT.d:rectoHT.c):(coupledJose||stockMarshall)?(i<((stockMarshall||chemistry)?(postJose&&joseAdd?3:2):((stageMode==-1?1:2)+(inserted?1:0)))?godzillaRail:godzillaDriverRail):supply,dt,p.stages[i],pos,bright,first||second||fixedRecoveryPot||fixedEarlyPot,eco,1.,false,revF&&first,(revF||model==PreampModel::AmericanDiamondMulti||rectoRaw(recto))&&first?250000.:1000000.,(revF||(model==PreampModel::AmericanDiamondMulti&&!rectoRaw(recto)&&i==3))?i:-1,(stockMarshall||(traditional&&!joseAdd))?(joseFront?(i==0?-1:i-1):i):-1,low,model==PreampModel::AmericanWhite&&first,model!=PreampModel::AmericanWhite||(peaveyKorenMask&(1<<i)),sourceR,0.,model!=PreampModel::AmericanWhiteModernRed,afterPot,feelLoad,smoothDivider?1./220000.:boost220?1./220000.:titanDivider?1./100000.+(peakerMode?1./470000.:0.):modernJose&&first&&peakerMode?1./470000.:chemistry&&i==1&&!low?1./500000.:0.);
  }
 
  if(godzilla){p.slope=kongSlope==1?56000.:kongSlope==2?18000.:39000.;if(kongTitan&&(titanTrial&24u)){if(kongSlope==0)p.slope=33000.;p.ct=(titanTrial&16u)?1000e-12:500e-12;}}
