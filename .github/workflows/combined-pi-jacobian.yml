@@ -1,7 +1,7 @@
 name: Combined PI analytic cathode convergence
 on:
   push:
-    branches: [trial/0462-combined-pi-jacobian]
+    branches: [trial/0462-combined-pi-jacobian, trial/0462-pi-jacobian-reuse]
 jobs:
   compare:
     strategy:
