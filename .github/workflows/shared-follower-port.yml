@@ -1,0 +1,29 @@
+name: Shared Godzilla follower port comparison
+on:
+  push:
+    branches: [trial/0462-shared-follower-port]
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0,1,5,6,8,9,14,15]
+        mode: [0,1,2,3]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -o pipefail
+          g++ -O3 -std=c++17 -pthread -I. tests/shared_follower_port.cpp -o cfhead
+          ./cfhead ${{ matrix.model }} ${{ matrix.mode }} | tee cfhead.csv
+          python - <<'PY'
+          import csv,math
+          rows=list(csv.reader(open('cfhead.csv')))
+          assert len(rows)==5
+          assert all(math.isfinite(float(x)) for r in rows for x in r[1:])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shared-cf-${{ matrix.model }}-${{ matrix.mode }}
+          path: cfhead.csv
