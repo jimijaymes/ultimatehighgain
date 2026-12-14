@@ -38,12 +38,32 @@ inline double kongZenerCurrent(double v,JoseEra mode){
  double p=x*4096./40.;int i=std::min(4095,int(p));const auto& t=kongZenerTable.data[low];return std::copysign(t[i]+(t[i+1]-t[i])*(p-i),v);
 }
 // Godzilla Era 4: physical 16k series resistor in the asymmetric shunt branch.
-inline double kongSoftZenerCurrent(double v,JoseEra mode,bool soft){
+inline double kongSoftZenerCurrentReference(double v,JoseEra mode,bool soft){
  if(!soft||mode!=JoseEra::ReverseAsymmetric)return kongZenerCurrent(v,mode);
  constexpr double rs=16000.;
  double x=std::abs(v),sign=std::copysign(1.,v),lo=0.,hi=x;
  for(int j=0;j<24;++j){double d=(lo+hi)*.5;double i=std::abs(kongZenerCurrent(sign*d,mode));if(d+rs*i>x)hi=d;else lo=d;}
  return kongZenerCurrent(sign*(lo+hi)*.5,mode);
+}
+// Invert the existing piecewise-linear diode table after adding the physical series resistor.
+// If x=d+Rs*I(d), each transformed segment is still linear in x; no inner root solve is needed.
+struct KongSoftZenerTable {
+ std::array<std::array<double,4097>,2> voltage{};
+ KongSoftZenerTable(){for(int d=0;d<2;++d)for(int j=0;j<=4096;++j)voltage[d][j]=40.*j/4096.+16000.*kongZenerTable.data[d][j];}
+};
+inline const KongSoftZenerTable kongSoftZenerTable{};
+inline thread_local bool softClipReferenceTrial=false;
+inline double kongSoftZenerCurrent(double v,JoseEra mode,bool soft){
+ if(!soft||mode!=JoseEra::ReverseAsymmetric)return kongZenerCurrent(v,mode);
+ if(softClipReferenceTrial)return kongSoftZenerCurrentReference(v,mode,soft);
+ const bool low=v>=0.;const double x=std::abs(v);
+ const auto& a=kongSoftZenerTable.voltage[low];const auto& i=kongZenerTable.data[low];
+ if(x>a.back())return kongSoftZenerCurrentReference(v,mode,soft);
+ const auto it=std::lower_bound(a.begin(),a.end(),x);
+ const int j=int(it-a.begin());
+ if(j==0)return std::copysign(i[0],v);
+ const double f=(x-a[j-1])/(a[j]-a[j-1]);
+ return std::copysign(i[j-1]+f*(i[j]-i[j-1]),v);
 }
 struct KongEraClip {
  double cap=0.; bool loadedReady=false; double loadedCap=0., cathHistory=0.;
