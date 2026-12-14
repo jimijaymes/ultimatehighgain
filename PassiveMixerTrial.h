@@ -25,7 +25,7 @@ struct AC50MixerTrial{
 };
 struct RectoStackTrial{
  PassiveNetwork<15,10> n;
- double process(double input,double dt,double bass,double mid,double treble,double presence,int selected,bool trueMid,bool twoStacks,int presenceMode){
+ double process(double input,double dt,double bass,double mid,double treble,double presence,int selected,bool trueMid,bool twoStacks,int presenceMode,int orangeMode=0,double piLoad=1e6){
  n.start();n.stamp(0,-1,1./600.,input/600.);
  for(int k=0;k<2;++k){int o=1+6*k,c=4*k; // slope, treble top, bass top, mid wiper, mid top, treble wiper
  n.resistor(0,13+k,k==selected?1.:(twoStacks?1e6:1e12));
@@ -34,10 +34,10 @@ struct RectoStackTrial{
  n.resistor(o+2,o+4,100.+1e6*bass);
  if(trueMid){n.resistor(o+4,o+3,100.+25000.*(1.-mid));n.resistor(o+3,-1,100.+25000.*mid);}else{n.resistor(o+4,o+3,1.);n.resistor(o+3,-1,100.+25000.*mid);}
  n.resistor(o+1,o+5,100.+250000.*(1.-treble));n.resistor(o+5,o+2,100.+250000.*treble);
- n.resistor(o+5,-1,1e6);if(k==selected)n.resistor(o+5,-1,1e6);
+ n.resistor(o+5,-1,1e6);if(k==selected)n.resistor(o+5,-1,piLoad);
  // Orange fixed branch not yet reconstructed; isolate documented Red RC network.
- if(k==1&&presenceMode){double r=22000.+25000.*presence,g=1./(r+dt/3e-9);n.stamp(o+5,-1,g,g*n.h[c+3]);}
+ if((k==1&&presenceMode)||(k==0&&orangeMode)){double r=22000.+(k==1?25000.*presence:orangeMode==1?10000.:0.),g=1./(r+dt/3e-9);n.stamp(o+5,-1,g,g*n.h[c+3]);}
  }
- n.solve();for(int k=0;k<2;++k){int o=1+6*k,c=4*k;n.save(13+k,o+1,c);n.save(o,o+2,c+1);n.save(o,o+3,c+2);if(k==1&&presenceMode){double z=dt/3e-9;n.h[c+3]+=(n.v[o+5]-n.h[c+3])*z/(22000.+25000.*presence+z);}}return n.v[1+6*selected+5];}
+ n.solve();for(int k=0;k<2;++k){int o=1+6*k,c=4*k;n.save(13+k,o+1,c);n.save(o,o+2,c+1);n.save(o,o+3,c+2);if((k==1&&presenceMode)||(k==0&&orangeMode)){double z=dt/3e-9;n.h[c+3]+=(n.v[o+5]-n.h[c+3])*z/(22000.+(k==1?25000.*presence:orangeMode==1?10000.:0.)+z);}}return n.v[1+6*selected+5];}
 };
 }
