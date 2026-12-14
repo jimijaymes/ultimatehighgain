@@ -1,0 +1,33 @@
+name: Full-master unclipped preamp voltage audit
+on:
+  push:
+    branches: [trial/0462-full-master-preamp-voltage]
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [0,1,2,3,4,5,6,7,8,9,10,11]
+    runs-on: ubuntu-latest
+    env:
+      GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Measure 4 preamp configurations per worker
+        run: |
+          set -o pipefail
+          g++ -O3 -std=c++17 -pthread -I. tests/full_master_preamp_voltage.cpp -o measure
+          for m in $(seq $((GROUP * 4)) $((GROUP * 4 + 3))); do
+            if [ "$m" -le 45 ]; then ./measure "$m" || exit 1; fi
+          done | tee full-master-${GROUP}.csv
+          python - <<'PY'
+          import csv,math,glob
+          rows=list(csv.reader(open(glob.glob('full-master-*.csv')[0])))
+          assert len(rows) in (48,96)
+          assert all(math.isfinite(float(x)) for r in rows for x in r[1:])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: full-master-${{ matrix.group }}
+          path: full-master-${{ matrix.group }}.csv
