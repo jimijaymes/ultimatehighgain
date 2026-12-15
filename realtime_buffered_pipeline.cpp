@@ -1,0 +1,28 @@
+#include "MixedRate.h"
+#include <memory>
+#include <iostream>
+#include <chrono>
+#include <thread>
+int main(){
+using S=uhg::processing::Split<uhg::Engine>;
+for(int n:{64,128,256,512,1024}){
+auto a=std::make_unique<S>(),b=std::make_unique<S>();
+a->prepare(48000,2,1,false);b->prepare(48000,2,1,false);
+b->reserveBuffered(1024);b->startBuffered(1024);
+std::vector<float> x(n),ref(64*n);
+auto drain=[&](){auto until=std::chrono::steady_clock::now()+std::chrono::seconds(10);while(!b->drained()){if(std::chrono::steady_clock::now()>until)return false;std::this_thread::sleep_for(std::chrono::microseconds(100));}return true;};
+double err=0,worst=0;int delay=8;
+for(int k=0;k<64;++k){
+for(int i=0;i<n;++i){x[i]=float(.018*sin(6.283185307179586*1000*(k*n+i)/48000));double v[16]{};a->first(x[i],v);ref[k*n+i]=float(a->second(v));}
+auto t=std::chrono::steady_clock::now();if(!b->buffered(x.data(),n,0,delay,a->pre.controls))return 1;
+worst=std::max(worst,std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-t).count());
+for(int i=0;i<n;++i){if(!std::isfinite(x[i]))return 2;err=std::max(err,std::abs(double(x[i])-(k<delay?0:ref[(k-delay)*n+i])));}
+if(!drain())return 3;
+}
+if(err>1e-7)return 4;
+for(int k=0;k<128;++k){std::fill(x.begin(),x.end(),0.f);b->buffered(x.data(),n,0,delay,a->pre.controls);}
+if(!drain())return 5;
+b->beginEpoch();b->prepare(48000,4,2,false);
+for(int k=0;k<24;++k){std::fill(x.begin(),x.end(),.01f);if(!b->buffered(x.data(),n,0,16,a->pre.controls)||!drain())return 6;for(float y:x)if(!std::isfinite(y))return 7;}
+std::cout<<n<<','<<err<<','<<worst<<','<<b->underruns.load()<<'\n';
+}}
