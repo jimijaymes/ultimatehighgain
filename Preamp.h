@@ -369,13 +369,14 @@ struct PreampStage { AuditAA aa;
  }
 };
 // AC50 OS/072-inspired circuit, independent implementation. Custom/Hot are provisional modifications.
-struct AC50Controls {int clean=1,solver=0,architecture=0,order=0,coupling=3,coupling2=2,tight=0,peak=0,extraR=2,extraC=2,smooth=2;int finalTightMode=0;bool brilliance=false,masterBypass=false,lateTight=false,saturate=true,turbo=false;int lowMidDrive=0;std::array<int,2> bright{0,2},shift{1,1},depth{2,2},eq{0,0},bypass{0,0};double bass2=.5,treble2=.5,trialSeries=0.,trialFinalSeries=0.;bool trialBypassNormal=false,trialOriginalOff=false;};
+struct AC50Controls {int clean=1,solver=0,architecture=0,order=0,coupling=3,coupling2=2,tight=0,peak=0,extraR=2,extraC=2,smooth=2;int finalTightMode=0;bool brilliance=false,masterBypass=true,lateTight=false,saturate=true,turbo=false;int lowMidDrive=0;std::array<int,2> bright{0,2},shift{1,1},depth{2,2},eq{0,0},bypass{0,0};double masterPosition=.25,bass2=.5,treble2=.5,trialSeries=0.,trialFinalSeries=0.;bool trialBypassNormal=false,trialOriginalOff=false;};
 struct AC50EQ {
  double h[3]{};
- bool eliminationReady=false;double eliminationKey[9]{},divisors[6]{},factors[6][6]{};int swaps[6]{};
- double process(double in,double dt,double bass,double treble,int shift,int depth,int mode,double bassCap=22e-9,double slopeR=100000.,double outputSeries=0.,int midBoost=0){
- constexpr double outputLoad=1.47e6;
- if(mode==3)return in*outputLoad/(outputLoad+outputSeries);
+ bool eliminationReady=false;double eliminationKey[10]{},divisors[6]{},factors[6][6]{};int swaps[6]{};
+ double process(double in,double dt,double bass,double treble,int shift,int depth,int mode,double bassCap=22e-9,double slopeR=100000.,double outputSeries=0.,int midBoost=0,double masterPos=-1.){
+ const double pos=masterPos<0.?1.:audioPot(masterPos),lo=std::max(1.,1e6*pos),hi=std::max(1.,1e6*(1.-pos)),sh=lo*1e6/(lo+1e6);
+ const double outputLoad=masterPos<0.?1.47e6:470000.+hi+sh,masterRatio=masterPos<0.?1.:sh/outputLoad;
+ if(mode==3)return in*outputLoad/(outputLoad+outputSeries)*masterRatio;
  const double ct[]={33e-12,47e-12,56e-12,68e-12},rm[]={5600,6800,8200,10000,12000};
  const double trebleCap=midBoostCap(ct[std::clamp(shift,0,3)],midBoost,true);
  double a[6][7]{};
@@ -385,15 +386,15 @@ struct AC50EQ {
  double b=audioPot(bass);stamp(2,3,1./(100+1e6*b));if(mode==0)stamp(3,-1,1./(100+1e6*(1-b)));if(mode!=2)stamp(3,-1,1./rm[std::clamp(depth,0,4)]);else {const double hotDepth[]={15000.,20000.,26000.,33000.,42000.};stamp(3,-1,1./hotDepth[std::clamp(depth,0,4)]);}if(mode==1)stamp(2,-1,1./1e6);
  stamp(1,4,1./(100+1e6*(1-treble)));stamp(4,2,1./(100+1e6*treble));stamp(4,-1,1./(outputLoad+outputSeries));
  const bool replay=(realtimeOptTrial&4)!=0;
- double key[]={dt,bass,treble,trebleCap,double(depth),double(mode),bassCap,slopeR,outputSeries};
- if(replay&&eliminationReady&&std::equal(key,key+9,eliminationKey)){
+ double key[]={dt,bass,treble,trebleCap,double(depth),double(mode),bassCap,slopeR,outputSeries,outputLoad};
+ if(replay&&eliminationReady&&std::equal(key,key+10,eliminationKey)){
   for(int k=0;k<6;++k){std::swap(a[k][6],a[swaps[k]][6]);a[k][6]/=divisors[k];for(int i=0;i<6;++i)if(i!=k)a[i][6]-=factors[k][i]*a[k][6];}
  }else{
   if(replay)eliminationReady=false;
   for(int k=0;k<6;++k){int p=k;for(int j=k+1;j<6;++j)if(std::abs(a[j][k])>std::abs(a[p][k]))p=j;for(int j=k;j<7;++j)std::swap(a[k][j],a[p][j]);double d=a[k][k];if(std::abs(d)<1e-15)return 0.;if(replay){swaps[k]=p;divisors[k]=d;}for(int j=k;j<7;++j)a[k][j]/=d;for(int i=0;i<6;++i)if(i!=k){double f=a[i][k];if(replay)factors[k][i]=f;for(int j=k;j<7;++j)a[i][j]-=f*a[k][j];}}
-  if(replay){std::copy(key,key+9,eliminationKey);eliminationReady=true;}
+  if(replay){std::copy(key,key+10,eliminationKey);eliminationReady=true;}
  }
- {double z=dt/trebleCap;h[0]+=(a[1][6]-a[5][6]-h[0])*z/(68000.+z);}h[1]=a[0][6]-a[2][6];h[2]=a[0][6]-a[3][6];return a[4][6]*outputLoad/(outputLoad+outputSeries);
+ {double z=dt/trebleCap;h[0]+=(a[1][6]-a[5][6]-h[0])*z/(68000.+z);}h[1]=a[0][6]-a[2][6];h[2]=a[0][6]-a[3][6];return a[4][6]*outputLoad/(outputLoad+outputSeries)*masterRatio;
  }
 };
 // AC50-specific coupling and volume network. Backward Euler, explicit source and shunt loads.
@@ -463,12 +464,13 @@ struct AC50Triode { AuditAA aa;
 };
 // Dual-channel passive tone networks with a shared 470k mixer and 1M termination.
 struct AC50PassiveMixer {
- double h[2][3]{}, inverse[15][15]{}, key[9]{}; bool ready=false;
+ double h[2][3]{}, inverse[15][15]{}, key[10]{}; bool ready=false;
  double process(double x,double y,double dt,double b1,double t1,double b2,double t2,const AC50Controls& c,int boost){
   const double ct[]={33e-12,47e-12,56e-12,68e-12}, rm[]={5600,6800,8200,10000,12000}, hot[]={15000,20000,26000,33000,42000};
   double tc[2]={midBoostCap(ct[std::clamp(c.shift[0],0,3)],boost,true),midBoostCap(ct[std::clamp(c.shift[1],0,3)],boost,true)};
-  double k[]={dt,b1,t1,b2,t2,tc[0],tc[1],double(c.depth[0]+8*c.eq[0]),double(c.depth[1]+8*c.eq[1])};
-  bool rebuild=!ready||!std::equal(k,k+9,key);
+  const double pos=audioPot(c.masterPosition),lo=std::max(1.,1e6*pos),hi=std::max(1.,1e6*(1.-pos)),sh=lo*1e6/(lo+1e6);
+  double k[]={dt,b1,t1,b2,t2,tc[0],tc[1],double(c.depth[0]+8*c.eq[0]),double(c.depth[1]+8*c.eq[1]),c.masterBypass?-1.:pos};
+  bool rebuild=!ready||!std::equal(k,k+10,key);
   double a[15][15]{},rhs[15]{},v[15]{};
   auto stamp=[&](int i,int j,double g,double z=0.){if(i>=0)rhs[i]+=z;if(j>=0)rhs[j]-=z;if(!rebuild)return;if(i>=0)a[i][i]+=g;if(j>=0)a[j][j]+=g;if(i>=0&&j>=0){a[i][j]-=g;a[j][i]-=g;}};
   auto res=[&](int i,int j,double r){stamp(i,j,1./r);};
@@ -481,13 +483,13 @@ struct AC50PassiveMixer {
    res(o+4,-1,(mode==2?hot:rm)[std::clamp(c.depth[n],0,4)]);
    res(o+2,o+5,100.+1e6*(1.-treble[n]));res(o+5,o+3,100.+1e6*treble[n]);res(o+5,14,470000.);
   }
-  res(14,-1,1e6);
+  res(14,-1,c.masterBypass?1e6:hi+sh);
   if(rebuild){double m[15][30]{};for(int i=0;i<15;++i){for(int j=0;j<15;++j)m[i][j]=a[i][j];m[i][15+i]=1.;}
    for(int i=0;i<15;++i){int p=i;for(int j=i+1;j<15;++j)if(std::abs(m[j][i])>std::abs(m[p][i]))p=j;for(int j=0;j<30;++j)std::swap(m[i][j],m[p][j]);double d=m[i][i];if(std::abs(d)<1e-18)return 0.;for(int j=0;j<30;++j)m[i][j]/=d;for(int j=0;j<15;++j)if(j!=i){double f=m[j][i];for(int l=0;l<30;++l)m[j][l]-=f*m[i][l];}}
-   for(int i=0;i<15;++i)for(int j=0;j<15;++j)inverse[i][j]=m[i][15+j];std::copy(k,k+9,key);ready=true;
+   for(int i=0;i<15;++i)for(int j=0;j<15;++j)inverse[i][j]=m[i][15+j];std::copy(k,k+10,key);ready=true;
   }
   for(int i=0;i<15;++i)for(int j=0;j<15;++j)v[i]+=inverse[i][j]*rhs[j];
-  for(int n=0;n<2;++n)if(c.eq[n]!=3){int o=n*7;h[n][0]=v[o+6]-v[o+2];h[n][1]=v[o+1]-v[o+3];h[n][2]=v[o+1]-v[o+4];}return v[14];
+  for(int n=0;n<2;++n)if(c.eq[n]!=3){int o=n*7;h[n][0]=v[o+6]-v[o+2];h[n][1]=v[o+1]-v[o+3];h[n][2]=v[o+1]-v[o+4];}return v[14]*(c.masterBypass?1.:sh/(hi+sh));
  }
 };
 struct AC50Preamp {
@@ -515,7 +517,7 @@ struct AC50Preamp {
  // Final Tight alone releases the post-EQ ladder (Trial 7).
  const int finalPosition=std::clamp(c.finalTightMode,0,3);
  const double outputSeries=c.architecture==2?(250000.-50000.*finalPosition):0.;
- auto tone=[&](int n,double v,double b,double t){if(dc[n]==0)dc[n]=v;dc[n]+=dt/(.022+dt)*(v-dc[n]);return eq[n].process(v-dc[n],dt,b,t,c.shift[n],c.depth[n],c.eq[n],c.architecture==2?(c.finalTightMode==3?47e-9:c.finalTightMode==2?39e-9:c.finalTightMode==1?33e-9:27e-9):22e-9,c.architecture==2?(c.finalTightMode>=2?86000.:c.finalTightMode==1?91000.:95000.):100000.,outputSeries,midBoost);};
+ auto tone=[&](int n,double v,double b,double t){if(dc[n]==0)dc[n]=v;dc[n]+=dt/(.022+dt)*(v-dc[n]);return eq[n].process(v-dc[n],dt,b,t,c.shift[n],c.depth[n],c.eq[n],c.architecture==2?(c.finalTightMode==3?47e-9:c.finalTightMode==2?39e-9:c.finalTightMode==1?33e-9:27e-9):22e-9,c.architecture==2?(c.finalTightMode>=2?86000.:c.finalTightMode==1?91000.:95000.):100000.,outputSeries,midBoost,c.masterBypass?-1.:c.masterPosition);};
  auto link=[&](int slot,double v,double cap,double pot,double bright,double series,double shunt,double leak,int dest,double peaker=0.){return links[slot].process(v,dt,cap,(c.architecture==0?audioPot(pot):ac50AudioPot(pot)),bright,series,shunt,leak,s[dest].cath,peaker);};
  if(c.architecture==0){double a=inputStage(0,0,input),b=inputStage(1,1,input);a=driver(2,link(0,a,c.brilliance?500e-12:22e-9,g1,caps[c.bright[0]],0,0,1e6,2));b=driver(3,link(1,b,500e-12,g2,caps[c.bright[1]],0,0,1e6,3));for(int n=0;n<2;++n){double v=n?b:a;if(dc[n]==0)dc[n]=v;dc[n]+=dt/(.022+dt)*(v-dc[n]);}return passiveMixer.process(a-dc[0],b-dc[1],dt,b1,t1,c.bass2,c.treble2,c,midBoost);}
  // Approved moderate Early Tight and separate passive compensation (Trial 7).
