@@ -369,7 +369,7 @@ struct PreampStage { AuditAA aa;
  }
 };
 // AC50 OS/072-inspired circuit, independent implementation. Custom/Hot are provisional modifications.
-struct AC50Controls {int clean=1,solver=0,architecture=0,order=0,coupling=3,coupling2=2,tight=0,peak=0,extraR=2,extraC=2,smooth=2;int finalTightMode=0;bool brilliance=false,masterBypass=true,lateTight=false,saturate=true,turbo=false;int lowMidDrive=0;std::array<int,2> bright{0,2},shift{1,1},depth{2,2},eq{0,0},bypass{0,0};double masterPosition=.25,bass2=.5,treble2=.5,trialSeries=0.,trialFinalSeries=0.;bool trialBypassNormal=false,trialOriginalOff=false;};
+struct AC50Controls {int clean=1,solver=0,architecture=0,order=0,coupling=3,coupling2=2,tight=0,peak=0,extraR=2,extraC=2,smooth=2;int finalTightMode=0;bool brilliance=false,masterBypass=true,lateTight=false,saturate=true,turbo=false;int lowMidDrive=0;std::array<int,2> bright{0,2},shift{1,1},depth{2,2},eq{0,0},bypass{0,0};double strayEdge=.5,strayLevel=.5;double masterPosition=.25,bass2=.5,treble2=.5,trialSeries=0.,trialFinalSeries=0.;bool trialBypassNormal=false,trialOriginalOff=false;};
 struct AC50EQ {
  double h[3]{};
  bool eliminationReady=false;double eliminationKey[10]{},divisors[6]{},factors[6][6]{};int swaps[6]{};
@@ -530,6 +530,26 @@ struct AC50Preamp {
  const double outputSeries=c.architecture==2?(250000.-50000.*finalPosition):0.;
  auto tone=[&](int n,double v,double b,double t){if(dc[n]==0)dc[n]=v;dc[n]+=dt/(.022+dt)*(v-dc[n]);return eq[n].process(v-dc[n],dt,b,t,c.shift[n],c.depth[n],c.eq[n],c.architecture==2?(c.finalTightMode==3?47e-9:c.finalTightMode==2?39e-9:c.finalTightMode==1?33e-9:27e-9):22e-9,c.architecture==2?(c.finalTightMode>=2?86000.:c.finalTightMode==1?91000.:95000.):100000.,outputSeries,midBoost,c.masterBypass?-1.:c.masterPosition);};
  auto link=[&](int slot,double v,double cap,double pot,double bright,double series,double shunt,double leak,int dest,double peaker=0.){return links[slot].process(v,dt,cap,(c.architecture==0?audioPot(pot):ac50AudioPot(pot)),bright,series,shunt,leak,s[dest].cath,peaker);};
+ if(c.architecture==4){
+ // Stray Cat provisional circuit assembly; unverified values are trial seeds.
+ for(auto& tube:s)tube.useKoren=true;
+ double p=s[0].process(input,rail1,dt,1500.,25e-6,false,false,220000.);
+ double g=links[0].process(p,dt,22e-9,audioPot(g1),1.5e-9,0.,0.,1e6,s[1].cath,0.,250000.,38000.,153e-12,-1.,0.,470000.);
+ p=s[1].process(g,rail1,dt,1500.,0.,false,false,220000.);
+ g=links[1].process(p,dt,10e-9,audioPot(c.strayEdge),0.,0.,0.,1e6,s[2].cath,0.,1e6);
+ p=s[2].process(g,rail2,dt,1500.,1e-6,false,false,100000.);
+ g=links[2].process(p,dt,22e-9,audioPot(c.strayLevel),0.,0.,0.,1e6,s[3].cath,0.,1e6);
+ double f=s[3].process(g,rail2,dt,1500.,0.,true,true,100000.,56000.,0.,0.,0.,true);
+ if(dc[0]==0.)dc[0]=f;dc[0]+=dt/(.022+dt)*(f-dc[0]);
+ double high=eq[0].process(f-dc[0],dt,b1,t1,1,3,4,22e-9,100000.,0.,0,-1.);
+ // Provisional loaded master divider; final wiring and PI loading require verification.
+ const double pos=audioPot(c.masterPosition),lo=std::max(1.,100000.*pos),hi=std::max(1.,100000.*(1.-pos)),sh=1./(1./lo+1./1e6);
+ if(!c.masterBypass)high*=sh/(220000.+hi+sh);
+ double normal=s[4].process(input,rail1,dt,1500.,25e-6,false,false,220000.);
+ normal=links[4].process(normal,dt,10e-9,audioPot(g2),180e-12,0.,0.,1e6,0.,0.,1e6,38000.,0.);
+ // Differential-input approximation pending dual-grid PI solver.
+ return high-normal;
+ }
  if(boutique){s[0].useKoren=s[2].useKoren=true;double p=s[0].process(input,rail1,dt,1500.,25e-6,false,false,440000.);double g=links[0].process(p,dt,560e-12,audioPot(g1),180e-12,0.,0.,1e6,s[2].cath,0.,500000.,38000.);double f=s[2].process(g,rail2,dt,1500.,25e-6,true,true,100000.,56000.,0.,0.,0.,true);if(dc[0]==0.)dc[0]=f;dc[0]+=dt/(.022+dt)*(f-dc[0]);return eq[0].process(f-dc[0],dt,b1,t1,2,2,4,12e-9,100000.,220000.,0,c.masterBypass?-1.:c.masterPosition);}
  if(c.architecture==0){double a=inputStage(0,0,input),b=inputStage(1,1,input);a=driver(2,link(0,a,c.brilliance?500e-12:22e-9,g1,caps[c.bright[0]],0,0,1e6,2));b=driver(3,link(1,b,500e-12,g2,caps[c.bright[1]],0,0,1e6,3));for(int n=0;n<2;++n){double v=n?b:a;if(dc[n]==0)dc[n]=v;dc[n]+=dt/(.022+dt)*(v-dc[n]);}return passiveMixer.process(a-dc[0],b-dc[1],dt,b1,t1,c.bass2,c.treble2,c,midBoost);}
  // Approved moderate Early Tight and separate passive compensation (Trial 7).
