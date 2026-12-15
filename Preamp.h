@@ -400,14 +400,15 @@ struct AC50EQ {
 };
 // AC50-specific coupling and volume network. Backward Euler, explicit source and shunt loads.
 struct AC50Link {
- double charge=0,brightCharge=0,peakCharge=0,gridHistory=0,upBrightCharge=0;bool ready=false;
- double process(double in,double dt,double cap,double pos,double bright,double series,double shunt,double gridLeak,double cath,double peaker=0.,double potR=470000.,double sourceR=38000.,double miller=153e-12,double upPos=-1.,double upBright=0.,double trackShunt=0.){
+ double charge=0,brightCharge=0,peakCharge=0,gridHistory=0,upBrightCharge=0,edgeCharge=0;bool ready=false;
+ double process(double in,double dt,double cap,double pos,double bright,double series,double shunt,double gridLeak,double cath,double peaker=0.,double potR=470000.,double sourceR=38000.,double miller=153e-12,double upPos=-1.,double upBright=0.,double trackShunt=0.,double edgeR=0.,double edgeC=0.,double gridStop=33000.){
  if(!ready){charge=in;ready=true;}
  // Source -> coupling cap -> source resistance -> series resistor (peaker)
  // -> volume upper leg (bright cap) -> grid, lower pot and grid leak.
  double gc=cap/dt,gp=peaker/dt,gb=bright/dt;
  double gs=1./std::max(1.,sourceR),gr=1./std::max(1.,series),gt=1./std::max(1.,potR*(1-pos));
- double gl=1./std::max(1.,potR*pos)+1./gridLeak+(shunt>0?1./shunt:0.);
+ const double geCap=edgeC>0.?1./(std::max(1.,edgeR)+dt/edgeC):0.;
+ double gl=1./std::max(1.,potR*pos)+1./gridLeak+(shunt>0?1./shunt:0.)+geCap;
  // Reduce series companion branches to equivalent Norton source.
  double z0=1./gc,z1=1./gs,z2=1./(gr+gp),z3=1./(gt+gb);
  double emf=in-charge-gp*peakCharge*z2-gb*brightCharge*z3;
@@ -419,15 +420,15 @@ struct AC50Link {
  const double z=z0+z1+z2, e=in-charge-gp*peakCharge*z2;
  const double zt=1./(1./z+1./trackShunt), et=e*zt/z;
  const double g=1./(zt+z3), drive=g*(et-gb*brightCharge*z3);
- const double stop=33000.,gw=g+gl,ge=1./(stop+1./gw),cm=miller/dt,rhs=ge*drive/gw+cm*gridHistory,den=ge+cm,threshold=cath+.5;
+ const double stop=gridStop,gw=g+gl,ge=1./(stop+1./gw),cm=miller/dt,rhs=ge*drive/gw+cm*gridHistory,den=ge+cm,threshold=cath+.5;
  double v=rhs/den;
  if(v>threshold){double lo=threshold,hi=v;for(int j=0;j<16;++j){double u=std::max(0.,v-threshold),root=std::sqrt(u),f=den*v+u*root/102000.-rhs;if(std::abs(f)<1e-11)break;if(f>0)hi=v;else lo=v;double next=v-f/(den+1.5*root/102000.);v=next>lo&&next<hi?next:(lo+hi)*.5;}}
  const double w=(drive+v/stop)/(gw+1./stop),i=g*(et-gb*brightCharge*z3-w),top=et-i*zt,inputI=(e-top)/z;
  charge+=inputI*z0;peakCharge=(inputI+gp*peakCharge)*z2;brightCharge=(i+gb*brightCharge)*z3;gridHistory=v;return v;
  }
- double g=1./((upPos>=0.?1./(1./zup+gu):z0+z1)+z2+z3),drive=g*emf;
+ double g=1./((upPos>=0.?1./(1./zup+gu):z0+z1)+z2+z3),drive=g*emf+geCap*edgeCharge;
  // Separate wiper and grid nodes; provisional nonlinear grid current.
- const double stop=33000., gw=g+gl, vw=drive/gw;
+ const double stop=gridStop, gw=g+gl, vw=drive/gw;
  const double ge=1./(stop+1./gw), cm=miller/dt;
  const double rhs=ge*vw+cm*gridHistory, den=ge+cm, threshold=cath+.5;
  double v=rhs/den;
@@ -443,6 +444,7 @@ struct AC50Link {
    }
  }
  const double w=(drive+v/stop)/(gw+1./stop);
+ if(edgeC>0.)edgeCharge+=geCap*(w-edgeCharge)*dt/edgeC;
  double i=g*(emf-w);double inputI=i;if(upPos>=0.){double wu=eu-i/(1./zup+gu);inputI=(eup-wu)/zup;upBrightCharge=(inputI+(upBright/dt)*upBrightCharge)*zu;}charge+=inputI*z0;peakCharge=(i+gp*peakCharge)*z2;brightCharge=(i+gb*brightCharge)*z3;gridHistory=v;return v;
  }
 };
@@ -577,15 +579,16 @@ struct AC50Preamp {
   const double a=std::max(50.,boutiqueHT.voltage[2]),b=std::max(50.,boutiqueHT.voltage[1]),d=std::max(50.,boutiqueHT.voltage[0]);
   if(hot){
    double p=s[0].process(input,a,dt,1500.,25e-6,false,false,220000.);
-   double g=links[0].process(p,dt,22e-9,g1,1.5e-9,0.,0.,1e6,s[1].cath,0.,250000.,38000.,153e-12,-1.,0.,470000.);
-   p=s[1].process(g,b,dt,1500.,0.,false,false,220000.);
-   g=links[1].process(p,dt,10e-9,audioPot(c.strayEdge),0.,0.,0.,1e6,s[2].cath,0.,1e6);
-   p=s[2].process(g,b,dt,1500.,25e-6,false,false,100000.);
-   g=links[2].process(p,dt,22e-9,c.strayLevel,0.,0.,0.,1e6,s[3].cath,0.,1e6);
-   double f=s[3].process(g,d,dt,1500.,0.,true,true,100000.,56000.,0.,0.,0.,true);
+   double g=links[0].process(p,dt,1.5e-9,g1,1.5e-9,0.,0.,1e6,s[1].cath,0.,250000.,38000.,153e-12,-1.,0.,470000.);
+   p=s[1].process(g,b,dt,1500.,.1e-6,false,false,220000.);
+   // Edge is a capacitor and rheostat to ground, not another volume pot.
+   g=links[1].process(p,dt,22e-9,1.,0.,470000.,0.,470000.,s[2].cath,0.,1e12,38000.,153e-12,-1.,0.,0.,1e6*audioPot(c.strayEdge),10e-9,150000.);
+   p=s[2].process(g,b,dt,1500.,1e-6,false,false,100000.);
+   g=links[2].process(p,dt,10e-9,c.strayLevel,0.,470000.,270000.,1e6,s[3].cath,0.,1e6,38000.,153e-12,-1.,0.,0.,0.,0.,150000.);
+   double f=s[3].process(g,d,dt,1000.,0.,true,true,100000.,56000.,0.,0.,0.,true);
    if(dc[0]==0.)dc[0]=f;dc[0]+=dt/(.022+dt)*(f-dc[0]);
    double normal=s[4].process(input,a,dt,1500.,25e-6,false,false,220000.);
-   strayNormal=normalOut.process(normal,dt,10e-9,g2,1e6,38000.,180e-12,1e6);
+   strayNormal=normalOut.process(normal,dt,1.5e-9,audioPot(g2),1e6,38000.,180e-12,1e6);
    return eq[0].process(f-dc[0],dt,b1,t1,1,3,5,22e-9,100000.,0.,0,c.masterBypass?-1.:c.masterPosition);
   }
   double p=s[0].process(input,a,dt,1500.,25e-6,false,false,440000.);
