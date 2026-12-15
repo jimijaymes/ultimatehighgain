@@ -506,7 +506,7 @@ struct AC50PassiveMixer {
 struct AC50Preamp {
  AC50PassiveMixer passiveMixer;
  SupplyNetwork<2> normalHT; SupplyNetwork<1> brilliantHT;
- std::array<AC50Triode,5> s{};std::array<AC50Link,5> links{};std::array<AC50EQ,2> eq{};double dc[2]{},mixDC=0,extraPlate=0;bool satActive=true;int midActive=0;int active=-1,order=-1,solver=-1;
+ std::array<AC50Triode,5> s{};std::array<AC50Link,5> links{};std::array<AC50EQ,2> eq{};double dc[2]{},mixDC=0,extraPlate=0,strayNormal=0;bool satActive=true;int midActive=0;int active=-1,order=-1,solver=-1;
  double process(double input,double supply,double dt,double g1,double g2,double b1,double t1,const AC50Controls& c,bool eco,int korenMask=0,int midBoost=0){
  (void)eco;if(active!=c.architecture||order!=c.order||solver!=c.solver||(c.architecture==2&&(satActive!=c.saturate||midActive!=c.lowMidDrive))){*this=AC50Preamp{};active=c.architecture;order=c.order;solver=c.solver;satActive=c.saturate;midActive=c.lowMidDrive;}
  for(int j=0;j<5;++j)s[j].useKoren=(korenMask&(1<<j))!=0;
@@ -548,7 +548,7 @@ struct AC50Preamp {
  double normal=s[4].process(input,rail1,dt,1500.,25e-6,false,false,220000.);
  normal=links[4].process(normal,dt,10e-9,audioPot(g2),180e-12,0.,0.,1e6,0.,0.,1e6,38000.,0.);
  // Differential-input approximation pending dual-grid PI solver.
- return high-normal;
+ strayNormal=normal;return high;
  }
  if(boutique){s[0].useKoren=s[2].useKoren=true;double p=s[0].process(input,rail1,dt,1500.,25e-6,false,false,440000.);double g=links[0].process(p,dt,560e-12,audioPot(g1),180e-12,0.,0.,1e6,s[2].cath,0.,500000.,38000.);double f=s[2].process(g,rail2,dt,1500.,25e-6,true,true,100000.,56000.,0.,0.,0.,true);if(dc[0]==0.)dc[0]=f;dc[0]+=dt/(.022+dt)*(f-dc[0]);return eq[0].process(f-dc[0],dt,b1,t1,2,2,4,12e-9,100000.,220000.,0,c.masterBypass?-1.:c.masterPosition);}
  if(c.architecture==0){double a=inputStage(0,0,input),b=inputStage(1,1,input);a=driver(2,link(0,a,c.brilliance?500e-12:22e-9,g1,caps[c.bright[0]],0,0,1e6,2));b=driver(3,link(1,b,500e-12,g2,caps[c.bright[1]],0,0,1e6,3));for(int n=0;n<2;++n){double v=n?b:a;if(dc[n]==0)dc[n]=v;dc[n]+=dt/(.022+dt)*(v-dc[n]);}return passiveMixer.process(a-dc[0],b-dc[1],dt,b1,t1,c.bass2,c.treble2,c,midBoost);}
