@@ -1,0 +1,23 @@
+name: Diamond revised Turbo gain matrix
+on:
+  push:
+    branches: [trial/diamond-turbo-boost]
+    paths: [diamond_turbo_boost_audit.cpp, Preamp.h, .github/workflows/diamond-turbo-boost.yml]
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 diamond_turbo_boost_audit.cpp -o "$RUNNER_TEMP/diamond_turbo_boost_audit"
+      - run: |
+          set -o pipefail
+          "$RUNNER_TEMP/diamond_turbo_boost_audit" ${{ matrix.variant }} | tee turbo-boost-${{ matrix.variant }}.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: turbo-boost-${{ matrix.variant }}
+          path: turbo-boost-${{ matrix.variant }}.csv
