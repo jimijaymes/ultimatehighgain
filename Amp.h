@@ -530,7 +530,8 @@ template<bool LightSolver> struct EngineImpl {
  const double low=lp(v,economyLow,m==PowerModel::BritishDiamond30?65.:35.,dt);
  const double ac=v-low;
  // Approximate class-AB full drive: differential grid peak ~= twice idle bias.
- const double watts=m==PowerModel::AmericanTight?(active==Tube::EL34?100.:120.):m==PowerModel::BritishDiamond30?30.:m==PowerModel::AmericanDiamondMini?25.:m==PowerModel::BritishDiamond50?50.:100.;
+ // Common Economy monitoring reference, independent of nominal amplifier wattage.
+ const double watts=50.;
  const double gridPeak=2*std::max(5.,std::abs(bias));
  const double drive=ac*(std::sqrt(2*q.load*watts)/gridPeak)*(1+damping);
  constexpr double L=.018,w=6.283185307*95.;
