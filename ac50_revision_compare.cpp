@@ -12,7 +12,7 @@ int main(int argc,char**argv){
  int arch=argc>4?atoi(argv[4]):2,sat=argc>5?atoi(argv[5]):1,modern=argc>6?atoi(argv[6]):0; int fs=48000; constexpr double tau=6.283185307179586;
  std::cout<<std::setprecision(10)<<"architecture,saturate,modern,pre,power,mode,voice,stage,trial,hz,input,gain,gain2,master,bass,mid,treble,presence,resonance,load,rate,fund,thd,watts,pre_rms,pi_rms,grid1_min,grid1_max,bias,supply,screen,ns_sample,feedback_calls,exhausted,finite\n";
  auto run=[&](int voice,int stage,unsigned trial,int hz,double input,std::array<double,7> c,int load,double resonance=.5){
- uhg::Engine e;auto &a=e.controls;a.linkPower=false;a.preamp=static_cast<uhg::PreampModel>(p);a.power=static_cast<uhg::PowerModel>(m);a.eco=mode==2;a.light=mode==1;a.powerOnly=stage==1;a.benchDirect=stage==1&&mode!=2;a.benchResistive=load==1;a.powerTrial=trial;a.gain=c[0];a.joseGain2=c[1];a.master=c[2];a.bass=c[3];a.mid=c[4];a.treble=c[5];a.presence=c[6];a.resonance=resonance;a.ac50.architecture=arch;a.ac50.saturate=sat!=0;a.ac50.turbo=sat==2;a.ac50Modern=modern==3;a.ac50ValveRect=modern==0;a.ac50Paraphase=modern==1;a.ac50.bass2=.5;a.ac50.treble2=.5;
+ uhg::Engine e;auto &a=e.controls;a.linkPower=false;a.preamp=static_cast<uhg::PreampModel>(p);a.power=static_cast<uhg::PowerModel>(m);a.eco=mode==2;a.light=mode==1;a.powerOnly=stage==1;a.benchDirect=stage==1&&mode!=2;a.benchResistive=load==1;a.powerTrial=trial;a.gain=c[0];a.joseGain2=c[1];a.master=c[2];a.bass=c[3];a.mid=c[4];a.treble=c[5];a.presence=c[6];a.resonance=resonance;a.ac50.masterBypass=true;a.ac50.architecture=arch;a.ac50.saturate=sat!=0;a.ac50.turbo=sat==2;a.ac50Modern=modern==3;a.ac50ValveRect=modern==0;a.ac50Paraphase=modern==1;a.ac50.bass2=.5;a.ac50.treble2=.5;
  if(p==9)a.rectoVoice=static_cast<uhg::RectoVoice>(voice);if(p==10)a.evhVoice=static_cast<uhg::EVHVoice>(voice);
  e.prepare(fs);int cycle=fs/std::gcd(fs,hz),n=cycle*std::max(1,fs/(20*cycle)),warm=cycle*std::max(1,fs*2/cycle);
  std::vector<double> x(n),y(n),v(n),pre(n),pi(n);for(int i=0;i<n;++i)x[i]=input*std::sin(tau*hz*i/fs)/5.493063;
@@ -25,5 +25,5 @@ int main(int argc,char**argv){
  auto rms=[](const std::vector<double>& z){double s=0;for(double x:z)s+=x*x;return sqrt(s/z.size());};double mean=std::accumulate(v.begin(),v.end(),0.)/n;double watts=0;for(double z:v)watts+=(z-mean)*(z-mean);watts/=n*e.circuit.load;
  std::cout<<arch<<','<<sat<<','<<modern<<','<<p<<','<<m<<','<<mode<<','<<voice<<','<<stage<<','<<trial<<','<<hz<<','<<input;for(double z:c)std::cout<<','<<z;std::cout<<','<<resonance<<','<<load<<','<<fs<<','<<fund<<','<<sqrt(harm)/std::max(1e-15,fund)<<','<<(stage!=2&&load==1&&mode!=2?watts:-1)<<','<<rms(pre)<<','<<rms(pi)<<','<<lo<<','<<hi<<','<<e.bias<<','<<e.supply<<','<<e.screen<<','<<ns<<','<<e.auditFeedbackCalls-calls<<','<<e.auditFeedbackExhausted-ex<<','<<finite<<'\n';
  };
- for(double master:{.25,.5,1.})for(double in:{.025,.1,.4,.775})for(int hz:{80,160,320,640,1000,2000,4000,8000})run(0,0,0,hz,in,{0.,.4,master,.5,.5,.5,.5},0);
+ for(double master:{1.})for(double in:{.025,.1,.4,.775})for(int hz:{80,160,320,640,1000,2000,4000,8000})run(0,0,0,hz,in,{0.,.4,master,.5,.5,.5,.5},0);
 }
