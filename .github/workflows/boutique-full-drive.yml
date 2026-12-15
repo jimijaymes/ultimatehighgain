@@ -1,0 +1,19 @@
+name: Boutique and Diamond full drive comparison
+on:
+  push:
+    branches: [trial/boutique-diamond-full-drive]
+    paths: [boutique_full_drive_audit.cpp, .github/workflows/boutique-full-drive.yml]
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 boutique_full_drive_audit.cpp -o "$RUNNER_TEMP/boutique_full_drive_audit"
+      - run: |
+          set -o pipefail
+          "$RUNNER_TEMP/boutique_full_drive_audit" | tee full-drive.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-drive
+          path: full-drive.csv
