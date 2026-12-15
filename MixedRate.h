@@ -4,8 +4,6 @@
 #include <algorithm>
 #include <thread>
 #include <atomic>
-#include <condition_variable>
-#include <mutex>
 #include <array>
 #include <chrono>
 namespace uhg::processing {
@@ -33,11 +31,11 @@ struct Resampler {
   template<class F> void down(double x,double y,F emit){if(iir)emit(.5*(branch(x,true)+branch(y,false)));else fir.down(x,y,emit);}
 };
 template<class E> struct Split {
-  E pre,power; std::thread worker; std::mutex mutex; std::condition_variable cv; bool quit=false, pending=false; std::atomic<int> ready{0}; const float* input=nullptr; int count=0, filter=0; std::vector<double> volts;
+  E pre,power; std::thread worker; std::atomic<bool> quit{false}, pending{false}; std::atomic<int> ready{0}; const float* input=nullptr; int count=0, filter=0; std::vector<double> volts;
  ~Split(){stopBuffered();stop();}
- void stop(){if(worker.joinable()){{std::lock_guard<std::mutex> l(mutex);quit=true;}cv.notify_one();worker.join();}quit=false;pending=false;}
- void start(int capacity){stop();volts.resize(size_t(capacity)*16);worker=std::thread([this]{for(;;){std::unique_lock<std::mutex> l(mutex);cv.wait(l,[this]{return quit||pending;});if(quit)return;pending=false;l.unlock();aaTrial=filter;for(int i=0;i<count;++i){first(input[i],&volts[size_t(i)*16]);ready.store(i+1,std::memory_order_release);}aaTrial=0;}});}
- bool parallel(float* x,int n,int aa){if(!worker.joinable()||size_t(n)*16>volts.size())return false;{std::lock_guard<std::mutex> l(mutex);input=x;count=n;filter=aa;ready.store(0,std::memory_order_relaxed);pending=true;}cv.notify_one();for(int i=0;i<n;++i){while(ready.load(std::memory_order_acquire)<=i)std::this_thread::yield();double y=second(&volts[size_t(i)*16]);x[i]=std::isfinite(y)?float(y):0.f;}return true;}
+ void stop(){if(worker.joinable()){quit.store(true,std::memory_order_release);worker.join();}quit.store(false,std::memory_order_relaxed);pending.store(false,std::memory_order_relaxed);}
+ void start(int capacity){stop();volts.resize(size_t(capacity)*16);worker=std::thread([this]{for(;;){if(quit.load(std::memory_order_acquire))return;if(!pending.exchange(false,std::memory_order_acquire)){std::this_thread::yield();continue;}aaTrial=filter;for(int i=0;i<count;++i){first(input[i],&volts[size_t(i)*16]);ready.store(i+1,std::memory_order_release);}aaTrial=0;}});}
+ bool parallel(float* x,int n,int aa){if(!worker.joinable()||size_t(n)*16>volts.size())return false;input=x;count=n;filter=aa;ready.store(0,std::memory_order_relaxed);pending.store(true,std::memory_order_release);for(int i=0;i<n;++i){while(ready.load(std::memory_order_acquire)<=i)std::this_thread::yield();double y=second(&volts[size_t(i)*16]);x[i]=std::isfinite(y)?float(y):0.f;}return true;}
  using Control=decltype(pre.controls);
  struct Job {std::vector<float> in,out;std::vector<double> voltage;Control controls;int n=0,aa=0;};
  std::array<Job,32> jobs; std::thread preWorker,powerWorker; std::atomic<bool> ending{false};std::atomic<unsigned long long> submitted{0},preDone{0},powerDone{0};unsigned long long consumed=0;int capacity=0;std::atomic<unsigned long long> underruns{0};
