@@ -1,0 +1,24 @@
+name: EL84 and feedback isolation
+on:
+  push:
+    paths:
+      - '.github/workflows/el84-feedback.yml'
+      - 'el84_feedback_audit.cpp'
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 el84_feedback_audit.cpp -o "$RUNNER_TEMP/el84_feedback"
+      - run: |
+          "$RUNNER_TEMP/el84_feedback" ${{ matrix.model }} > feedback.csv
+          cat feedback.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: feedback-${{ matrix.model }}
+          path: feedback.csv
