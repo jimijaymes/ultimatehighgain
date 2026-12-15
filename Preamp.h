@@ -394,7 +394,7 @@ struct AC50EQ {
   for(int k=0;k<6;++k){int p=k;for(int j=k+1;j<6;++j)if(std::abs(a[j][k])>std::abs(a[p][k]))p=j;for(int j=k;j<7;++j)std::swap(a[k][j],a[p][j]);double d=a[k][k];if(std::abs(d)<1e-15)return 0.;if(replay){swaps[k]=p;divisors[k]=d;}for(int j=k;j<7;++j)a[k][j]/=d;for(int i=0;i<6;++i)if(i!=k){double f=a[i][k];if(replay)factors[k][i]=f;for(int j=k;j<7;++j)a[i][j]-=f*a[k][j];}}
   if(replay){std::copy(key,key+10,eliminationKey);eliminationReady=true;}
  }
- {double z=dt/trebleCap;h[0]+=(a[1][6]-a[5][6]-h[0])*z/(68000.+z);}h[1]=a[0][6]-a[2][6];h[2]=a[0][6]-a[3][6];return a[4][6]*outputLoad/(outputLoad+outputSeries)*masterRatio;
+ {double z=dt/trebleCap;h[0]+=(a[1][6]-a[5][6]-h[0])*z/((mode==4?0.:68000.)+z);}h[1]=a[0][6]-a[2][6];h[2]=a[0][6]-a[3][6];return a[4][6]*outputLoad/(outputLoad+outputSeries)*masterRatio;
  }
 };
 // AC50-specific coupling and volume network. Backward Euler, explicit source and shunt loads.
