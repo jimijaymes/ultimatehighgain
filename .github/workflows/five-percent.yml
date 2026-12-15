@@ -1,0 +1,24 @@
+name: 5 percent THD crossing audit
+on:
+  push:
+    paths:
+      - '.github/workflows/five-percent.yml'
+      - 'five_percent_audit_audit.cpp'
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 five_percent_audit_audit.cpp -o "$RUNNER_TEMP/five_percent_audit"
+      - run: |
+          "$RUNNER_TEMP/five_percent_audit" ${{ matrix.model }} > feedback.csv
+          cat feedback.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: five-percent-${{ matrix.model }}
+          path: feedback.csv
