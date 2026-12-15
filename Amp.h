@@ -164,9 +164,9 @@ template<bool LightSolver> struct EngineImpl {
  double stockB() const {return controls.stockHT==2?380.:470.;}
  double stockPreampCurrent() const {if(controls.vintage.enabled)return vintagePreamp.current+vintagePreamp.driver.current+vintagePreamp.tri[0].current+vintagePreamp.tri[1].current;return preamp.godzillaFollowerCurrent+preamp.stages[0].lastCurrent+preamp.stages[1].lastCurrent+preamp.stages[2].lastCurrent+((controls.preamp==PreampModel::BritishGold&&controls.joseArchitecture==BritishGoldArchitecture::Jose&&controls.joseAdd)?preamp.stages[3].lastCurrent:0.);}
  double preampSupply() const {
- // OS/072 nominal AC50 preamp HT: driver 390 V, input 300 V (ratio in AC50Preamp).
+ // OS/072 post-choke upstream HT; AC50Preamp solves downstream RC branches.
  // Applies independently of linked power selection, including preamp-only and mixed-rate paths.
- if(controls.preamp==PreampModel::BritishDiamond)return 390.;
+ if(controls.preamp==PreampModel::BritishDiamond)return 460.;
  if(stockVoice()&&controls.stockHT!=0){
   if(controls.linkPower&&selectedPower()==PowerModel::BritishGold&&activeStockHT==controls.stockHT&&piSupplyNode>0.)return piSupplyNode;
   return std::max(50.,(stockB()-10.)*(controls.spongy?.85:1.)-(controls.tubeRect?20.:0.)-10000.*(.002+stockPreampCurrent()));
