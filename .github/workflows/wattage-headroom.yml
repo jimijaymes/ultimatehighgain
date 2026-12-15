@@ -1,0 +1,24 @@
+name: Wattage headroom comparison
+on:
+  push:
+    paths:
+      - '.github/workflows/wattage-headroom.yml'
+      - 'wattage_headroom_audit.cpp'
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0, 1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 wattage_headroom_audit.cpp -o "$RUNNER_TEMP/wattage_audit"
+      - run: |
+          "$RUNNER_TEMP/wattage_audit" ${{ matrix.model }} > comparison.csv
+          cat comparison.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wattage-${{ matrix.model }}
+          path: comparison.csv
