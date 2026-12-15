@@ -1,0 +1,43 @@
+name: Realtime callback regression
+on:
+  push:
+    branches: [trial/realtime-callback-safety]
+  workflow_dispatch:
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git fetch origin main
+          git worktree add --detach "$RUNNER_TEMP/base" 4a479f1c8e1142e78bcc5e6ee80717bb86b1e723
+          cp realtime_callback_parity.cpp "$RUNNER_TEMP/base/"
+          g++ -std=c++17 -O3 -pthread realtime_callback_parity.cpp -o "$RUNNER_TEMP/trial"
+          (cd "$RUNNER_TEMP/base" && g++ -std=c++17 -O3 -pthread realtime_callback_parity.cpp -o "$RUNNER_TEMP/base-test")
+          "$RUNNER_TEMP/base-test" > base.samples 2> base-timing.csv
+          "$RUNNER_TEMP/trial" > trial.samples 2> trial-timing.csv
+          cmp base.samples trial.samples
+          echo "Sample parity passed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: callback-parity
+          path: |
+            base-timing.csv
+            trial-timing.csv
+  integration:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [diamond_boutique_integration_audit, diamond_boutique_routing_audit]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -o pipefail
+          g++ -std=c++17 -O3 -pthread ${{ matrix.source }}.cpp -o "$RUNNER_TEMP/callback-audit"
+          "$RUNNER_TEMP/callback-audit" | tee results.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.source }}
+          path: results.csv

@@ -4,8 +4,6 @@
 #include <algorithm>
 #include <thread>
 #include <atomic>
-#include <condition_variable>
-#include <mutex>
 #include <array>
 #include <chrono>
 namespace uhg::processing {
@@ -16,13 +14,13 @@ struct FIR {
   double tick(double x){z[pos]=x;double y=0;size_t j=pos;for(double v:h){y+=v*z[j];j=j?j-1:z.size()-1;}pos=(pos+1)%z.size();return y;}
 };
 struct Half {
-  FIR f{2}; double z[129]{},mirror[258]{}; int pos=0;
+  std::array<double,129> h{}; double z[129]{},mirror[258]{}; int pos=0;
   bool mirrorValid=false;
   void put(double x){z[pos]=x;if(stageOptTrial&4){if(!mirrorValid){std::copy(z,z+129,mirror);std::copy(z,z+129,mirror+129);mirrorValid=true;}else mirror[pos]=mirror[pos+129]=x;}else mirrorValid=false;}
-  Half(){double sum=0;for(int i=-64;i<=64;++i){double w=.42+.5*cos(pi*i/64)+.08*cos(2*pi*i/64);f.h[i+64]=(i?sin(pi*i/2)/(pi*i):.5)*w;sum+=f.h[i+64];}for(auto &v:f.h)v/=sum;}
-  double oddSum() const {double y=0;if(stageOptTrial&4){const double* v=mirror+pos+129;for(int k=1;k<129;k+=2)y+=f.h[k]*v[-k];}else if(realtimeOptTrial&8){int j=pos-1;if(j<0)j+=129;for(int k=1;k<129;k+=2){y+=f.h[k]*z[j];j-=2;if(j<0)j+=129;}}else for(int k=1;k<129;k+=2)y+=f.h[k]*z[(pos-k+129)%129];return y;}
-  double push(double x,bool output){put(x);double y=0;if(output){y=oddSum();y+=f.h[64]*z[(pos-64+129)%129];}pos=(pos+1)%129;return y;}
-  template<class F> void up(double x,F emit){put(2*x);double a=f.h[64]*z[(pos-64+129)%129];pos=(pos+1)%129;put(0.);double b=oddSum();pos=(pos+1)%129;emit(a);emit(b);}
+  Half(){double sum=0;for(int i=-64;i<=64;++i){double w=.42+.5*cos(pi*i/64)+.08*cos(2*pi*i/64);h[i+64]=(i?sin(pi*i/2)/(pi*i):.5)*w;sum+=h[i+64];}for(auto &v:h)v/=sum;}
+  double oddSum() const {double y=0;if(stageOptTrial&4){const double* v=mirror+pos+129;for(int k=1;k<129;k+=2)y+=h[k]*v[-k];}else if(realtimeOptTrial&8){int j=pos-1;if(j<0)j+=129;for(int k=1;k<129;k+=2){y+=h[k]*z[j];j-=2;if(j<0)j+=129;}}else for(int k=1;k<129;k+=2)y+=h[k]*z[(pos-k+129)%129];return y;}
+  double push(double x,bool output){put(x);double y=0;if(output){y=oddSum();y+=h[64]*z[(pos-64+129)%129];}pos=(pos+1)%129;return y;}
+  template<class F> void up(double x,F emit){put(2*x);double a=h[64]*z[(pos-64+129)%129];pos=(pos+1)%129;put(0.);double b=oddSum();pos=(pos+1)%129;emit(a);emit(b);}
   template<class F> void down(double a,double b,F emit){push(a,false);emit(push(b,true));}
 };
 struct AP {double x=0,y=0;double tick(double v,double a){double o=a*(v-y)+x;x=v;y=o;return o;}};
@@ -33,19 +31,20 @@ struct Resampler {
   template<class F> void down(double x,double y,F emit){if(iir)emit(.5*(branch(x,true)+branch(y,false)));else fir.down(x,y,emit);}
 };
 template<class E> struct Split {
-  E pre,power; std::thread worker; std::mutex mutex; std::condition_variable cv; bool quit=false, pending=false; std::atomic<int> ready{0}; const float* input=nullptr; int count=0, filter=0; std::vector<double> volts;
+  E pre,power; std::thread worker; std::atomic<bool> quit{false}, pending{false}; std::atomic<int> ready{0}; const float* input=nullptr; int count=0, filter=0; std::vector<double> volts;
  ~Split(){stopBuffered();stop();}
- void stop(){if(worker.joinable()){{std::lock_guard<std::mutex> l(mutex);quit=true;}cv.notify_one();worker.join();}quit=false;pending=false;}
- void start(int capacity){stop();volts.resize(size_t(capacity)*16);worker=std::thread([this]{for(;;){std::unique_lock<std::mutex> l(mutex);cv.wait(l,[this]{return quit||pending;});if(quit)return;pending=false;l.unlock();aaTrial=filter;for(int i=0;i<count;++i){first(input[i],&volts[size_t(i)*16]);ready.store(i+1,std::memory_order_release);}aaTrial=0;}});}
- bool parallel(float* x,int n,int aa){if(!worker.joinable()||size_t(n)*16>volts.size())return false;{std::lock_guard<std::mutex> l(mutex);input=x;count=n;filter=aa;ready.store(0,std::memory_order_relaxed);pending=true;}cv.notify_one();for(int i=0;i<n;++i){while(ready.load(std::memory_order_acquire)<=i)std::this_thread::yield();double y=second(&volts[size_t(i)*16]);x[i]=std::isfinite(y)?float(y):0.f;}return true;}
+ void stop(){if(worker.joinable()){quit.store(true,std::memory_order_release);worker.join();}quit.store(false,std::memory_order_relaxed);pending.store(false,std::memory_order_relaxed);}
+ void start(int capacity){stop();volts.resize(size_t(capacity)*16);worker=std::thread([this]{for(;;){if(quit.load(std::memory_order_acquire))return;if(!pending.exchange(false,std::memory_order_acquire)){std::this_thread::yield();continue;}aaTrial=filter;for(int i=0;i<count;++i){first(input[i],&volts[size_t(i)*16]);ready.store(i+1,std::memory_order_release);}aaTrial=0;}});}
+ bool parallel(float* x,int n,int aa){if(!worker.joinable()||size_t(n)*16>volts.size())return false;input=x;count=n;filter=aa;ready.store(0,std::memory_order_relaxed);pending.store(true,std::memory_order_release);for(int i=0;i<n;++i){while(ready.load(std::memory_order_acquire)<=i)std::this_thread::yield();double y=second(&volts[size_t(i)*16]);x[i]=std::isfinite(y)?float(y):0.f;}return true;}
  using Control=decltype(pre.controls);
  struct Job {std::vector<float> in,out;std::vector<double> voltage;Control controls;int n=0,aa=0;};
  std::array<Job,32> jobs; std::thread preWorker,powerWorker; std::atomic<bool> ending{false};std::atomic<unsigned long long> submitted{0},preDone{0},powerDone{0};unsigned long long consumed=0;int capacity=0;std::atomic<unsigned long long> underruns{0};
  void stopBuffered(){ending.store(true);if(preWorker.joinable())preWorker.join();if(powerWorker.joinable())powerWorker.join();}
- void startBuffered(int cap){stopBuffered();capacity=cap;for(auto& j:jobs){j.in.resize(cap);j.out.resize(cap);j.voltage.resize(size_t(cap)*16);}submitted=preDone=powerDone=0;consumed=0;ending=false;
+ void reserveBuffered(int cap){for(auto& j:jobs){j.in.resize(cap);j.out.resize(cap);j.voltage.resize(size_t(cap)*16);}}
+ void startBuffered(int cap){stopBuffered();if(cap<=0||size_t(cap)>jobs[0].in.size())return;capacity=cap;submitted=preDone=powerDone=0;consumed=0;ending=false;
  preWorker=std::thread([this]{unsigned long long k=0;while(!ending.load()){if(k>=submitted.load(std::memory_order_acquire)){std::this_thread::sleep_for(std::chrono::microseconds(50));continue;}auto& j=jobs[k%32];pre.controls=j.controls;aaTrial=j.aa;for(int i=0;i<j.n;++i)first(j.in[i],&j.voltage[size_t(i)*16]);aaTrial=0;preDone.store(++k,std::memory_order_release);}});
  powerWorker=std::thread([this]{unsigned long long k=0;while(!ending.load()){if(k>=preDone.load(std::memory_order_acquire)){std::this_thread::sleep_for(std::chrono::microseconds(50));continue;}auto& j=jobs[k%32];power.controls=j.controls;for(int i=0;i<j.n;++i){double y=second(&j.voltage[size_t(i)*16]);j.out[i]=std::isfinite(y)?float(y):0.f;}powerDone.store(++k,std::memory_order_release);}});}
- bool buffered(float* x,int n,int aa,int delay,const Control& c){if(n!=capacity||!preWorker.joinable())return false;auto k=submitted.load(std::memory_order_relaxed);if(k-consumed>=32){++underruns;std::fill(x,x+n,0.f);return true;}auto& j=jobs[k%32];std::copy(x,x+n,j.in.begin());j.n=n;j.aa=aa;j.controls=c;submitted.store(k+1,std::memory_order_release);if(k<(unsigned)delay){std::fill(x,x+n,0.f);return true;}auto target=k-delay;if(powerDone.load(std::memory_order_acquire)>target){std::copy_n(jobs[target%32].out.begin(),n,x);consumed=target+1;}else{++underruns;std::fill(x,x+n,0.f);}return true;}
+ bool buffered(float* x,int n,int aa,int delay,const Control& c){if(n!=capacity||!preWorker.joinable())return false;auto k=submitted.load(std::memory_order_relaxed);if(k-consumed>=32){const auto done=powerDone.load(std::memory_order_acquire);if(done>consumed)consumed=done;if(k-consumed>=32){++underruns;std::fill(x,x+n,0.f);return true;}}auto& j=jobs[k%32];std::copy(x,x+n,j.in.begin());j.n=n;j.aa=aa;j.controls=c;submitted.store(k+1,std::memory_order_release);if(k<(unsigned)delay){std::fill(x,x+n,0.f);return true;}auto target=k-delay;if(target>=consumed&&powerDone.load(std::memory_order_acquire)>target){std::copy_n(jobs[target%32].out.begin(),n,x);consumed=target+1;}else{++underruns;std::fill(x,x+n,0.f);}return true;}
  Resampler up[3],mid[3],midSecond[3],out[3]; int pf,wf; double dc=0,alpha;
   Split()=default;
  void prepare(double rate,int p,int w,bool iir){pf=p;wf=w;alpha=1-exp(-2*pi*8/rate);dc=0;for(int j=0;j<3;++j){up[j]=Resampler{};mid[j]=Resampler{};midSecond[j]=Resampler{};out[j]=Resampler{};up[j].iir=mid[j].iir=midSecond[j].iir=out[j].iir=iir;}pre.prepare(rate*pf);power.prepare(rate*wf);}

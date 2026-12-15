@@ -1,0 +1,15 @@
+name: Test executable preflight
+on:
+  push:
+    branches: [trial/realtime-callback-safety]
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          git fetch origin main
+          python3 tools/check_test_executables.py origin/main
