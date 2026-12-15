@@ -9,7 +9,9 @@ auto s=std::make_unique<processing::Split<Engine>>();
 s->pre.controls.preamp=s->power.controls.preamp=static_cast<PreampModel>(model);
 s->pre.controls.ac50.architecture=s->power.controls.ac50.architecture=arch;
 s->prepare(48000,2,1,false);
+s->start(block);
 double sum=0,ss=0,peak=0; auto begin=std::chrono::steady_clock::now();double worst=0;
-for(int b=0;b<32;++b){auto t=std::chrono::steady_clock::now();for(int i=0;i<block;++i){double v[16]{};s->first(.018*sin(6.283185307179586*1000*(b*block+i)/48000),v);double y=s->second(v);if(!std::isfinite(y))return 1;sum+=y;ss+=y*y;peak=std::max(peak,std::abs(y));std::cout<<std::setprecision(17)<<y<<'\n';}worst=std::max(worst,std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-t).count());}
+std::vector<float> x(block);
+for(int b=0;b<32;++b){for(int i=0;i<block;++i)x[i]=float(.018*sin(6.283185307179586*1000*(b*block+i)/48000));auto t=std::chrono::steady_clock::now();if(!s->parallel(x.data(),block,0))return 2;worst=std::max(worst,std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-t).count());for(double y:x){if(!std::isfinite(y))return 1;sum+=y;ss+=y*y;peak=std::max(peak,std::abs(y));std::cout<<std::setprecision(17)<<y<<'\n';}}
 std::cerr<<model<<','<<arch<<','<<block<<','<<sum<<','<<ss<<','<<peak<<','<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count()<<','<<worst<<'\n';
 }}
