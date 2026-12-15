@@ -1,0 +1,23 @@
+name: Diamond Boutique integration
+on:
+  push:
+    branches: [integration/diamond-boutique, main]
+    paths: [diamond_boutique_integration_audit.cpp, diamond_boutique_routing_audit.cpp, .github/workflows/diamond-boutique-integration.yml]
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [diamond_boutique_integration_audit, diamond_boutique_routing_audit]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 -pthread ${{ matrix.source }}.cpp -o "$RUNNER_TEMP/${{ matrix.source }}"
+      - run: |
+          set -o pipefail
+          "$RUNNER_TEMP/${{ matrix.source }}" | tee ${{ matrix.source }}.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.source }}
+          path: ${{ matrix.source }}.csv
