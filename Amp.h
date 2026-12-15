@@ -88,7 +88,7 @@ inline SpeakerLoadSpec speakerLoadSpec(ReactiveLoad load,double nominal=8.){
  if(load==ReactiveLoad::I)return {6.4*scale,95.,.018*scale,43.6*scale,.00015*scale,.00035*scale,18.*scale};
  return {nominal*.8,95.,.018,nominal*5.45,.0005,0.,0.};
 }
-struct Controls {ReactiveLoad reactiveLoad=ReactiveLoad::Legacy;double kongBoostLevel=.5;VintageControls vintage;bool ppimv=false;double ppimvLevel=1.;double orangePresence=.5;bool marshallModern=false,modernDeep=false,modernPunchy=false;double modernNfb=.75,modernPresenceC=100e-9,modernResonanceC=4.7e-9,modernResonance=.3;bool nonlinearPowerGrid=true;bool kongTight=true;int kongSlope=0;bool eqShift=false;int kongSmooth=0;int midBoost=0;bool kongHybrid=false;bool kongLowHT=false,kongCrunch=false,kongTitan=false;double kongTrim=.67;int kongBright2=8;bool uniformMaster=false;unsigned powerTrial=0;int joseStageMode=2;bool stockGainPlus=false,stockV2Boost=false;int stockNfb=0;int stockHT=0;bool joseCoupledClip=false;bool joseAdd=false,marshallLow=false,ac50Modern=false,ac50Hundred=false,ac50ValveRect=false;AC50Controls ac50;bool vhtBuffered=true;bool vhtCathodyne=true;bool vhtReferenceNetwork=false;double vhtGain=32.;double ac30CathodeR=47.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool maxAccuracy=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::BritishGold;double ac50Damping=.5,resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::BritishGold80s; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; BritishGoldArchitecture joseArchitecture=BritishGoldArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; AmericanDiamondVoice rectoVoice=AmericanDiamondVoice::EarlyRed; AmericanWhiteModernVoice evhVoice=AmericanWhiteModernVoice::Blue;};
+struct Controls {ReactiveLoad reactiveLoad=ReactiveLoad::Legacy;double kongBoostLevel=.5;VintageControls vintage;bool ppimv=false;double ppimvLevel=1.;double orangePresence=.5;bool marshallModern=false,modernDeep=false,modernPunchy=false;double modernNfb=.75,modernPresenceC=100e-9,modernResonanceC=4.7e-9,modernResonance=.3;bool nonlinearPowerGrid=true;bool kongTight=true;int kongSlope=0;bool eqShift=false;int kongSmooth=0;int midBoost=0;bool kongHybrid=false;bool kongLowHT=false,kongCrunch=false,kongTitan=false;double kongTrim=.67;int kongBright2=8;bool uniformMaster=false;unsigned powerTrial=0;int joseStageMode=2;bool stockGainPlus=false,stockV2Boost=false;int stockNfb=0;int stockHT=0;bool joseCoupledClip=false;bool joseAdd=false,marshallLow=false,ac50Modern=false,ac50Hundred=false,ac50ValveRect=false,ac50Paraphase=false;AC50Controls ac50;bool vhtBuffered=true;bool vhtCathodyne=true;bool vhtReferenceNetwork=false;double vhtGain=32.;double ac30CathodeR=47.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool maxAccuracy=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::BritishGold;double ac50Damping=.5,resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::BritishGold80s; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; BritishGoldArchitecture joseArchitecture=BritishGoldArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; AmericanDiamondVoice rectoVoice=AmericanDiamondVoice::EarlyRed; AmericanWhiteModernVoice evhVoice=AmericanWhiteModernVoice::Blue;};
 struct Triode {
  double cap=0, blocking=0;
  double process(double input,double dt,double supply,double cathodeR){
@@ -128,7 +128,7 @@ template<bool LightSolver> struct EngineImpl {
  bool chupaPower() const {return chupaVoice()&&controls.linkPower&&selectedPower()==PowerModel::BritishGold;}
  static constexpr double chupaRatio=325./350.;
  void prepare(double rate){fs=rate;dt=1/(oversampling*fs);reset();}
- void reset(){auditInput={};auditOutput={};sagCurrentSum=sagScreenSum=0;sagCount=0;preamp={};vintagePreamp={};ac50Preamp={};pi={};piSupplyNode=0.;rectoPiInputCap=rectoFilterA=rectoFilterB=0.;grid1={};grid2={};magI=0;presenceNet={};supply=circuit.B;screen=circuit.screen;fb=fbLow=flux=leak=capV=indI=coilI=bassZ=trebleZ=prev=gridBlock=peakPlate=0;active=controls.tube;outputDC=cathodeV=cutState=modernState=0;ready=false;economyLow=economyHigh=economyCap=economyInd=economyCoil=lossI=economyLossI=0;}
+ void reset(){auditInput={};auditOutput={};sagCurrentSum=sagScreenSum=0;sagCount=0;preamp={};vintagePreamp={};ac50Preamp={};paraReady=false;pi={};piSupplyNode=0.;rectoPiInputCap=rectoFilterA=rectoFilterB=0.;grid1={};grid2={};magI=0;presenceNet={};supply=circuit.B;screen=circuit.screen;fb=fbLow=flux=leak=capV=indI=coilI=bassZ=trebleZ=prev=gridBlock=peakPlate=0;active=controls.tube;outputDC=cathodeV=cutState=modernState=0;ready=false;economyLow=economyHigh=economyCap=economyInd=economyCoil=lossI=economyLossI=0;}
  // Provisional EL84 local rail conditioning; native EL84 hosts remain unchanged.
  double el84PlateDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::BritishDiamond30&&m!=PowerModel::AmericanDiamondMini?std::max(0.,q.B-350.):0.;}
  double el84ScreenDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::BritishDiamond30&&m!=PowerModel::AmericanDiamondMini?std::max(0.,q.screen-330.):0.;}
@@ -330,7 +330,36 @@ template<bool LightSolver> struct EngineImpl {
  double vhtDriver(double drive) const {const double swing=std::max(1.,0.24*supply);const double x=0.97*drive;const double knee=0.85*swing;const double a=std::abs(x);if(a<=knee)return x;const double room=swing-knee;return std::copysign(knee+room*(-std::expm1(-(a-knee)/room)),x);}
  // Reduced-order VHT reference: voltage amplifier followed by a balanced split-load triode.
  // Provisional AC operating point, not verified factory component values.
+ // Reduced-order OS/072 floating paraphase: shared bypassed cathode,
+ // nonlinear plate load lines and implicit AC balancing feedback.
+ AC50Triode paraA,paraB;
+ double paraCath=0.,paraDC=0.,paraCouple=0.,paraRail=0.;
+ bool paraReady=false;
+ void paraphase(double input,double& a,double& b){
+  constexpr double rp=100000.,rk=820.,ck=25e-6,rf=470000.,rg=1000000.,cc=100e-9;
+  if(!paraReady){
+   paraRail=screen;
+   for(int n=0;n<32;++n){double i=paraA.solveCurrent(0.,paraRail,0.,rp+2*rk,2*rk,0.);paraCath=2*rk*i;paraDC=paraRail-rp*i;paraRail=.5*(paraRail+std::max(50.,screen-22000.*2*i));}
+   double i=paraA.solveCurrent(0.,paraRail,0.,rp+2*rk,2*rk,0.);
+   paraCath=2*rk*i;paraDC=paraRail-rp*i;paraA.current=paraB.current=i;paraCouple=0.;paraReady=true;
+  }
+  const double h=dt/ck,base=paraCath/(1.+h/rk),cr=h/(1.+h/rk);
+  const double alpha=cc/(cc+dt/(rg+rf*.5)),beta=rg/(rg+rf*.5);
+  double k=paraCath,ia=paraA.current,ib=paraB.current,p=paraDC,q=paraDC,mid=0.;
+  for(int n=0;n<4;++n){
+   ia=paraA.solveCurrent(input,paraRail,k,rp,0.,ia);p=paraRail-rp*ia;
+   double lo=0.,hi=paraRail;
+   for(int j=0;j<24;++j){q=.5*(lo+hi);mid=.5*(p+q)-paraDC;double g=beta*alpha*(mid-paraCouple);ib=paraB.solveCurrent(g,paraRail,k,rp,0.,ib);if(q>paraRail-rp*ib)hi=q;else lo=q;}
+   q=paraRail-rp*ib;k=base+cr*(ia+ib);
+  }
+  paraCath=k;paraA.current=ia;paraB.current=ib;
+  mid=.5*(p+q)-paraDC;paraCouple=alpha*paraCouple+(1.-alpha)*mid;
+  a=p-paraDC;b=q-paraDC;
+  paraRail=std::max(50.,(paraRail+dt/16e-6*(screen/22000.-ia-ib))/(1.+dt/(22000.*16e-6)));
+ }
  void splitPhase(double input,double feedback,PowerModel m,const PhaseInverterSpec& ps,bool eco,double& a,double& b){
+  if(m==PowerModel::BritishDiamond50&&controls.ac50Paraphase&&!controls.ac50Modern&&!controls.ac50Hundred){paraphase(input,a,b);return;}
+  paraReady=false;
   if(m!=PowerModel::AmericanTight||!controls.vhtCathodyne){pi.process(input,feedback,piRail(m),dt,a,b,ps,eco);if(m==PowerModel::BritishGold&&controls.vintage.enabled){const double c=(controls.vintage.fizz?100e-12:47e-12)/dt,r1=1./(1./ps.plate1+1./62000.),r2=1./(1./ps.plate2+1./62000.);double i=c*(a-b-rectoFilterA)/(1.+c*(r1+r2));a-=r1*i;b+=r2*i;rectoFilterA=a-b;}
    // Experimental AC plate shunts and differential snubber; topology provisional.
    if((m==PowerModel::AmericanDiamondVintage||m==PowerModel::AmericanDiamondModern)&&(controls.powerTrial&128)){
