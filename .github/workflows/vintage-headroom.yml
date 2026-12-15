@@ -1,0 +1,24 @@
+name: Vintage bright channel headroom
+on:
+  push:
+    paths:
+      - '.github/workflows/vintage-headroom.yml'
+      - 'vintage_headroom_audit.cpp'
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        fifty: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 vintage_headroom_audit.cpp -o "$RUNNER_TEMP/vintage_headroom"
+      - run: |
+          "$RUNNER_TEMP/vintage_headroom" ${{ matrix.fifty }} > vintage.csv
+          cat vintage.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vintage-headroom-${{ matrix.fifty }}
+          path: vintage.csv
