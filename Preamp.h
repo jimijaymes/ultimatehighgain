@@ -506,8 +506,8 @@ struct AC50Preamp {
  auto idle=[&](int slot,double rail,double rk,double rp){return s[slot].solveCurrent(0.,rail,0.,rp+rk,rk,0.);};
  auto inputLoad=[&](int slot,double rp=100000.){return s[slot].ready?s[slot].current:idle(slot,300.,2700.,rp);};
  auto driverLoad=[&](int slot){return s[slot].ready?s[slot].current+s[slot].follower/56000.:idle(slot,390.,1500.,100000.)+250./56000.;};
- const bool dual=c.architecture==0,skip=c.architecture==2&&(c.trialBypassNormal||!c.saturate);
- double low=inputLoad(0)+(skip?0.:inputLoad(1,c.architecture==2?82000.:100000.));
+ const bool boutique=c.architecture==3;const bool dual=c.architecture==0,skip=c.architecture==2&&(c.trialBypassNormal||!c.saturate);
+ double low=boutique?2.*(s[0].ready?s[0].current:idle(0,300.,1500.,440000.)):inputLoad(0)+(skip?0.:inputLoad(1,c.architecture==2?82000.:100000.));
  double extra=c.architecture==2?(s[4].ready?s[4].current:s[4].solveCurrent(0.,390.,0.,100000.+r[c.extraR],r[c.extraR],0.)):0.;
  normalHT.advance(upstream,dt,{10000.,22000.},{16e-6,16e-6},{driverLoad(2)+extra,low});
  brilliantHT.advance(upstream,dt,{10000.},{16e-6},{dual?driverLoad(3):0.});
@@ -519,6 +519,7 @@ struct AC50Preamp {
  const double outputSeries=c.architecture==2?(250000.-50000.*finalPosition):0.;
  auto tone=[&](int n,double v,double b,double t){if(dc[n]==0)dc[n]=v;dc[n]+=dt/(.022+dt)*(v-dc[n]);return eq[n].process(v-dc[n],dt,b,t,c.shift[n],c.depth[n],c.eq[n],c.architecture==2?(c.finalTightMode==3?47e-9:c.finalTightMode==2?39e-9:c.finalTightMode==1?33e-9:27e-9):22e-9,c.architecture==2?(c.finalTightMode>=2?86000.:c.finalTightMode==1?91000.:95000.):100000.,outputSeries,midBoost,c.masterBypass?-1.:c.masterPosition);};
  auto link=[&](int slot,double v,double cap,double pot,double bright,double series,double shunt,double leak,int dest,double peaker=0.){return links[slot].process(v,dt,cap,(c.architecture==0?audioPot(pot):ac50AudioPot(pot)),bright,series,shunt,leak,s[dest].cath,peaker);};
+ if(boutique){s[0].useKoren=s[2].useKoren=true;double p=s[0].process(input,rail1,dt,1500.,25e-6,false,false,440000.);double g=links[0].process(p,dt,560e-12,audioPot(g1),180e-12,0.,0.,1e6,s[2].cath,0.,500000.,38000.);double f=s[2].process(g,rail2,dt,1500.,25e-6,true,true,100000.,56000.,0.,0.,0.,true);if(dc[0]==0.)dc[0]=f;dc[0]+=dt/(.022+dt)*(f-dc[0]);return eq[0].process(f-dc[0],dt,b1,t1,2,2,0,12e-9,100000.,220000.,0,c.masterBypass?-1.:c.masterPosition);}
  if(c.architecture==0){double a=inputStage(0,0,input),b=inputStage(1,1,input);a=driver(2,link(0,a,c.brilliance?500e-12:22e-9,g1,caps[c.bright[0]],0,0,1e6,2));b=driver(3,link(1,b,500e-12,g2,caps[c.bright[1]],0,0,1e6,3));for(int n=0;n<2;++n){double v=n?b:a;if(dc[n]==0)dc[n]=v;dc[n]+=dt/(.022+dt)*(v-dc[n]);}return passiveMixer.process(a-dc[0],b-dc[1],dt,b1,t1,c.bass2,c.treble2,c,midBoost);}
  // Approved moderate Early Tight and separate passive compensation (Trial 7).
  const int early=std::clamp(c.tight,0,3),final=std::clamp(c.finalTightMode,0,3);
