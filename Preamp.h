@@ -528,7 +528,7 @@ struct AC50Preamp {
 struct Preamp {
  std::array<int,12> topologyKey{};PreampSpec topologyBase{};bool topologyReady=false;
  double kongBoostLevel=.5;
- int kongSlope=0;int kongSmooth=0;// Default listening configuration: untapped plate + partial 500pF + Leviathan EQ + 10nF warm coupling.
+ int kongSlope=0;bool eqShift=false;int kongSmooth=0;// Default listening configuration: untapped plate + partial 500pF + Leviathan EQ + 10nF warm coupling.
  unsigned titanTrial=563u,titanTrialActive=563u;bool hybridActive=false;bool kongCrunch=false,kongCrunchActive=false,kongTitan=false,kongTitanActive=false;bool kongLowHT=false,kongLowHTActive=false;
  ForkSupply roadHT; bool roadSupplyActive=false; double rectoPiRail=0.;
  ForkSupply rectoHT; double rectoFollowerCurrent=.00216;
@@ -550,7 +550,7 @@ struct Preamp {
  bool evhFamily=model==PreampModel::AmericanWhiteModern; if(!evhFamily)evh=model==PreampModel::AmericanWhiteModernRed?AmericanWhiteModernVoice::Red:AmericanWhiteModernVoice::Blue; model=resolveEVH(model,evh);
  model=resolveRecto(model,recto);
  if(arch==BritishGoldArchitecture::Legacy)arch=extraStage?BritishGoldArchitecture::Godzilla:BritishGoldArchitecture::JoseClassic;
- if(!initialized||hybridActive!=hybrid||joseCoupledActive!=joseCoupledClip||kongCrunchActive!=kongCrunch||kongTitanActive!=kongTitan||titanTrialActive!=titanTrial||kongLowHTActive!=(model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla&&kongLowHT)||stageModeActive!=stageMode||(model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla&&extraActive!=extraStage)||addActive!=joseAdd||lowActive!=lowInput||active!=model||evhActive!=evh||(biasActive!=bias||bypassActive!=bypass||(model==PreampModel::BritishGold && archActive!=arch))){const bool lowHT=kongLowHT,crunch=kongCrunch,titan=kongTitan;const int smooth=kongSmooth,slope=kongSlope;const unsigned tt=titanTrial;const double boostLevel=kongBoostLevel;*this=Preamp{};hybridActive=hybrid;kongBoostLevel=boostLevel;kongSlope=slope;kongCrunch=kongCrunchActive=crunch;kongTitan=kongTitanActive=titan;titanTrial=titanTrialActive=tt;kongLowHT=lowHT;kongLowHTActive=model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla&&lowHT;kongSmooth=smooth;active=model;evhActive=evh;extraActive=extraStage;stageModeActive=stageMode;addActive=joseAdd;lowActive=lowInput;archActive=arch;biasActive=bias;bypassActive=bypass;initialized=true;joseCoupledActive=joseCoupledClip;}
+ if(!initialized||hybridActive!=hybrid||joseCoupledActive!=joseCoupledClip||kongCrunchActive!=kongCrunch||kongTitanActive!=kongTitan||titanTrialActive!=titanTrial||kongLowHTActive!=(model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla&&kongLowHT)||stageModeActive!=stageMode||(model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla&&extraActive!=extraStage)||addActive!=joseAdd||lowActive!=lowInput||active!=model||evhActive!=evh||(biasActive!=bias||bypassActive!=bypass||(model==PreampModel::BritishGold && archActive!=arch))){const bool lowHT=kongLowHT,crunch=kongCrunch,titan=kongTitan;const int smooth=kongSmooth,slope=kongSlope;const bool shift=eqShift;const unsigned tt=titanTrial;const double boostLevel=kongBoostLevel;*this=Preamp{};hybridActive=hybrid;kongBoostLevel=boostLevel;kongSlope=slope;eqShift=shift;kongCrunch=kongCrunchActive=crunch;kongTitan=kongTitanActive=titan;titanTrial=titanTrialActive=tt;kongLowHT=lowHT;kongLowHTActive=model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla&&lowHT;kongSmooth=smooth;active=model;evhActive=evh;extraActive=extraStage;stageModeActive=stageMode;addActive=joseAdd;lowActive=lowInput;archActive=arch;biasActive=bias;bypassActive=bypass;initialized=true;joseCoupledActive=joseCoupledClip;}
  const bool godzilla=model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla&&stageMode!=-1;
  const int peakerMode=godzilla?std::max(0,kongSmooth-1):kongSmooth;
  const bool boostRequested=godzilla&&(stageMode==1||(stageMode==2&&extraStage));
@@ -739,6 +739,8 @@ struct Preamp {
  }
 
  if(godzilla){p.slope=kongSlope==1?56000.:kongSlope==2?18000.:39000.;if(kongTitan&&(titanTrial&24u)){if(kongSlope==0)p.slope=33000.;p.ct=(titanTrial&16u)?1000e-12:500e-12;}}
+ if(traditional||chemistry){if(kongSlope==1)p.slope=56000.;else if(kongSlope==2)p.slope=18000.;}
+ if((modernJose||traditional||chemistry)&&eqShift){p.cm=10e-9;p.ct=390e-12;}
  p.ct=midBoostCap(p.ct,midBoost);
  // Kong-specific coupled follower, era node, loaded master and tone stack.
  // Probe the linear EQ port without advancing its real capacitor state.
