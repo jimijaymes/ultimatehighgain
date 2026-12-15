@@ -1,0 +1,19 @@
+name: Stray Cat gain staging and taper audit
+on:
+  push:
+    branches: [trial/boutique-ecc83]
+    paths: [stray_stage_audit.cpp, .github/workflows/stray-stage-audit.yml]
+  workflow_dispatch:
+jobs:
+  stages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 stray_stage_audit.cpp -o "$RUNNER_TEMP/stray_stage_audit"
+      - run: |
+          set -o pipefail
+          "$RUNNER_TEMP/stray_stage_audit" | tee stray-stage.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stray-stage
+          path: stray-stage.csv
