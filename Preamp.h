@@ -579,7 +579,7 @@ struct AC50Preamp {
   const double a=std::max(50.,boutiqueHT.voltage[2]),b=std::max(50.,boutiqueHT.voltage[1]),d=std::max(50.,boutiqueHT.voltage[0]);
   if(hot){
    double p=s[0].process(input,a,dt,1500.,25e-6,false,false,220000.);
-   double g=links[0].process(p,dt,1.5e-9,g1,1.5e-9,0.,0.,1e6,s[1].cath,0.,250000.,38000.,153e-12,-1.,0.,470000.);
+   double g=links[0].process(p,dt,1.5e-9,audioPot(g1),1.5e-9,0.,0.,1e6,s[1].cath,0.,250000.,38000.,153e-12,-1.,0.,470000.);
    p=s[1].process(g,b,dt,1500.,.1e-6,false,false,220000.);
    // Edge is a capacitor and rheostat to ground, not another volume pot.
    g=links[1].process(p,dt,22e-9,1.,0.,470000.,0.,470000.,s[2].cath,0.,1e12,38000.,153e-12,-1.,0.,0.,1e6*audioPot(c.strayEdge),10e-9,150000.);
