@@ -24,5 +24,21 @@ for(int k=0;k<128;++k){std::fill(x.begin(),x.end(),0.f);b->buffered(x.data(),n,0
 if(!drain())return 5;
 b->beginEpoch();b->prepare(48000,4,2,false);
 for(int k=0;k<24;++k){std::fill(x.begin(),x.end(),.01f);if(!b->buffered(x.data(),n,0,16,a->pre.controls)||!drain())return 6;for(float y:x)if(!std::isfinite(y))return 7;}
+b->beginEpoch();b->prepare(48000,2,1,false);a->prepare(48000,2,1,false);
+auto before=b->underruns.load();auto start=std::chrono::steady_clock::now();double timedErr=0,timedWorst=0;int blocks=256;ref.resize(blocks*n);
+// Compute reference before timed submissions, so reference DSP cannot distort pacing.
+for(int k=0;k<blocks;++k)for(int i=0;i<n;++i){float in=float(.018*sin(6.283185307179586*1000*(k*n+i)/48000));double v[16]{};a->first(in,v);ref[k*n+i]=float(a->second(v));}
+start=std::chrono::steady_clock::now();
+for(int k=0;k<blocks;++k){
+std::this_thread::sleep_until(start+std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(double(k*n)/48000)));
+for(int i=0;i<n;++i)x[i]=float(.018*sin(6.283185307179586*1000*(k*n+i)/48000));
+auto t=std::chrono::steady_clock::now();if(!b->buffered(x.data(),n,0,8,a->pre.controls))return 8;
+timedWorst=std::max(timedWorst,std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-t).count());
+for(int i=0;i<n;++i)timedErr=std::max(timedErr,std::abs(double(x[i])-(k<8?0:ref[(k-8)*n+i])));
+}
+if(!drain())return 9;
+auto misses=b->underruns.load()-before;
+std::cout<<"timed,"<<n<<','<<timedErr<<','<<timedWorst<<','<<misses<<std::endl;
+if(misses||timedErr>1e-7)return 10;
 std::cout<<n<<','<<err<<','<<worst<<','<<b->underruns.load()<<'\n';
 }}
