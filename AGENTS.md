@@ -20,3 +20,7 @@ This policy applies to all existing and future UHG amplifier models, trial imple
 - Keep a record of the approved common solver, affected paths, validation results and any exceptions when migrating or adding a model.
 
 Current work on coupled cathode followers, PI port loading and passive mixers is experimental; no new solver is designated approved by this document.
+
+
+## Mandatory diagnostic build paths
+Never compile diagnostic executables into the repository root (especially `-o audit`, since `audit/` is a tracked directory). In GitHub Actions use a unique executable path under `$RUNNER_TEMP`, e.g. `g++ -std=c++17 -O3 test.cpp -o "$RUNNER_TEMP/uhg_test"` and execute `"$RUNNER_TEMP/uhg_test"`. For local shell tests use `mktemp -d` and build inside that directory. Check existing paths before creating any workflow. Verify compilation and execution status before reporting results. Apply this rule to every new or modified diagnostic workflow, including automated audits.
