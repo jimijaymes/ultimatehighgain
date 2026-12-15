@@ -28,14 +28,15 @@ jobs:
   integration:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         source: [diamond_boutique_integration_audit, diamond_boutique_routing_audit]
     steps:
       - uses: actions/checkout@v4
       - run: |
           set -o pipefail
-          g++ -std=c++17 -O3 -pthread ${{ matrix.source }}.cpp -o audit
-          ./audit | tee results.csv
+          g++ -std=c++17 -O3 -pthread ${{ matrix.source }}.cpp -o "$RUNNER_TEMP/callback-audit"
+          "$RUNNER_TEMP/callback-audit" | tee results.csv
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.source }}
