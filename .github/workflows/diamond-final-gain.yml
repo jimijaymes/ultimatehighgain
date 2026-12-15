@@ -1,0 +1,19 @@
+name: Final Diamond independent gain matrix
+on:
+  push:
+    branches: [integration/diamond-boutique]
+    paths: [diamond_final_gain_matrix.cpp, .github/workflows/diamond-final-gain.yml]
+  workflow_dispatch:
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 diamond_final_gain_matrix.cpp -o "$RUNNER_TEMP/diamond_final_gain_matrix"
+      - run: |
+          set -o pipefail
+          "$RUNNER_TEMP/diamond_final_gain_matrix" | tee diamond-final-gain.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diamond-final-gain
+          path: diamond-final-gain.csv
