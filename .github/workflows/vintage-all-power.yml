@@ -1,0 +1,24 @@
+name: Vintage bright channel all power amps
+on:
+  push:
+    paths:
+      - '.github/workflows/vintage-all-power.yml'
+      - 'vintage_all_power_audit.cpp'
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 vintage_all_power_audit.cpp -o "$RUNNER_TEMP/vintage_all_power"
+      - run: |
+          "$RUNNER_TEMP/vintage_all_power" ${{ matrix.model }} > vintage.csv
+          cat vintage.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vintage-all-power-${{ matrix.model }}
+          path: vintage.csv
