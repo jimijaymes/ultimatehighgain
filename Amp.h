@@ -74,7 +74,7 @@ case PowerModel::AmericanDiamondVintage:return {82000,100000,10470,470,100e-9,22
 case PowerModel::AmericanDiamondModern:return {82000,100000,10470,470,100e-9,220000,1500};
 case PowerModel::AmericanWhiteModern:return {82000,100000,10470,470,47e-9,220000,1500};
 case PowerModel::AmericanGrey:return {82000,100000,10470,470,47e-9,220000,2200};
-case PowerModel::Boutique:return {100000,100000,48200,1200,33e-9,220000,1000};
+case PowerModel::Boutique:return {100000,100000,48200,1200,33e-9,220000,10000};
 case PowerModel::BritishDiamond30:return {100000,100000,48200,1200,150e-9,220000,1500};
 case PowerModel::AmericanDiamondMini:return {82000,120000,10470,470,47e-9,220000,1500};
 case PowerModel::AmericanTight:return {82000,100000,10470,470,100e-9,220000,2200};
