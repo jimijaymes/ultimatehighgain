@@ -41,3 +41,16 @@ jobs:
         with:
           name: ${{ matrix.source }}
           path: results.csv
+  buffered-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -o pipefail
+          g++ -std=c++17 -O3 -pthread realtime_buffered_pipeline.cpp -o "$RUNNER_TEMP/realtime-buffered-pipeline"
+          timeout 180 "$RUNNER_TEMP/realtime-buffered-pipeline" | tee buffered-results.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: buffered-pipeline-results
+          path: buffered-results.csv
