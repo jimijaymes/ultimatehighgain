@@ -369,7 +369,7 @@ struct PreampStage { AuditAA aa;
  }
 };
 // AC50 OS/072-inspired circuit, independent implementation. Custom/Hot are provisional modifications.
-struct AC50Controls {int clean=1,solver=0,architecture=0,order=0,coupling=3,coupling2=2,tight=0,peak=0,extraR=2,extraC=2,smooth=2;int finalTightMode=0;bool brilliance=false,masterBypass=true,lateTight=false,saturate=true,turbo=false;int lowMidDrive=0;std::array<int,2> bright{0,2},shift{1,1},depth{2,2},eq{0,0},bypass{0,0};int strayTone=5;double strayEdge=.5,strayLevel=.5;double masterPosition=.25,bass2=.5,treble2=.5,trialSeries=0.,trialFinalSeries=0.;bool trialBypassNormal=false,trialOriginalOff=false,trialDiamondDrive=true;};
+struct AC50Controls {int clean=1,solver=0,architecture=0,order=0,coupling=3,coupling2=2,tight=0,peak=0,extraR=2,extraC=2,smooth=2;int finalTightMode=0;bool brilliance=false,masterBypass=true,lateTight=false,saturate=true,turbo=false;int lowMidDrive=0;std::array<int,2> bright{0,2},shift{1,1},depth{2,2},eq{0,0},bypass{0,0};int strayTone=5;double strayEdge=.5,strayLevel=.5;double masterPosition=.25,bass2=.5,treble2=.5,trialSeries=0.,trialFinalSeries=0.;bool trialBypassNormal=false,trialOriginalOff=false,trialDiamondDrive=true,trialDiamondV1=true;};
 struct AC50EQ {
  double h[3]{};
  bool eliminationReady=false;double eliminationKey[10]{},divisors[6]{},factors[6][6]{};int swaps[6]{};
@@ -556,12 +556,12 @@ struct AC50Preamp {
  auto inputLoad=[&](int slot,double rp=100000.){return s[slot].ready?s[slot].current:idle(slot,300.,(c.architecture==0&&slot==1)?1500.:2700.,rp);};
  auto driverLoad=[&](int slot){return s[slot].ready?s[slot].current+s[slot].follower/56000.:idle(slot,390.,1500.,100000.)+250./56000.;};
  const bool boutique=c.architecture==3;const bool dual=c.architecture==0,skip=c.architecture==2&&(c.trialBypassNormal||!c.saturate);
- double low=boutique?2.*(s[0].ready?s[0].current:idle(0,300.,1500.,440000.)):inputLoad(0)+(skip?0.:inputLoad(1,c.architecture==2?82000.:c.architecture==0?220000.:100000.));
+ double low=boutique?2.*(s[0].ready?s[0].current:idle(0,300.,1500.,440000.)):inputLoad(0,c.architecture==2&&c.trialDiamondV1?220000.:100000.)+(skip?0.:inputLoad(1,c.architecture==2?(c.trialDiamondV1?220000.:82000.):c.architecture==0?220000.:100000.));
  double extra=c.architecture==2?(s[4].ready?s[4].current:s[4].solveCurrent(0.,390.,0.,100000.+r[c.extraR],r[c.extraR],0.)):0.;
  normalHT.advance(upstream,dt,{10000.,22000.},{16e-6,16e-6},{driverLoad(2)+extra,low});
  brilliantHT.advance(upstream,dt,{10000.},{16e-6},{dual?driverLoad(3):0.});
  double rail1=std::max(50.,normalHT.voltage[1]),rail2=std::max(50.,normalHT.voltage[0]);
- auto inputStage=[&](int slot,int n,double v){const bool classicBrilliant=dual&&n==1;return s[slot].process(v,rail1,dt,classicBrilliant?1500.:2700.,classicBrilliant&&c.bypass[n]==0?25e-6:ck[c.bypass[n]],false,false,classicBrilliant?220000.:100000.);};
+ auto inputStage=[&](int slot,int n,double v){const bool classicBrilliant=dual&&n==1;return s[slot].process(v,rail1,dt,classicBrilliant?1500.:2700.,classicBrilliant&&c.bypass[n]==0?25e-6:ck[c.bypass[n]],false,false,(classicBrilliant||(c.architecture==2&&c.trialDiamondV1))?220000.:100000.);};
  auto driver=[&](int slot,double v){return s[slot].process(v,slot==3?std::max(50.,brilliantHT.voltage[0]):rail2,dt,1500.,c.architecture!=2?25e-6:0.,true,c.solver==1);};
  // Final Tight alone releases the post-EQ ladder (Trial 7).
  const int finalPosition=std::clamp(c.finalTightMode,0,3);
@@ -614,7 +614,7 @@ struct AC50Preamp {
  const double revisedSatSeries[]={200000.,180000.,150000.,100000.};
  const double finalSeries=330000.+(final>=1?100000.:0.)+(final>=2?120000.:0.)+(final>=3?270000.:0.);
  const bool skipNormal=c.architecture==2&&(c.trialBypassNormal||!c.saturate);int n=skipNormal?1:(c.order?1:0);double v=inputStage(0,n,input);double shunt=c.architecture==2?earlyShunt:0.;
- if(!skipNormal){v=link(0,v,c.architecture==2?cc[std::max(0,c.coupling-2)]*earlyFactor:(c.coupling==3?3.3e-9:cc[c.coupling]),g1,caps[c.bright[n]],c.architecture==2?330000.:0.,shunt,470000.,1,pk[c.peak]);v=(c.architecture==2&&c.lowMidDrive)?s[1].process(v,rail1,dt,2700.,c.lowMidDrive==2?1.e-6:0.56e-6,false,false,82000.):c.architecture==2?s[1].process(v,rail1,dt,2700.,c.bypass[1-n]?ck[c.bypass[1-n]]:0.,false,false,82000.):inputStage(1,1-n,v);}
+ if(!skipNormal){v=link(0,v,c.architecture==2?cc[std::max(0,c.coupling-2)]*earlyFactor:(c.coupling==3?3.3e-9:cc[c.coupling]),g1,caps[c.bright[n]],c.architecture==2?330000.:0.,shunt,470000.,1,pk[c.peak]);v=(c.architecture==2&&c.lowMidDrive)?s[1].process(v,rail1,dt,2700.,c.lowMidDrive==2?1.e-6:0.56e-6,false,false,c.trialDiamondV1?220000.:82000.):c.architecture==2?s[1].process(v,rail1,dt,2700.,c.bypass[1-n]?ck[c.bypass[1-n]]:0.,false,false,c.trialDiamondV1?220000.:82000.):inputStage(1,1-n,v);}
  if(c.architecture==2&&(c.saturate||skipNormal)){if(skipNormal&&!c.trialOriginalOff){auto taper=[](double p){return ac50AudioPot(p);};v=links[1].process(v,dt,cc[c.coupling2]*earlyFactor,taper(g2),caps[c.bright[1-n]],c.trialSeries>0?c.trialSeries:0.,shunt,220000.,s[4].cath,0.,470000.,38000.,153e-12,taper(g1),caps[c.bright[n]]);}else v=link(1,v,cc[c.coupling2]*(skipNormal?earlyFactor:(c.tight==1?1.20:c.tight>1?1.35:1.)),skipNormal?g1:g2,caps[c.bright[skipNormal?n:1-n]],c.trialSeries>0?c.trialSeries:(skipNormal?(c.lowMidDrive?270000.:390000.):(c.turbo?(c.trialDiamondDrive?0.:earlyTurboSeries[early]-(c.lowMidDrive==2?22000.:0.)):(c.trialDiamondDrive?revisedSatSeries[early]:earlySatSeries[early])-(c.lowMidDrive==2?50000.:0.))),skipNormal?shunt:0.,220000.,4);v=s[4].process(v,rail2,dt,r[c.extraR],c.extraR==4?0.:(c.lowMidDrive==2?0.62e-6:c.lowMidDrive?0.68e-6:ec[c.extraC]));const double smoothCaps[]={0,250e-12,500e-12,1000e-12};double tau=38000.*(smoothCaps[std::clamp(c.smooth,0,3)]+(c.lowMidDrive==2?1.e-9:c.lowMidDrive?680e-12:0.)+(c.finalTightMode>0?100e-12:0.)+(skipNormal?(early==3?470e-12:early==2?270e-12:early==1?120e-12:0.):(early==3?680e-12:early==2?390e-12:early==1?220e-12:0.)));if(extraPlate==0)extraPlate=v;extraPlate+=(dt/(dt+tau))*(v-extraPlate);v=links[2].process(extraPlate,dt,finalCap,1.,0,c.trialFinalSeries>0?c.trialFinalSeries:(finalSeries+earlyDriverSeries),0,470000.,s[2].cath,0.,1e12);}
  else v=link(1,v,cc[c.coupling2],g2,caps[c.bright[1-n]],c.architecture==2?(c.trialSeries>0?c.trialSeries:500000.):0.,0,c.architecture==2?220000.:1e6,2);
  return tone(0,driver(2,v),b1,t1);
