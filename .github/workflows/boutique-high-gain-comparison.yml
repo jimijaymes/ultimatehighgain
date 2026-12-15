@@ -1,0 +1,19 @@
+name: Boutique versus Diamond High Gain
+on:
+  push:
+    branches: [trial/boutique-ecc83]
+    paths: [boutique_high_gain_comparison.cpp, .github/workflows/boutique-high-gain-comparison.yml]
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 boutique_high_gain_comparison.cpp -o "$RUNNER_TEMP/boutique_high_gain_comparison"
+      - run: |
+          set -o pipefail
+          "$RUNNER_TEMP/boutique_high_gain_comparison" | tee high-gain-comparison.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: high-gain-comparison
+          path: high-gain-comparison.csv
