@@ -9,7 +9,7 @@ int main(){
  std::cout<<std::setprecision(9)<<"revision,turbo,early,final,gain1,gain2,hz,drive,pre_rms,pre_fund,pre_thd,pre_h2,pre_h3,pre_h4,pre_h5,stage3_grid_rms,stage4_grid_rms,out_fund,out_thd,watts,cpu_us,finite\n";
  bool ok=true;
  auto run=[&](int rev,int turbo,int early,int final,double g1,double g2,int hz,double drive){
- uhg::Engine e;auto& c=e.controls;c.preamp=uhg::PreampModel::BritishDiamond;c.ac50.architecture=2;c.ac50.trialDiamondDrive=rev;c.ac50.saturate=true;c.ac50.turbo=turbo;c.ac50.tight=early;c.ac50.finalTightMode=final;c.ac50.masterBypass=false;c.gain=g1;c.joseGain2=g2;c.master=.4;c.bass=c.mid=c.treble=c.presence=.5;c.linkPower=false;c.power=uhg::PowerModel::BritishDiamond50;c.ac50Modern=true;c.benchResistive=true;e.prepare(fs);
+ uhg::Engine e;auto& c=e.controls;c.preamp=uhg::PreampModel::BritishDiamond;c.ac50.architecture=2;c.ac50.trialDiamondDrive=rev;c.ac50.trialDiamondV1=rev;c.ac50.saturate=true;c.ac50.turbo=turbo;c.ac50.tight=early;c.ac50.finalTightMode=final;c.ac50.masterBypass=false;c.gain=g1;c.joseGain2=g2;c.master=.4;c.bass=c.mid=c.treble=c.presence=.5;c.linkPower=false;c.power=uhg::PowerModel::BritishDiamond50;c.ac50Modern=true;c.benchResistive=true;e.prepare(fs);
  for(int i=0;i<24000;++i)e.process(drive*sin(tau*hz*i/fs)/5.493063);
  double re[2][6]{},im[2][6]{},ss[4]{},sum[4]{};bool finite=true;
  auto begin=std::chrono::steady_clock::now();
