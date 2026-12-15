@@ -13,8 +13,9 @@ jobs:
         revision: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
-      - run: g++ -std=c++17 -O3 ac50_revision_compare.cpp -o /tmp/ac50_revision_audit
-      - run: /tmp/ac50_revision_audit 11 8 0 0 1 ${{ matrix.revision }} > comparison.csv
+      - run: g++ -std=c++17 -O3 ac50_revision_compare.cpp -o "$RUNNER_TEMP/ac50_revision_audit"
+      - run: "$RUNNER_TEMP/ac50_revision_audit" 11 8 0 0 1 ${{ matrix.revision }} > comparison.csv
+      - run: cat comparison.csv
       - uses: actions/upload-artifact@v4
         with:
           name: revision-${{ matrix.revision }}
