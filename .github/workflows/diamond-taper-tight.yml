@@ -1,0 +1,24 @@
+name: Diamond 10 percent taper Tight III comparison
+on:
+  push:
+    branches: [trial/diamond-10pct-taper]
+    paths: [diamond_taper_tight_audit.cpp, .github/workflows/diamond-taper-tight.yml]
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        taper: [0, 1]
+        turbo: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 diamond_taper_tight_audit.cpp -o "$RUNNER_TEMP/diamond_taper_tight_audit"
+      - run: |
+          set -o pipefail
+          "$RUNNER_TEMP/diamond_taper_tight_audit" ${{ matrix.taper }} ${{ matrix.turbo }} | tee diamond-taper.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diamond-taper-${{ matrix.taper }}-${{ matrix.turbo }}
+          path: diamond-taper.csv
