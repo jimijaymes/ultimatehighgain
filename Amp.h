@@ -121,7 +121,7 @@ template<bool LightSolver> struct EngineImpl {
 #endif
  struct Prepared {double dt=0;PowerModel model=PowerModel::BritishGold;bool tubeRect=false,spongy=false,valid=false;double target=0;ReactiveLoad load=ReactiveLoad::Legacy;double speakerRe=0.,speakerG=0.,lossZ=0.,lossStep=0.;double invRatio,magStep,invFlux,capG,invG,coilG,invDen,indStep,rs,supplyStep,invSupplyR,screenAlpha,feedbackScale,reflectedZ,screenDrop,cathDen;PhaseInverterSpec ps;double cutA=0,cutDen=0,modernAlpha=0,outputAlpha=0;double presence=-1,modernGain=0,presenceR=0;Tube tube=Tube::EL34;bool tubeValid=false;TubeData tubeData{};double share=0,ref=0,u0=0,plateRef=0,plateSlopeDen=0,outputDen=0,magDen=0;}; Prepared coeff{};
  AuditAA auditInput,auditOutput; Circuit circuit; Controls controls; int oversampling=1; double fs=48000,dt=1./48000; Preamp preamp; VintagePreamp vintagePreamp; AC50Preamp ac50Preamp; PhaseInverter pi; double piSupplyNode=0., rectoPiInputCap=0., rectoFilterA=0., rectoFilterB=0.; GridCoupling grid1,grid2; double magI=0; PresenceNetwork presenceNet; double supply=450, screen=440,bias=-40, fb=0,fbLow=0,flux=0,leak=0,capV=0,indI=0,coilI=0, bassZ=0,trebleZ=0, prev=0,gridBlock=0; double sagCurrentSum=0, sagScreenSum=0; int sagCount=0; double debugPreamp=0; double outputDC=0; double screenEstimate1=440,screenEstimate2=440; double measuredPlate1=0,measuredPlate2=0,measuredScreen=0; double peakPlate=0,cathodeV=0,boutiqueCath2=0,cutState=0,modernState=0; Tube active=Tube::EL34; bool ready=false,activeAC50Hundred=false,activeAC50Modern=false,activeRevF=false,activeChupa=false,activeChemistry=false; PowerModel activePower=PowerModel::BritishGold;int activeStockHT=0;bool activeVintage50=false;
- PowerModel selectedPower() const {if(!controls.linkPower)return controls.power; switch(controls.preamp){case PreampModel::BritishDiamond:return PowerModel::BritishDiamond50;case PreampModel::AmericanWhite:return PowerModel::AmericanWhite;case PreampModel::AmericanDiamond:return rectoModern(controls.rectoVoice)?PowerModel::AmericanDiamondModern:PowerModel::AmericanDiamondVintage;case PreampModel::AmericanTight:return PowerModel::AmericanTight;case PreampModel::AmericanWhiteModern:return PowerModel::AmericanWhiteModern;default:return PowerModel::BritishGold;}}
+ PowerModel selectedPower() const {if(!controls.linkPower)return controls.power; switch(controls.preamp){case PreampModel::BritishDiamond:return controls.ac50.architecture>=3?PowerModel::Boutique:PowerModel::BritishDiamond50;case PreampModel::AmericanWhite:return PowerModel::AmericanWhite;case PreampModel::AmericanDiamond:return rectoModern(controls.rectoVoice)?PowerModel::AmericanDiamondModern:PowerModel::AmericanDiamondVintage;case PreampModel::AmericanTight:return PowerModel::AmericanTight;case PreampModel::AmericanWhiteModern:return PowerModel::AmericanWhiteModern;default:return PowerModel::BritishGold;}}
 
  bool chemistryVoice() const {return controls.preamp==PreampModel::BritishGold&&controls.joseArchitecture==BritishGoldArchitecture::Chemistry;}
  bool chemistryPower() const {return chemistryVoice()&&controls.linkPower&&selectedPower()==PowerModel::BritishGold;}
@@ -168,7 +168,7 @@ template<bool LightSolver> struct EngineImpl {
  double preampSupply() const {
  // OS/072 post-choke upstream HT; AC50Preamp solves downstream RC branches.
  // Applies independently of linked power selection, including preamp-only and mixed-rate paths.
- if(controls.preamp==PreampModel::BritishDiamond)return 460.;
+ if(controls.preamp==PreampModel::BritishDiamond)return controls.ac50.architecture>=3?(controls.ac50.architecture==3?400.:430.):460.;
  if(stockVoice()&&controls.stockHT!=0){
   if(controls.linkPower&&selectedPower()==PowerModel::BritishGold&&activeStockHT==controls.stockHT&&piSupplyNode>0.)return piSupplyNode;
   return std::max(50.,(stockB()-10.)*(controls.spongy?.85:1.)-(controls.tubeRect?20.:0.)-10000.*(.002+stockPreampCurrent()));
@@ -377,9 +377,9 @@ template<bool LightSolver> struct EngineImpl {
  }
  void ac50CutNetwork(PowerModel m,const PhaseInverterSpec& ps,double& a,double& b){if(m!=PowerModel::BritishDiamond50&&m!=PowerModel::Boutique)return;if(!controls.ac50CutEnabled){cutState=0.;return;}const double r1=1./(1./ps.plate1+1./62000.),r2=1./(1./ps.plate2+1./62000.),h=dt/4.7e-9,r=(m==PowerModel::Boutique?1000000.:250000.)*(1.-std::clamp(controls.ac50Cut,0.,1.));const double i=(a-b-cutState)/(r1+r2+r+h);cutState+=h*i;a-=r1*i;b+=r2*i;}
  void splitPhase(double input,double feedback,PowerModel m,const PhaseInverterSpec& ps,bool eco,double& a,double& b){
-  if(m==PowerModel::BritishDiamond50&&controls.ac50Paraphase&&!controls.ac50Modern&&!controls.ac50Hundred){paraphase(input,a,b);ac50CutNetwork(m,ps,a,b);return;}
+  if(m==PowerModel::BritishDiamond50&&controls.ac50Paraphase&&!controls.ac50Modern&&!controls.ac50Hundred){paraphase(input-((controls.preamp==PreampModel::BritishDiamond&&controls.ac50.architecture>=3&&!controls.powerOnly&&!controls.inverterOnly)?ac50Preamp.strayNormal:0.),a,b);ac50CutNetwork(m,ps,a,b);return;}
   paraReady=false;
-  if(m!=PowerModel::AmericanTight||!controls.vhtCathodyne){pi.process(input,feedback,piRail(m),dt,a,b,ps,eco,(controls.preamp==PreampModel::BritishDiamond&&controls.ac50.architecture==4&&!controls.powerOnly&&!controls.inverterOnly)?ac50Preamp.strayNormal:0.);if(m==PowerModel::BritishGold&&controls.vintage.enabled){const double c=(controls.vintage.fizz?100e-12:47e-12)/dt,r1=1./(1./ps.plate1+1./62000.),r2=1./(1./ps.plate2+1./62000.);double i=c*(a-b-rectoFilterA)/(1.+c*(r1+r2));a-=r1*i;b+=r2*i;rectoFilterA=a-b;}
+  if(m!=PowerModel::AmericanTight||!controls.vhtCathodyne){pi.process(input,feedback,piRail(m),dt,a,b,ps,eco,(controls.preamp==PreampModel::BritishDiamond&&controls.ac50.architecture>=3&&!controls.powerOnly&&!controls.inverterOnly&&!controls.vintage.enabled)?ac50Preamp.strayNormal:0.);if(m==PowerModel::BritishGold&&controls.vintage.enabled){const double c=(controls.vintage.fizz?100e-12:47e-12)/dt,r1=1./(1./ps.plate1+1./62000.),r2=1./(1./ps.plate2+1./62000.);double i=c*(a-b-rectoFilterA)/(1.+c*(r1+r2));a-=r1*i;b+=r2*i;rectoFilterA=a-b;}
    // Experimental AC plate shunts and differential snubber; topology provisional.
    if((m==PowerModel::AmericanDiamondVintage||m==PowerModel::AmericanDiamondModern)&&(controls.powerTrial&128)){
     const double r1=1./(1./ps.plate1+1./62000.),r2=1./(1./ps.plate2+1./62000.);
@@ -392,7 +392,7 @@ template<bool LightSolver> struct EngineImpl {
   const double idleDrop=rail*0.225, minPlateCath=rail*0.10;
   const double positiveRoom=(rail-minPlateCath)*0.5-idleDrop;
   const double negativeRoom=idleDrop;
-  const double rawDrive=controls.vhtGain*(input-feedback);
+  const double rawDrive=controls.vhtGain*(input-feedback-((controls.preamp==PreampModel::BritishDiamond&&controls.ac50.architecture>=3&&!controls.powerOnly&&!controls.inverterOnly)?ac50Preamp.strayNormal:0.));
   // Linear central region, smooth approach to physical swing limits.
   const auto softSwing=[](double x,double limit){const double knee=0.8*limit;return x<=knee?x:knee+(limit-knee)*(-std::expm1(-(x-knee)/(limit-knee)));};
   // Independent common-cathode stage: provisional 55% rail plate idle,
@@ -419,7 +419,7 @@ template<bool LightSolver> struct EngineImpl {
  auto gridSpec=ps;
  const bool rectoNonlinearGrid=m==PowerModel::AmericanDiamondVintage||m==PowerModel::AmericanDiamondModern;
  // Shared nonlinear conduction law only; retain each amplifier's native grid components.
- const bool trialGrid=controls.nonlinearPowerGrid||(controls.powerTrial&4)!=0;
+ const bool trialGrid=controls.nonlinearPowerGrid||(controls.powerTrial&4)!=0||m==PowerModel::Boutique;
  if(rectoNonlinearGrid){gridSpec.coupling=47e-9;gridSpec.gridStop=(controls.powerTrial&32)?750.:1500.;}
  if(m==PowerModel::AmericanTight&&controls.vhtBuffered){d1=vhtDriver(d1);d2=vhtDriver(d2);gridSpec.gridStop+=600.;}
  double source1=(m==PowerModel::AmericanTight&&controls.vhtBuffered)?600.:m==PowerModel::AmericanTight&&controls.vhtCathodyne?1000.:1./(1./ps.plate1+1./62000.);
@@ -436,12 +436,12 @@ template<bool LightSolver> struct EngineImpl {
   gridSpec.coupling/=q.pairs;gridSpec.gridLeak*=q.pairs;
   source1*=q.pairs;source2*=q.pairs;
  }
- const bool usePPIMV=m==PowerModel::BritishGold&&!controls.marshallModern&&!activeChemistry&&controls.ppimv;
+ const bool usePPIMV=(m==PowerModel::BritishGold&&!controls.marshallModern&&!activeChemistry&&controls.ppimv)||(controls.preamp==PreampModel::BritishDiamond&&controls.ac50.architecture==3&&!controls.ac50.masterBypass);
  const double cath2=m==PowerModel::Boutique?boutiqueCath2:cathodeV;
- double g1=usePPIMV?grid1.ppimv(d1,bias,dt,gridSpec,cathodeV,source1,audioPot(controls.ppimvLevel),q.pairs,trialGrid)-cathodeV:grid1.process(d1,cathodeBias?0:bias,dt,gridSpec,cathodeV,source1,((rectoNonlinearGrid||trialGrid)&&!(controls.powerTrial&65536)))-cathodeV,g2=usePPIMV?grid2.ppimv(d2,bias,dt,gridSpec,cath2,source2,audioPot(controls.ppimvLevel),q.pairs,trialGrid)-cath2:grid2.process(d2,cathodeBias?0:bias,dt,gridSpec,cath2,source2,(rectoNonlinearGrid||trialGrid))-cath2;
+ double g1=usePPIMV?grid1.ppimv(d1,cathodeBias?0.:bias,dt,gridSpec,cathodeV,source1,audioPot(controls.preamp==PreampModel::BritishDiamond&&controls.ac50.architecture==3?controls.master:controls.ppimvLevel),q.pairs,trialGrid)-cathodeV:grid1.process(d1,cathodeBias?0:bias,dt,gridSpec,cathodeV,source1,((rectoNonlinearGrid||trialGrid)&&!(controls.powerTrial&65536)))-cathodeV,g2=usePPIMV?grid2.ppimv(d2,cathodeBias?0.:bias,dt,gridSpec,cath2,source2,audioPot(controls.preamp==PreampModel::BritishDiamond&&controls.ac50.architecture==3?controls.master:controls.ppimvLevel),q.pairs,trialGrid)-cath2:grid2.process(d2,cathodeBias?0:bias,dt,gridSpec,cath2,source2,(rectoNonlinearGrid||trialGrid))-cath2;
 
 #ifdef UHG_ISOLATION
- if(directGrid){g1=v-cathodeV;g2=-v-cathodeV;}
+ if(directGrid){g1=v-cathodeV;g2=-v-cath2;}
  testGrid1=g1;testGrid2=g2;
 #endif
  // Solve plate/screen current against the same instantaneous reflected voltage.
@@ -591,7 +591,7 @@ const double plateV=vp-cathodeV;const double p=std::max(0.,plateV);const double 
  if(controls.preamp!=PreampModel::BritishGold)v*=controls.volume;
  if(!controls.benchDirect&&!integratedMaster())v*=nativePreampMaster();
  // Preserve original 30 V peak preamp reference; share the full-amp -8 dBFS monitor scaling (+4 dB).
- return 0.3981071705534972*v/30.;}
+ return 0.3981071705534972*(v-((controls.preamp==PreampModel::BritishDiamond&&controls.ac50.architecture>=3)?ac50Preamp.strayNormal:0.))/30.;}
  double processPreampOnly(double x){if(!std::isfinite(x))x=0;double out=0;for(int j=1;j<=oversampling;++j)out+=preampOnlyStep(prev+(x-prev)*j/oversampling);prev=x;return out/oversampling;}
  double process(double x){if(!std::isfinite(x))x=0;double out=0;for(int j=1;j<=oversampling;++j){double y=step(prev+(x-prev)*j/oversampling);if(!std::isfinite(y)){reset();return 0;}out+=y;}prev=x;double y=out/oversampling;outputDC+=coeff.outputAlpha*(y-outputDC);return y-outputDC;}
 };
