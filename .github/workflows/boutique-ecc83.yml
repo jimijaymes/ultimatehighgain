@@ -1,0 +1,18 @@
+name: Boutique ECC83 smoke test
+on:
+  push:
+    branches: [trial/boutique-ecc83]
+  workflow_dispatch:
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 boutique_ecc83_audit.cpp -o "$RUNNER_TEMP/boutique_ecc83"
+      - run: |
+          set -o pipefail
+          "$RUNNER_TEMP/boutique_ecc83" | tee boutique.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boutique-ecc83
+          path: boutique.csv
