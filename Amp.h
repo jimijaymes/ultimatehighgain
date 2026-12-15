@@ -333,7 +333,7 @@ template<bool LightSolver> struct EngineImpl {
  // Reduced-order OS/072 floating paraphase: shared bypassed cathode,
  // nonlinear plate load lines and implicit AC balancing feedback.
  AC50Triode paraA,paraB;
- double paraCath=0.,paraDC=0.,paraCouple=0.,paraRail=0.;
+ double paraCath=0.,paraDC=0.,paraCouple=0.,paraRail=0.,paraOutA=0.,paraOutB=0.;
  bool paraReady=false;
  void paraphase(double input,double& a,double& b){
   constexpr double rp=100000.,rk=820.,ck=25e-6,rf=470000.,rg=1000000.,cc=100e-9;
@@ -341,20 +341,35 @@ template<bool LightSolver> struct EngineImpl {
    paraRail=screen;
    for(int n=0;n<32;++n){double i=paraA.solveCurrent(0.,paraRail,0.,rp+2*rk,2*rk,0.);paraCath=2*rk*i;paraDC=paraRail-rp*i;paraRail=.5*(paraRail+std::max(50.,screen-22000.*2*i));}
    double i=paraA.solveCurrent(0.,paraRail,0.,rp+2*rk,2*rk,0.);
-   paraCath=2*rk*i;paraDC=paraRail-rp*i;paraA.current=paraB.current=i;paraCouple=0.;paraReady=true;
+   paraCath=2*rk*i;paraDC=paraRail-rp*i;paraA.current=paraB.current=i;paraCouple=paraOutA=paraOutB=0.;paraReady=true;
   }
+  // AC plate loading from the 220k EL34 grid returns through 100nF coupling.
+  // The floating divider is connected to both plates; retain its AC history.
   const double h=dt/ck,base=paraCath/(1.+h/rk),cr=h/(1.+h/rk);
   const double alpha=cc/(cc+dt/(rg+rf*.5)),beta=rg/(rg+rf*.5);
-  double k=paraCath,ia=paraA.current,ib=paraB.current,p=paraDC,q=paraDC,mid=0.;
-  for(int n=0;n<4;++n){
-   ia=paraA.solveCurrent(input,paraRail,k,rp,0.,ia);p=paraRail-rp*ia;
-   double lo=0.,hi=paraRail;
-   for(int j=0;j<24;++j){q=.5*(lo+hi);mid=.5*(p+q)-paraDC;double g=beta*alpha*(mid-paraCouple);ib=paraB.solveCurrent(g,paraRail,k,rp,0.,ib);if(q>paraRail-rp*ib)hi=q;else lo=q;}
-   q=paraRail-rp*ib;k=base+cr*(ia+ib);
+  const double gl=1./(220000.+dt/cc),gf=1./rf;
+  const double gd=1./(rg+dt/cc),den=2.*gf+gd;
+  const double cross=gf*gf/den,diag=1./rp+gl+gf-cross;
+  const double det=diag*diag-cross*cross;
+  const double self=diag/det,mutual=cross/det;
+  double k=paraCath,ia=paraA.current,ib=paraB.current,p=paraDC,q=paraDC;
+  const double idle=(paraRail-paraDC)/rp;
+  for(int n=0;n<6;++n){
+   const double pa=paraDC+self*(idle+gl*paraOutA+gf*gd/den*paraCouple)+mutual*(idle-ib+gl*paraOutB+gf*gd/den*paraCouple); const double oldB=ib;
+   ia=paraA.solveCurrent(input,pa,k,self,0.,ia);
+   const double pb=paraDC+self*(idle+gl*paraOutB+gf*gd/den*paraCouple)+mutual*(idle-ia+gl*paraOutA+gf*gd/den*paraCouple);
+   const double p0=pa-self*ia;
+   const double g0=alpha*beta*(.5*(p0+pb)-paraDC-paraCouple);
+   ib=paraB.solveCurrent(g0,pb,k,self,.5*alpha*beta*(self+mutual),ib);
+   p=p0+mutual*(oldB-ib);q=pb-self*ib;
+   k=base+cr*(ia+ib);
   }
   paraCath=k;paraA.current=ia;paraB.current=ib;
-  mid=.5*(p+q)-paraDC;paraCouple=alpha*paraCouple+(1.-alpha)*mid;
-  a=p-paraDC;b=q-paraDC;
+  const double mid=.5*(p+q)-paraDC;
+  paraCouple=alpha*paraCouple+(1.-alpha)*mid;
+  a=p-paraDC-paraOutA;b=q-paraDC-paraOutB;
+  paraOutA+=(dt/(220000.*cc+dt))*a;
+  paraOutB+=(dt/(220000.*cc+dt))*b;
   paraRail=std::max(50.,(paraRail+dt/16e-6*(screen/22000.-ia-ib))/(1.+dt/(22000.*16e-6)));
  }
  void splitPhase(double input,double feedback,PowerModel m,const PhaseInverterSpec& ps,bool eco,double& a,double& b){
