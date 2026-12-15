@@ -477,7 +477,7 @@ struct AC50PassiveMixer {
   double src[]={x,y},bass[]={audioPot(b1),audioPot(b2)},treble[]={t1,t2};
   for(int n=0;n<2;++n){int o=n*7,mode=c.eq[n];stamp(o,-1,1./600.,src[n]/600.);
    if(mode==3){res(o,14,470000.);for(int j=1;j<7;++j)res(o+j,-1,1.);continue;}
-   res(o,o+1,100000.);res(o,o+6,68000.);
+   res(o,o+1,100000.);res(o,o+6,0.01);
    stamp(o+6,o+2,tc[n]/dt,tc[n]/dt*h[n][0]);stamp(o+1,o+3,22e-9/dt,22e-9/dt*h[n][1]);stamp(o+1,o+4,22e-9/dt,22e-9/dt*h[n][2]);
    res(o+3,o+4,100.+1e6*bass[n]);if(mode==0)res(o+4,-1,100.+1e6*(1.-bass[n]));if(mode==1)res(o+3,-1,1e6);
    res(o+4,-1,(mode==2?hot:rm)[std::clamp(c.depth[n],0,4)]);
