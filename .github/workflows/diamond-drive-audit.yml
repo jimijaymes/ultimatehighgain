@@ -1,0 +1,19 @@
+name: Diamond High Gain drive attenuation comparison
+on:
+  push:
+    branches: [trial/diamond-drive-attenuation]
+    paths: [diamond_drive_audit.cpp, Preamp.h, .github/workflows/diamond-drive-audit.yml]
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 diamond_drive_audit.cpp -o "$RUNNER_TEMP/diamond_drive_audit"
+      - run: |
+          set -o pipefail
+          "$RUNNER_TEMP/diamond_drive_audit" | tee diamond-drive.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diamond-drive
+          path: diamond-drive.csv
