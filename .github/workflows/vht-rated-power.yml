@@ -1,0 +1,25 @@
+name: VHT rated power circuit trials
+on:
+  push:
+    branches: [trial/vht-rated-power]
+  workflow_dispatch:
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        primary: [1900, 2500, 3000, 3400, 3800]
+        screen: [400, 440, 480]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sed -i 's/q.B=500;q.screen=480;q.primary=1900/q.B=500;q.screen=${{ matrix.screen }};q.primary=${{ matrix.primary }}/' Amp.h
+          g++ -std=c++17 -O3 vht_rated_audit.cpp -o "$RUNNER_TEMP/vht_rated"
+      - run: |
+          set -o pipefail
+          "$RUNNER_TEMP/vht_rated" | tee vht.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vht-${{ matrix.primary }}-${{ matrix.screen }}
+          path: vht.csv
