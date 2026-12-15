@@ -400,7 +400,7 @@ struct AC50EQ {
 // AC50-specific coupling and volume network. Backward Euler, explicit source and shunt loads.
 struct AC50Link {
  double charge=0,brightCharge=0,peakCharge=0,gridHistory=0,upBrightCharge=0;bool ready=false;
- double process(double in,double dt,double cap,double pos,double bright,double series,double shunt,double gridLeak,double cath,double peaker=0.,double potR=470000.,double sourceR=38000.,double miller=153e-12,double upPos=-1.,double upBright=0.){
+ double process(double in,double dt,double cap,double pos,double bright,double series,double shunt,double gridLeak,double cath,double peaker=0.,double potR=470000.,double sourceR=38000.,double miller=153e-12,double upPos=-1.,double upBright=0.,double trackShunt=0.){
  if(!ready){charge=in;ready=true;}
  // Source -> coupling cap -> source resistance -> series resistor (peaker)
  // -> volume upper leg (bright cap) -> grid, lower pot and grid leak.
@@ -413,6 +413,17 @@ struct AC50Link {
  // Optional upstream passive volume: reduce its loaded wiper to Thevenin form.
  double zu=0.,gu=0.,eu=0.,zup=0.,eup=0.;
  if(upPos>=0.){double bu=upBright/dt;zu=1./(1./std::max(1.,potR*(1-upPos))+bu);gu=1./std::max(1.,potR*upPos);zup=z0+z1+zu;eup=in-charge-bu*upBrightCharge*zu;double a=1./zup+gu;eu=(eup/zup)/a;emf=eu-gp*peakCharge*z2-gb*brightCharge*z3;}
+ // Fixed outer-terminal shunt: reduce source and track-input node before upper pot leg.
+ if(trackShunt>0.&&upPos<0.){
+ const double z=z0+z1+z2, e=in-charge-gp*peakCharge*z2;
+ const double zt=1./(1./z+1./trackShunt), et=e*zt/z;
+ const double g=1./(zt+z3), drive=g*(et-gb*brightCharge*z3);
+ const double stop=33000.,gw=g+gl,ge=1./(stop+1./gw),cm=miller/dt,rhs=ge*drive/gw+cm*gridHistory,den=ge+cm,threshold=cath+.5;
+ double v=rhs/den;
+ if(v>threshold){double lo=threshold,hi=v;for(int j=0;j<16;++j){double u=std::max(0.,v-threshold),root=std::sqrt(u),f=den*v+u*root/102000.-rhs;if(std::abs(f)<1e-11)break;if(f>0)hi=v;else lo=v;double next=v-f/(den+1.5*root/102000.);v=next>lo&&next<hi?next:(lo+hi)*.5;}}
+ const double w=(drive+v/stop)/(gw+1./stop),i=g*(et-gb*brightCharge*z3-w),top=et-i*zt,inputI=(e-top)/z;
+ charge+=inputI*z0;peakCharge=(inputI+gp*peakCharge)*z2;brightCharge=(i+gb*brightCharge)*z3;gridHistory=v;return v;
+ }
  double g=1./((upPos>=0.?1./(1./zup+gu):z0+z1)+z2+z3),drive=g*emf;
  // Separate wiper and grid nodes; provisional nonlinear grid current.
  const double stop=33000., gw=g+gl, vw=drive/gw;
