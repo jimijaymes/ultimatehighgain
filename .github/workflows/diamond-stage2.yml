@@ -1,0 +1,23 @@
+name: Diamond stage 2 voicing and gain matrix
+on:
+  push:
+    branches: [trial/diamond-stage2-voicing]
+    paths: [diamond_stage2_audit.cpp, Preamp.h, .github/workflows/diamond-stage2.yml]
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 diamond_stage2_audit.cpp -o "$RUNNER_TEMP/diamond_stage2_audit"
+      - run: |
+          set -o pipefail
+          "$RUNNER_TEMP/diamond_stage2_audit" ${{ matrix.variant }} | tee stage2-${{ matrix.variant }}.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage2-${{ matrix.variant }}
+          path: stage2-${{ matrix.variant }}.csv
