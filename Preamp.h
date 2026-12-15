@@ -504,7 +504,7 @@ struct AC50Preamp {
  // OS/072 branch resistances; filter capacitances provisional pending drawing verification.
  const double upstream=supply;
  auto idle=[&](int slot,double rail,double rk,double rp){return s[slot].solveCurrent(0.,rail,0.,rp+rk,rk,0.);};
- auto inputLoad=[&](int slot,double rp=100000.){return s[slot].ready?s[slot].current:idle(slot,300.,2700.,rp);};
+ auto inputLoad=[&](int slot,double rp=100000.){return s[slot].ready?s[slot].current:idle(slot,300.,(c.architecture==0&&slot==1)?1500.:2700.,rp);};
  auto driverLoad=[&](int slot){return s[slot].ready?s[slot].current+s[slot].follower/56000.:idle(slot,390.,1500.,100000.)+250./56000.;};
  const bool dual=c.architecture==0,skip=c.architecture==2&&(c.trialBypassNormal||!c.saturate);
  double low=inputLoad(0)+(skip?0.:inputLoad(1,c.architecture==2?82000.:100000.));
@@ -512,7 +512,7 @@ struct AC50Preamp {
  normalHT.advance(upstream,dt,{10000.,22000.},{16e-6,16e-6},{driverLoad(2)+extra,low});
  brilliantHT.advance(upstream,dt,{10000.},{16e-6},{dual?driverLoad(3):0.});
  double rail1=std::max(50.,normalHT.voltage[1]),rail2=std::max(50.,normalHT.voltage[0]);
- auto inputStage=[&](int slot,int n,double v){return s[slot].process(v,rail1,dt,2700.,c.bypass[n]?ck[c.bypass[n]]:0.);};
+ auto inputStage=[&](int slot,int n,double v){const bool classicBrilliant=dual&&n==1;return s[slot].process(v,rail1,dt,classicBrilliant?1500.:2700.,classicBrilliant&&c.bypass[n]==0?4.7e-6:ck[c.bypass[n]],false,false,100000.);};
  auto driver=[&](int slot,double v){return s[slot].process(v,slot==3?std::max(50.,brilliantHT.voltage[0]):rail2,dt,1500.,c.architecture!=2?25e-6:0.,true,c.solver==1);};
  // Final Tight alone releases the post-EQ ladder (Trial 7).
  const int finalPosition=std::clamp(c.finalTightMode,0,3);
