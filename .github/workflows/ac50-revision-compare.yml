@@ -1,0 +1,21 @@
+name: AC50 revision comparison
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ac50-revision-compare.yml'
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 ac50_revision_compare.cpp -o audit
+      - run: ./audit 11 8 0 0 1 ${{ matrix.revision }} > comparison.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: revision-${{ matrix.revision }}
+          path: comparison.csv
