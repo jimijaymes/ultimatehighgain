@@ -24,3 +24,6 @@ Current work on coupled cathode followers, PI port loading and passive mixers is
 
 ## Mandatory diagnostic build paths
 Never compile diagnostic executables into the repository root (especially `-o audit`, since `audit/` is a tracked directory). In GitHub Actions use a unique executable path under `$RUNNER_TEMP`, e.g. `g++ -std=c++17 -O3 test.cpp -o "$RUNNER_TEMP/uhg_test"` and execute `"$RUNNER_TEMP/uhg_test"`. For local shell tests use `mktemp -d` and build inside that directory. Check existing paths before creating any workflow. Verify compilation and execution status before reporting results. Apply this rule to every new or modified diagnostic workflow, including automated audits.
+
+## Master volume topology (user requirement)
+No generic digital master attenuation anywhere in the simulated amplifier signal path, hidden or visible. Each master must be modelled at its actual circuit position with its component resistance, taper, loading and coupling. Non-master-volume circuits must bypass generic master attenuation entirely, in every processing mode. Optional masters on NMV amps require an explicitly approved physical circuit model. Digital Output remains separate after the amplifier simulation. Audit full, split, preamp-only and economy paths; preserve circuit-specific masters and validate gain structure before release.
