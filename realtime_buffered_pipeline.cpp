@@ -40,5 +40,19 @@ if(!drain())return 9;
 auto misses=b->underruns.load()-before;
 std::cout<<"timed,"<<n<<','<<timedErr<<','<<timedWorst<<','<<misses<<std::endl;
 if(misses||timedErr>1e-7)return 10;
+ // Force overload, then resume ordinary cadence without resetting the epoch or DSP.
+ for(int k=0;k<128;++k){std::fill(x.begin(),x.end(),.018f);b->buffered(x.data(),n,0,8,a->pre.controls);}
+ start=std::chrono::steady_clock::now();int consecutive=0;bool recovered=false;
+ for(int k=0;k<128;++k){
+ std::this_thread::sleep_until(start+std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(double(k*n)/48000)));
+ for(int i=0;i<n;++i)x[i]=float(.018*sin(6.283185307179586*1000*(k*n+i)/48000));
+ auto u=b->underruns.load();if(!b->buffered(x.data(),n,0,8,a->pre.controls))return 11;
+ bool audible=false;for(float y:x){if(!std::isfinite(y))return 12;if(std::abs(y)>1e-8)audible=true;}
+ consecutive=(audible&&u==b->underruns.load())?consecutive+1:0;
+ if(consecutive>=32)recovered=true;
+ }
+ std::cout<<"recovery,"<<n<<','<<recovered<<','<<consecutive<<std::endl;
+ if(!recovered||consecutive<32||!drain())return 13;
+
 std::cout<<n<<','<<err<<','<<worst<<','<<b->underruns.load()<<'\n';
 }}
