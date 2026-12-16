@@ -1,0 +1,19 @@
+name: Diamond bias audit
+on:
+  push:
+    branches: [trial/diamond80-cathode-bias]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and measure
+        run: |
+          g++ -std=c++17 -O3 -pthread diamond_bias_audit.cpp -o "$RUNNER_TEMP/diamond-bias-measure"
+          "$RUNNER_TEMP/diamond-bias-measure" | tee diamond-bias.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diamond-bias-results
+          path: diamond-bias.csv
