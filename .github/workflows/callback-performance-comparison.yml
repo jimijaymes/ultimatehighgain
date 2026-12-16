@@ -1,0 +1,29 @@
+name: Callback performance comparison
+on:
+  push:
+    branches: [trial/callback-performance-comparison]
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -euo pipefail
+          git fetch origin main
+          git worktree add --detach "$RUNNER_TEMP/pre-callback-optimizations" 4a479f1c8e1142e78bcc5e6ee80717bb86b1e723
+          cp callback_performance_comparison.cpp "$RUNNER_TEMP/pre-callback-optimizations/"
+          (cd "$RUNNER_TEMP/pre-callback-optimizations" && g++ -std=c++17 -O3 -pthread callback_performance_comparison.cpp -o "$RUNNER_TEMP/callback-perf-before")
+          g++ -std=c++17 -O3 -pthread -DNEW_PIPELINE callback_performance_comparison.cpp -o "$RUNNER_TEMP/callback-perf-after"
+          for rep in 1 2 3; do
+            if [ "$rep" = 2 ]; then order="after before"; else order="before after"; fi
+            for version in $order; do
+              "$RUNNER_TEMP/callback-perf-$version" | tee "$version-$rep.csv"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: callback-performance-comparison
+          path: "*.csv"
