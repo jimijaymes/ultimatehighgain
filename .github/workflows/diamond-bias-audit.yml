@@ -1,7 +1,7 @@
-name: Diamond bias audit
+name: Stray Cat voltage sweep
 on:
   push:
-    branches: [trial/diamond80-cathode-bias]
+    branches: [trial/stray-cat-voltage-sweep]
   workflow_dispatch:
 jobs:
   measure:
