@@ -400,8 +400,8 @@ struct AC50EQ {
 };
 // AC50-specific coupling and volume network. Backward Euler, explicit source and shunt loads.
 struct AC50Link {
- double charge=0,brightCharge=0,peakCharge=0,gridHistory=0,upBrightCharge=0,edgeCharge=0;bool ready=false;
- double process(double in,double dt,double cap,double pos,double bright,double series,double shunt,double gridLeak,double cath,double peaker=0.,double potR=470000.,double sourceR=38000.,double miller=153e-12,double upPos=-1.,double upBright=0.,double trackShunt=0.,double edgeR=0.,double edgeC=0.,double gridStop=33000.){
+ double charge=0,brightCharge=0,peakCharge=0,gridHistory=0,upBrightCharge=0,edgeCharge=0,wiperHistory=0;bool ready=false;
+ double process(double in,double dt,double cap,double pos,double bright,double series,double shunt,double gridLeak,double cath,double peaker=0.,double potR=470000.,double sourceR=38000.,double miller=153e-12,double upPos=-1.,double upBright=0.,double trackShunt=0.,double edgeR=0.,double edgeC=0.,double gridStop=33000.,double wiperCap=0.,double gridCap=0.){
  if(!ready){charge=in;ready=true;}
  // Source -> coupling cap -> source resistance -> series resistor (peaker)
  // -> volume upper leg (bright cap) -> grid, lower pot and grid leak.
@@ -419,17 +419,17 @@ struct AC50Link {
  if(trackShunt>0.&&upPos<0.){
  const double z=z0+z1+z2, e=in-charge-gp*peakCharge*z2;
  const double zt=1./(1./z+1./trackShunt), et=e*zt/z;
- const double g=1./(zt+z3), drive=g*(et-gb*brightCharge*z3);
- const double stop=gridStop,gw=g+gl,ge=1./(stop+1./gw),cm=miller/dt,rhs=ge*drive/gw+cm*gridHistory,den=ge+cm,threshold=cath+.5;
+ const double g=1./(zt+z3), wc=wiperCap/dt, drive=g*(et-gb*brightCharge*z3)+wc*wiperHistory;
+ const double stop=gridStop,gw=g+gl+wc,ge=1./(stop+1./gw),cm=(miller+gridCap)/dt,rhs=ge*drive/gw+cm*gridHistory,den=ge+cm,threshold=cath+.5;
  double v=rhs/den;
  if(v>threshold){double lo=threshold,hi=v;for(int j=0;j<16;++j){double u=std::max(0.,v-threshold),root=std::sqrt(u),f=den*v+u*root/102000.-rhs;if(std::abs(f)<1e-11)break;if(f>0)hi=v;else lo=v;double next=v-f/(den+1.5*root/102000.);v=next>lo&&next<hi?next:(lo+hi)*.5;}}
  const double w=(drive+v/stop)/(gw+1./stop),i=g*(et-gb*brightCharge*z3-w),top=et-i*zt,inputI=(e-top)/z;
- charge+=inputI*z0;peakCharge=(inputI+gp*peakCharge)*z2;brightCharge=(i+gb*brightCharge)*z3;gridHistory=v;return v;
+ charge+=inputI*z0;peakCharge=(inputI+gp*peakCharge)*z2;brightCharge=(i+gb*brightCharge)*z3;wiperHistory=w;gridHistory=v;return v;
  }
  double g=1./((upPos>=0.?1./(1./zup+gu):z0+z1)+z2+z3),drive=g*emf+geCap*edgeCharge;
  // Separate wiper and grid nodes; provisional nonlinear grid current.
  const double stop=gridStop, gw=g+gl, vw=drive/gw;
- const double ge=1./(stop+1./gw), cm=miller/dt;
+ const double ge=1./(stop+1./gw), cm=(miller+gridCap)/dt;
  const double rhs=ge*vw+cm*gridHistory, den=ge+cm, threshold=cath+.5;
  double v=rhs/den;
  if(v>threshold){
@@ -580,10 +580,10 @@ struct AC50Preamp {
   const double a=std::max(50.,boutiqueHT.voltage[2]),b=std::max(50.,boutiqueHT.voltage[1]),d=std::max(50.,boutiqueHT.voltage[0]);
   if(hot){
    double p=s[0].process(input,a,dt,1500.,25e-6,false,false,220000.);
-   double g=links[0].process(p,dt,1.5e-9,audioPot(g1),1.5e-9,0.,0.,1e6,s[1].cath,0.,250000.,38000.,153e-12,-1.,0.,470000.);
+   double g=links[0].process(p,dt,1.5e-9,audioPot(g1),0.,0.,0.,1e12,s[1].cath,0.,250000.,38000.,153e-12,-1.,0.,470000.,0.,0.,470000.,1.5e-9);
    p=s[1].process(g,b,dt,1500.,.1e-6,false,false,220000.);
    // Edge is a capacitor and rheostat to ground, not another volume pot.
-   g=links[1].process(p,dt,22e-9,1.,0.,470000.,0.,470000.,s[2].cath,0.,1e12,38000.,153e-12,-1.,0.,0.,1e6*audioPot(c.strayEdge),10e-9,150000.);
+   g=links[1].process(p,dt,22e-9,1.,0.,470000.,0.,470000.,s[2].cath,0.,1e12,38000.,153e-12,-1.,0.,0.,1e6*audioPot(c.strayEdge),10e-9,1.,0.,360e-12);
    p=s[2].process(g,b,dt,1500.,1e-6,false,false,100000.);
    g=links[2].process(p,dt,10e-9,c.strayLevel,0.,470000.,270000.,1e6,s[3].cath,0.,1e6,38000.,153e-12,-1.,0.,0.,0.,0.,150000.);
    double f=s[3].process(g,d,dt,1000.,0.,true,true,100000.,56000.,0.,0.,0.,true);
