@@ -1,0 +1,19 @@
+name: Velociraptor clean reference sweep
+on:
+  push:
+    branches: [trial/godzilla-peaker-470k]
+    paths: [velo_clean_reference.cpp, .github/workflows/velo-clean-reference.yml]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          g++ -std=c++17 -O3 -pthread velo_clean_reference.cpp -o /tmp/uhg_velo_clean_reference_sweep
+          /tmp/uhg_velo_clean_reference_sweep > velo-clean.csv
+          cat velo-clean.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: velo-clean-reference-results
+          path: velo-clean.csv
