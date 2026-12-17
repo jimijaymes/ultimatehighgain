@@ -1,0 +1,20 @@
+name: Stray four amp recompare
+on:
+  push:
+    branches: [trial/stray-cat-gain-network]
+    paths: [stray_four_amp_recompare.cpp, .github/workflows/stray-four-amp-recompare.yml]
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          g++ -std=c++17 -O3 -pthread stray_four_amp_recompare.cpp -o audit
+          ./audit > comparison.csv
+          awk -F, 'NR==1 || ($8!=0.025 && ($9==80 || $9==200 || $9==500 || $9==1000 || $9==2000 || $9==4000 || $9==8000))' comparison.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: four-amp-comparison
+          path: comparison.csv
