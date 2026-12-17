@@ -7,10 +7,10 @@ using namespace uhg;
 constexpr double fs=48000,tau=6.283185307179586;
 void run(int model,double gain,double level,double edge,double drive,int hz,bool full,bool clean,bool rect){
  Engine e;auto& c=e.controls;
- c.preamp=model<2?PreampModel::BritishDiamond:model==2?PreampModel::BritishGold:PreampModel::AmericanWhite;
+ c.preamp=model<2?PreampModel::BritishDiamond:(model==2||model==4)?PreampModel::BritishGold:PreampModel::AmericanWhite;
  c.ac50.architecture=model==0?4:2;c.joseArchitecture=BritishGoldArchitecture::Godzilla;
  c.gain=clean?0:gain;c.joseGain2=clean?gain:(model==0?0:level);c.ac50.strayLevel=level;c.ac50.strayEdge=edge;
- if(model==2){c.gain=.5;c.joseGain2=1.;c.kongTight=false;c.joseStageMode=0;c.joseExtraStage=false;c.brightMode=10;c.kongBright2=0;c.kongSmooth=0;c.joseEra=JoseEra::Open;}
+ if(model==2||model==4){c.gain=.5;c.joseGain2=1.;c.kongTight=false;c.joseStageMode=model==4?1:0;c.joseExtraStage=model==4;c.kongBoostLevel=.7;c.brightMode=10;c.kongBright2=0;c.kongSmooth=0;c.joseEra=JoseEra::Open;}
  c.ac50.bass2=.5;c.ac50.treble2=.5;c.ac50.brilliance=false;c.ac50.masterBypass=false;c.master=.25;c.ac50.masterPosition=.25;c.bass=c.mid=c.treble=c.presence=.5;c.tubeRect=rect;c.benchResistive=true;e.prepare(fs);
  auto sample=[&](double x){return full?e.process(x):e.processPreampOnly(x);};
  for(int i=0;i<24000;++i)sample(drive*sin(tau*hz*i/fs)/5.493063);
@@ -24,5 +24,5 @@ void run(int model,double gain,double level,double edge,double drive,int hz,bool
  std::cout<<'\n';
 }
 int main(){std::cout<<std::setprecision(9)<<"model,full,clean,rect,gain,level,edge,inputV,hz,rms,fund,thd,finite,H2,H3,H4,H5,H6,H7,H8,H9,H10,upstream,rail0,rail1,rail2,k0,i0,k1,i1,k2,i2,k3,i3,k4,i4\n";
-for(int m=0;m<4;++m)for(bool full:{false,true})for(double d:{.001,.025,.1})for(int hz:{50,80,100,200,400,500,800,1000,1600,2000,2500,4000,6000,8000,10000})run(m,.5,.5,.5,d,hz,full,false,false);
+for(int m=0;m<5;++m)for(bool full:{false,true})for(double d:{.001,.025,.1})for(int hz:{50,80,100,200,400,500,800,1000,1600,2000,2500,4000,6000,8000,10000})run(m,.5,.5,.5,d,hz,full,false,false);
 }
