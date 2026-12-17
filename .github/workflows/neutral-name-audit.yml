@@ -1,0 +1,19 @@
+name: Neutral naming audit
+on:
+  push:
+    branches: [trial/neutral-brand-identifiers]
+  workflow_dispatch:
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git ls-files | grep -Ei 'marshall|peavey|soldano|mesa|friedman|ceriatone|vox|5150|evh|rectifier|badcat|hotcat|vht' || true
+          git grep -inEI 'marshall|peavey|soldano|mesa|friedman|ceriatone|\bvox\b|5150|\bevh|bad.?cat|hot.?cat|\bvht' -- '*.h' '*.cpp' '*.md' '*.txt' '*.yml' '*.py' '*.json' '*.cmake' > /tmp/uhg_neutral_name_inventory.txt || true
+          cut -d: -f1 /tmp/uhg_neutral_name_inventory.txt | sort | uniq -c
+          head -c 60000 /tmp/uhg_neutral_name_inventory.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neutral-name-inventory
+          path: /tmp/uhg_neutral_name_inventory.txt
