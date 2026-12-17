@@ -6,6 +6,7 @@
 namespace uhg {
 #ifdef UHG_VELO_PEAKER_TEST
 inline bool veloPeakerTrial=false;
+inline double veloFirstSnubber=220e-12;
 #endif
 
 // Leviathan-inspired parallel treble-cap switch. Stock preserves each native circuit.
@@ -815,6 +816,9 @@ struct Preamp {
   if(godzilla&&kongSmooth>0){
    const int role=i==0?0:i==p.count-1?3:i==(inserted?2:1)?1:2;
    double cap=role==0?220e-12:role==1?500e-12:role==2?(kongSmooth==1?470.:680.)*1e-12:role==3&&kongSmooth>=2?(kongSmooth==2?470.:1000.)*1e-12:0.;
+#ifdef UHG_VELO_PEAKER_TEST
+   if(veloPeakerTrial&&kongSmooth==1&&role==0)cap=veloFirstSnubber;
+#endif
    if(cap>0.)p.stages[i].plateC=kongTitan?std::max(p.stages[i].plateC,cap):cap;
   }
   const double feelLoad=modernJose&&first?1./(kongTight?(godzilla?164000.:82000.):10000000.):0.;
