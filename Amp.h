@@ -58,7 +58,7 @@ case PowerModel::AmericanDiamondVintage: case PowerModel::AmericanDiamondModern:
 case PowerModel::AmericanTight: q.B=500;q.screen=480;q.primary=1900;q.feedbackR=33000;q.supplyR=25;q.reservoir=150e-6;break;
 case PowerModel::AmericanWhiteModern: q.B=480;q.screen=465;q.primary=1900;q.feedbackR=47000;q.supplyR=35;q.reservoir=100e-6;break;
 case PowerModel::AmericanDiamondMini: q.B=433;q.screen=321;q.primary=8000;q.pairs=1;q.reservoir=47e-6;q.supplyR=85;q.screenR=470;break;
-case PowerModel::Boutique: q.B=440;q.screen=430;q.primary=4000;q.pairs=1;q.reservoir=33e-6;q.supplyR=65;q.screenR=1000;break;
+case PowerModel::Boutique: q.B=426;q.screen=416;q.primary=4000;q.pairs=1;q.reservoir=33e-6;q.supplyR=65;q.screenR=1000;break;
 case PowerModel::BritishDiamond30: q.B=320;q.screen=310;q.primary=4000;q.reservoir=32e-6;q.supplyR=90;q.screenR=100;break;
 case PowerModel::BritishDiamond50: q.B=440;q.screen=420;q.primary=3400;q.pairs=1;q.feedbackR=56000;q.reservoir=50e-6;break;
 case PowerModel::AmericanGrey: q.B=500;q.screen=480;q.primary=1900;q.feedbackR=39000;q.reservoir=100e-6;q.supplyR=35;break;
