@@ -1,0 +1,30 @@
+name: Godzilla historical response
+on:
+  push:
+    branches: [trial/stray-cat-gain-network]
+    paths: [.github/workflows/godzilla-history-compare.yml, godzilla_history_compare.cpp]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [current, "3efad1ae5a50d76a90afb1f117d33c4df2fa1529", "4f1be8f3cde32e3c5034ebc3efff4ca527224ef4"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          if [ "${{ matrix.revision }}" != current ]; then
+            git worktree add --detach /tmp/uhg_godzilla_history_tree "${{ matrix.revision }}"
+            cp godzilla_history_compare.cpp /tmp/uhg_godzilla_history_tree/
+            cd /tmp/uhg_godzilla_history_tree
+          fi
+          g++ -std=c++17 -O3 -pthread godzilla_history_compare.cpp -o /tmp/uhg_godzilla_history_compare
+          /tmp/uhg_godzilla_history_compare > "$GITHUB_WORKSPACE/history.csv"
+          cat "$GITHUB_WORKSPACE/history.csv"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godzilla-history-${{ matrix.revision }}
+          path: history.csv
