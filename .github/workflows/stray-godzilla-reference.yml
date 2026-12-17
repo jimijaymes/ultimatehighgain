@@ -1,0 +1,19 @@
+name: Stray Godzilla reference
+on:
+  push:
+    branches: [trial/stray-cat-gain-network]
+    paths: [.github/workflows/stray-godzilla-reference.yml, stray_godzilla_reference.cpp]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          g++ -std=c++17 -O3 -pthread stray_godzilla_reference.cpp -o /tmp/uhg_stray_godzilla_reference
+          /tmp/uhg_stray_godzilla_reference > reference.csv
+          cat reference.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stray-godzilla-reference
+          path: reference.csv
