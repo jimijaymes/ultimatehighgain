@@ -11,8 +11,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          g++ -std=c++17 -O3 -pthread stray_four_amp_recompare.cpp -o audit
-          ./audit > comparison.csv
+          g++ -std=c++17 -O3 -pthread stray_four_amp_recompare.cpp -o /tmp/stray_compare
+          /tmp/stray_compare > comparison.csv
           awk -F, 'NR==1 || ($8!=0.025 && ($9==80 || $9==200 || $9==500 || $9==1000 || $9==2000 || $9==4000 || $9==8000))' comparison.csv
       - uses: actions/upload-artifact@v4
         with:
