@@ -31,7 +31,7 @@ jobs:
           }
           CPP
           if [[ "$RUNNER_OS" == Windows ]]; then
-            cl.exe /nologo /std:c++17 /EHsc /O2 supply_rc_test.cpp /Fe:supply_rc_test.exe
+            MSYS2_ARG_CONV_EXCL='*' cl.exe /nologo /std:c++17 /EHsc /O2 supply_rc_test.cpp /Fe:supply_rc_test.exe
           else
             g++ -std=c++17 -O2 supply_rc_test.cpp -o supply_rc_test.exe
           fi
