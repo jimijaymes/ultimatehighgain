@@ -1,0 +1,18 @@
+name: Rectifier transient audit
+on:
+  push:
+    branches: [trial/5v4g-rectifier]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O3 -pthread rectifier_transient_audit.cpp -o "$RUNNER_TEMP/audit"
+      - run: |
+          "$RUNNER_TEMP/audit" > rectifier-transient.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rectifier-transient
+          path: rectifier-transient.csv
