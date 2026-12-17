@@ -1,0 +1,20 @@
+name: Velociraptor trial
+on:
+  push:
+    branches: [trial/velociraptor]
+    paths: [.github/workflows/velociraptor-trial.yml, velociraptor_trial.cpp]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          g++ -std=c++17 -O3 -pthread velociraptor_trial.cpp -o /tmp/uhg_velociraptor_trial
+          /tmp/uhg_velociraptor_trial > velociraptor.csv
+          cat velociraptor.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: velociraptor-results
+          path: velociraptor.csv
