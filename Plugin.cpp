@@ -94,7 +94,9 @@ class Processor final : public juce::AudioProcessor {
  if(amp==1){c(7);c(8);c(13);}
  if(amp==2){c(14);c(16);if((int)p.v("American Diamond architecture")==0&&(int)p.v("American Diamond channel")==1&&(int)p.v("American Diamond voicing")==0&&power==2)k(17);c(15);int a=(int)p.v("American Diamond architecture");choices[15].box.changeItemText(1,a==0?"Orange":a==1?"Channel 2":"Channel 3");choices[15].box.changeItemText(2,a==0?"Red":a==1?"Channel 3":"Channel 4");choices[16].box.setItemEnabled(3,a==1);}
  if(amp!=2&&power==6){c(16);choices[16].box.setItemEnabled(3,false);}if(amp==4||power==5)c(4);if(amp==3)for(int i=6;i<10;++i)t(i);
- if(power==2||power==3||power==6){t(3);t(4);}if(power==7)c(17);
+ if(power==2||power==3||power==6){t(3);t(4);}
+ if(power==0||power==7||power==10){t(4);c(17);}
+ if(power==8&&(int)p.v("British Diamond power mode")==3&&p.v("British Diamond wattage")<.5)c(17);
  if(power==0&&chemistry&&p.v("Link power")>.5){c(64);c(51);c(52);k(15);k(16);t(11);}else if(power==0){c(50);if((int)p.v("British Gold power mode")==1||((int)p.v("British Gold power mode")==2&&godzilla)){c(64);c(51);c(52);k(15);k(16);t(11);}}if(power==0&&!(p.v("British Gold power mode")==1||((int)p.v("British Gold power mode")==2&&godzilla)||(chemistry&&p.v("Link power")>.5))){t(17);if(p.v("PPIMV")>.5)k(27);}const bool acModern=(int)p.v("British Diamond power mode")==1||((int)p.v("British Diamond power mode")==2&&amp==5&&ac==2);if(power==8){c(43);c(44);if(acModern)k(13);}if(power==10){c(83);if(p.v("British Diamond Cut mode")>.5)k(29);}
  if(power==1||power==4||power==9||(power==5&&(int)p.v("American White Modern channel")>=2)||(power==8&&acModern))k(10);
  knobs[0].label.setText((vintage||(amp==5&&ac==0))?"Normal Volume":"Gain",juce::dontSendNotification);
