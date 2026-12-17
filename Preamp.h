@@ -22,6 +22,9 @@ inline bool rectoRaw(AmericanDiamondVoice v){return v==AmericanDiamondVoice::Var
 inline bool rectoModern(AmericanDiamondVoice v){return v==AmericanDiamondVoice::EarlyRed||v==AmericanDiamondVoice::VariableWattageModern||v==AmericanDiamondVoice::EarlyOrangeModern||v==AmericanDiamondVoice::VariableWattageChannel2Modern||v==AmericanDiamondVoice::MultiChannel3Modern||v==AmericanDiamondVoice::MultiChannel4Modern;}
 inline bool isRecto(PreampModel m){return m==PreampModel::AmericanDiamondOrange||m==PreampModel::AmericanDiamondRed||m==PreampModel::AmericanDiamondMulti||m==PreampModel::AmericanDiamond;}
 inline PreampModel resolveRecto(PreampModel m, AmericanDiamondVoice v){if(m!=PreampModel::AmericanDiamond)return m;return (v==AmericanDiamondVoice::EarlyOrange||v==AmericanDiamondVoice::EarlyOrangeModern)?PreampModel::AmericanDiamondOrange:(v==AmericanDiamondVoice::EarlyRed||v==AmericanDiamondVoice::EarlyRedVintage)?PreampModel::AmericanDiamondRed:PreampModel::AmericanDiamondMulti;}
+#ifdef UHG_VELOCIRAPTOR_TRIAL
+inline double velociraptorTrialStop=110000.;
+#endif
 enum class BritishGoldArchitecture { Legacy, JoseClassic, Godzilla, CustomHighGain, BritishGold80s, Jose, Chemistry,
  // Compatibility aliases for historical revision comparison harnesses; do not use in new DSP code.
  Classic=JoseClassic, HBE=Godzilla, Snorkler=CustomHighGain, Stock=BritishGold80s, JosePostEQ=Jose, Molecular=Chemistry };
@@ -805,6 +808,9 @@ struct Preamp {
  // Cold voicing selects only the cold triode's dedicated grid stopper; Boost routing unchanged.
  if(godzilla&&joseAdd&&i==(inserted?2:1)){p.stages[i].stopR=titanRevised?68000.:(bias==ColdBias::Soldano?91000.:110000.);p.stages[i].suppressImplicitColdPlate=true;}
  if(titanRevised&&i==(inserted?2:1))p.stages[i].stopR=68000.;
+#ifdef UHG_VELOCIRAPTOR_TRIAL
+ if(godzilla&&joseAdd&&i==(inserted?2:1))p.stages[i].stopR=velociraptorTrialStop;
+#endif
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
   // Gain 2 normally precedes the peaker; Smooth moves it ahead of Gain 2 when they share an interstage network.
   // Cumulative three-way Smooth; retain intrinsic circuit caps and Titan partial branch.
