@@ -24,6 +24,7 @@ inline bool isRecto(PreampModel m){return m==PreampModel::AmericanDiamondOrange|
 inline PreampModel resolveRecto(PreampModel m, AmericanDiamondVoice v){if(m!=PreampModel::AmericanDiamond)return m;return (v==AmericanDiamondVoice::EarlyOrange||v==AmericanDiamondVoice::EarlyOrangeModern)?PreampModel::AmericanDiamondOrange:(v==AmericanDiamondVoice::EarlyRed||v==AmericanDiamondVoice::EarlyRedVintage)?PreampModel::AmericanDiamondRed:PreampModel::AmericanDiamondMulti;}
 #ifdef UHG_VELOCIRAPTOR_TRIAL
 inline double velociraptorTrialStop=110000.;
+inline double velociraptorTrialSeries=100000.;
 #endif
 enum class BritishGoldArchitecture { Legacy, JoseClassic, Godzilla, CustomHighGain, BritishGold80s, Jose, Chemistry,
  // Compatibility aliases for historical revision comparison harnesses; do not use in new DSP code.
@@ -803,6 +804,9 @@ struct Preamp {
  if(front&&first)sourceR+=1e6; // one 1M series resistor before Gain 1
  const bool titanRevised=godzilla&&kongTitan&&(titanTrial&512u);
  if(godzilla&&(redesign?i==p.count-1:second))sourceR+=titanRevised?(joseAdd?68000.:100000.):(joseAdd?100000.:180000.);
+#ifdef UHG_VELOCIRAPTOR_TRIAL
+ if(godzilla&&joseAdd&&!redesign&&second)sourceR+=velociraptorTrialSeries-100000.;
+#endif
  // Original interstage attenuation restored; Modern retains the higher recovery plate load.
  if(godzilla&&joseAdd&&bias==ColdBias::Soldano&&i==p.count-1&&!titanRevised)p.stages[i].rp=220e3;
  // Cold voicing selects only the cold triode's dedicated grid stopper; Boost routing unchanged.
