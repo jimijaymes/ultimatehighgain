@@ -20,6 +20,12 @@ jobs:
             git worktree add --detach /tmp/uhg_godzilla_history_tree "${{ matrix.revision }}"
             cp godzilla_history_compare.cpp /tmp/uhg_godzilla_history_tree/
             cd /tmp/uhg_godzilla_history_tree
+            # Adapt only the harness to historical API names.
+            sed -i 's/PreampModel::BritishGold/PreampModel::Jose/g; s/BritishGoldArchitecture::Godzilla/JoseArchitecture::HBE/g' godzilla_history_compare.cpp
+            if ! grep -q kongBoostLevel Amp.h; then
+              sed -i 's/c\.kongBoostLevel=\.7;//g' godzilla_history_compare.cpp
+              echo "Historical revision has no adjustable boost level; native fixed level retained."
+            fi
           fi
           g++ -std=c++17 -O3 -pthread godzilla_history_compare.cpp -o /tmp/uhg_godzilla_history_compare
           /tmp/uhg_godzilla_history_compare > "$GITHUB_WORKSPACE/history.csv"
