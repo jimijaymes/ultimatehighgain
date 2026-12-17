@@ -1,0 +1,20 @@
+name: Velociraptor mixed taper
+on:
+  push:
+    branches: [trial/velociraptor]
+    paths: [.github/workflows/velociraptor-taper.yml, velociraptor_taper.cpp]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          g++ -std=c++17 -O3 -pthread velociraptor_taper.cpp -o /tmp/uhg_velociraptor_taper
+          /tmp/uhg_velociraptor_taper > taper.csv
+          cat taper.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: velociraptor-taper
+          path: taper.csv
