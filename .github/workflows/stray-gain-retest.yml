@@ -1,0 +1,28 @@
+name: Stray gain retest
+on:
+  push:
+    branches: [trial/stray-cat-gain-network]
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          g++ -std=c++17 -O3 -pthread stray_gain_retest.cpp -o corrected
+          ./corrected > corrected.csv
+          git worktree add --detach /tmp/original afaab8f49db7bd211e35c93310c3f5ea43dbc6ab^
+          cp stray_gain_retest.cpp /tmp/original/
+          (cd /tmp/original && g++ -std=c++17 -O3 -pthread stray_gain_retest.cpp -o original)
+          /tmp/original/original > original.csv
+          for f in original corrected; do
+            echo "$f"
+            awk -F, 'NR==1 || ($6==0.5 && $7==0.5 && ($8==0.001 || $8==0.1) && ($9==1000 || $9==4000 || $9==80))' "$f.csv"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stray-gain-ab
+          path: "*.csv"
