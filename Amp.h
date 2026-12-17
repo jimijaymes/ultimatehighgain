@@ -208,7 +208,7 @@ template<bool LightSolver> struct EngineImpl {
  const bool loadChanged=coeff.load!=controls.reactiveLoad;
  if(loadChanged){capV=indI=coilI=lossI=economyCap=economyInd=economyCoil=economyLossI=0.;coeff.load=controls.reactiveLoad;}
  const bool valveRect=controls.tubeRect||(m==PowerModel::BritishDiamond50&&controls.ac50ValveRect&&!controls.ac50Modern&&!controls.ac50Hundred);
- const bool softer=valveRect&&controls.rect5V4&&(m==PowerModel::Boutique||m==PowerModel::BritishDiamond30||(m==PowerModel::BritishDiamond50&&controls.ac50ValveRect&&!controls.ac50Modern&&!controls.ac50Hundred));
+ const bool softer=valveRect&&controls.rect5V4&&(m==PowerModel::BritishGold||m==PowerModel::Boutique||m==PowerModel::BritishDiamond30||(m==PowerModel::BritishDiamond50&&controls.ac50ValveRect&&!controls.ac50Modern&&!controls.ac50Hundred));
  const bool rectChanged=!coeff.valid||coeff.tubeRect!=valveRect||coeff.rect5V4!=softer;
  const bool supplyChanged=modelChanged||rectChanged||coeff.spongy!=controls.spongy;
  if(modelChanged){
