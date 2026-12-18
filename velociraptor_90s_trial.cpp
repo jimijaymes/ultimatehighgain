@@ -4,6 +4,7 @@
 #include <iomanip>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <chrono>
 #include <stdexcept>
 #include <string>
@@ -17,6 +18,28 @@ Controls controls(Case c){
  x.reactiveLoad=ReactiveLoad::I;x.benchResistive=false;x.autoTube=true;
  return x;
 }
+// Independently evaluate the backward-Euler small-signal circuit as complex
+// physical impedances: source/coupling -> shunt -> R4 -> bright/upper pot
+// -> loaded wiper -> stopper -> grid. No simulated plate transfer is compared.
+void checkLoadedSeries(){
+ using C=std::complex<double>;constexpr double dt=1./fs;
+ for(double pot:{.1,.4,1.})for(double bright:{0.,220e-12})for(int hz:{100,1000,4000}){
+  StageSpec s{100e3,2700.,680e-9,2.35e-9,1e12,1.,0.};s.stopR=68e3;s.seriesR=1.;
+  const C jw=(C(1.)-std::exp(C(0.,-tau*hz/fs)))/dt;
+  double cm=1.6e-12+.7e-12+1.7e-12*(1.+nominalTriodeGain(s.rp,s.rk,s.ck));
+  C zg=1./(1./s.rg+cm*jw),zw=1./(1./std::max(1.,1e6*pot)+1./(s.stopR+zg));
+  C zt=1./(1./std::max(1.,1e6*(1.-pot))+bright*jw),path=220e3+zt+zw;
+  C node=1./(1./1e6+1./path),ref=node/(38001.+1./(s.cc*jw)+node)*zw/path*zg/(s.stopR+zg);
+  PreampStage stage;C measured{},stim{};const unsigned saved=aaTrial;aaTrial=0;
+  for(int i=0;i<57600;++i){
+   double a=tau*hz*i/fs,x=.001*sin(a);
+   stage.process(x,320.,dt,s,pot,bright,true,false,1.,false,false,1e6,-1,-1,false,false,true,38e3,0.,true,false,0.,1./1e6,220e3);
+   if(i>=48000){auto z=std::exp(C(0.,-a));measured+=z*stage.gridHistory;stim+=z*x;}
+  }
+  aaTrial=saved;
+  if(std::abs((measured/stim-ref)/ref)>1e-6)throw std::runtime_error("Loaded pot branch complex transfer mismatch");
+ }
+}
 void checkTopology(){
  using Pot=VelociraptorCircuit::Pot;
  for(bool b:{false,true})for(bool sm:{false,true}){
@@ -25,10 +48,16 @@ void checkTopology(){
   auto need=[](bool good){if(!good)throw std::runtime_error("Topology constraint failed");};
   need(a.gainBBright==100e-12&&n.gainBBright==0.&&VelociraptorCircuit::gainABright==220e-12);
   need(a.spec.count==n.spec.count&&n.spec.count==(b?4:3));
-  for(int i=0;i<n.spec.count;++i)need(a.nodes[i].pot==n.nodes[i].pot&&(i==0||a.spec.stages[i].plateC==n.spec.stages[i].plateC));
-  need(n.nodes[1].pot==Pot::GainA&&n.nodes[2].pot==Pot::GainB&&(!b||n.nodes[3].pot==Pot::BoostLevel));
+  for(int i=1;i<n.spec.count;++i)need(a.spec.stages[i].plateC==n.spec.stages[i].plateC);
+  need(n.nodes[1].pot==(b?Pot::GainA:Pot::GainB)&&n.nodes[cold].pot==Pot::GainB&&n.nodes[last].pot==Pot::None);
+  need(n.nodes[1].inputShunt==1./1e6&&n.nodes[1].postInputSeries==220e3);
+  need(!b||n.nodes[cold].inputShunt==1./1e6);
+  need(n.nodes[last].series==0.&&n.nodes[last].inputShunt==0.&&n.nodes[last].wiperShunt==0.);
+  need(n.spec.stages[cold].potBottomFixed==10e3&&n.spec.stages[cold].rg==1e12);
+  need(!b||(n.spec.stages[1].stopR==68e3&&n.spec.stages[1].rk==2700.&&n.spec.stages[1].ck==680e-9&&n.spec.stages[cold].cc==22e-9));
+  need(n.spec.stages[last].rg==470e3&&n.spec.stages[last].ck==0.&&n.spec.stages[last].stopR==1.);
   need(n.spec.stages[0].rp==100e3&&n.spec.stages[0].rk==2700.&&n.spec.stages[0].ck==680e-9&&n.spec.stages[0].stopR==68e3&&n.spec.stages[0].plateC==47e-12);
-  need(n.spec.stages[1].cc==2.35e-9&&n.spec.stages[cold].rk==10000.&&n.spec.stages[cold].stopR==110e3);
+  need(n.spec.stages[1].cc==2.35e-9&&n.spec.stages[cold].rk==10000.&&n.spec.stages[cold].stopR==68e3);
   for(int i=0;i<last;++i)need(n.spec.stages[i].peakC==0.);
   need(n.spec.stages[last].seriesR==470e3&&n.spec.stages[last].peakC==470e-12&&n.spec.slope==33e3&&n.spec.ct==470e-12&&n.spec.cb==220e-9&&n.spec.cm==22e-9);
  }
@@ -103,7 +132,7 @@ void recovery(Case c,std::ostream& out){
 }
 int main(int argc,char** argv){
  try{
-  checkTopology();std::cout<<std::setprecision(12);std::cerr<<std::setprecision(12);
+  checkTopology();checkLoadedSeries();std::cout<<std::setprecision(12);std::cerr<<std::setprecision(12);
   std::string mode=argc>1?argv[1]:"quick";int group=argc>2?std::stoi(argv[2]):0;
   if(group<0||group>3)throw std::runtime_error("Invalid group");
   const bool b=group/2,sm=group%2;

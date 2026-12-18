@@ -45,7 +45,7 @@ struct VelociraptorControls {
 struct VelociraptorCircuit {
  PreampSpec spec;
  enum class Pot { None, GainA, GainB, BoostLevel };
- struct Node { Pot pot=Pot::None; bool peakerAfterPot=false; double series=0.,inputShunt=0.,wiperShunt=0.; };
+ struct Node { Pot pot=Pot::None; bool peakerAfterPot=false; double series=0.,inputShunt=0.,wiperShunt=0.,postInputSeries=0.; };
  std::array<Node,5> nodes{};
  static constexpr double gainABright=220e-12;
  double gainBBright=100e-12; // Modded 80s only; 90s lifts the second bright cap.
@@ -73,26 +73,30 @@ struct VelociraptorCircuit {
    nodes[1]={Pot::GainA,true,0.,c.smooth?1./470e3:0.,1./10e6};
    nodes[2]={Pot::GainB,!c.smooth,seriesAttenuation,0.,0.};
   }
-  // Isolated user-approved 90s trial values. This remains a Velociraptor
-  // architecture, not a full VH100R circuit transcription or a Godzilla overlay.
+  // VH100R-inspired voice: service drawing 2385, page 4. Use its physical
+  // Drive/Gain routing, keep the approved ganged knob and Smooth snubbers.
   if(c.voicing==VelociraptorVoicing::Nineties){
    gainBBright=0.;
-   auto& initial=spec.stages[0];initial.rp=100e3;initial.rk=2700.;initial.ck=680e-9;
-   initial.stopR=68e3;initial.plateC=47e-12;
-   // StageSpec.cc is the coupling INTO its destination triode: the first
-   // plate's effective 2.35nF coupling feeds the currently selected next stage.
-   spec.stages[1].cc=2.35e-9;
-   const int coldIndex=c.boost?2:1,last=spec.count-1;
-   // No upstream peaking capacitor in either boost or smooth position.
-   // Preserve the existing switched resistive divider and identical snubbers.
-   spec.stages[coldIndex].seriesR=1.;spec.stages[coldIndex].peakC=0.;
-   if(c.boost)spec.stages[1].peakC=0.;
-   // Only the post-cold-clipper peaker remains at the recovery input.
-   spec.stages[last].seriesR=470e3;spec.stages[last].peakC=470e-12;
-   // The 470k shunt is on the downstream side of that peaker. When its
-   // gain pot follows the peaker it is the pre-pot node, otherwise the grid.
-   if(!nodes[last].peakerAfterPot)nodes[last].inputShunt+=1./470e3;
-   spec.slope=33e3;spec.ct=470e-12;spec.cb=220e-9;spec.cm=22e-9;
+   first.rp=100e3;first.rk=2700.;first.ck=680e-9;first.stopR=68e3;first.plateC=47e-12;
+   // C2/C3: 4.7nF in series. R3 1M to ground precedes R4 220k
+   // in series with the selected gain/drive pot.
+   boost.cc=2.35e-9;boost.stopR=68e3;boost.seriesR=1.;boost.peakC=0.;boost.rg=1e12;
+   cold.cc=c.boost?22e-9:2.35e-9;cold.stopR=68e3;cold.seriesR=1.;cold.peakC=0.;
+   cold.rg=1e12;cold.potBottomFixed=10e3; // VR2 gain return via R17
+   // V2B: C9 22n, R12/C10 470k/470p, R13 470k grid return.
+   // No extra pot, rear series pad, saturation trim, or cathode bypass.
+   recovery.cc=22e-9;recovery.ck=0.;recovery.rg=470e3;recovery.stopR=1.;
+   recovery.seriesR=470e3;recovery.peakC=470e-12;recovery.potTrackOverride=0.;recovery.potBottomFixed=0.;
+   nodes={};
+   if(c.boost){
+    spec={{first,boost,cold,recovery,{}},4,0,33e3,470e-12,220e-9,22e-9,0.};
+    nodes[1]={Pot::GainA,false,0.,1./1e6,0.,220e3};
+    nodes[2]={Pot::GainB,false,0.,1./1e6,0.,0.}; // R8 after C6
+   }else{
+    spec={{first,cold,recovery,{},{}},3,0,33e3,470e-12,220e-9,22e-9,0.};
+    nodes[1]={Pot::GainB,false,0.,1./1e6,0.,220e3};
+   }
+
   }
  }
 };
@@ -274,7 +278,7 @@ struct PreampStage { AuditAA aa;
  }
  std::array<double,22> stageStaticKey{};std::array<double,9> stageStaticValues{};bool stageStaticReady=false;
  std::array<double,8> coeffKey{};bool coeffReady=false;double gc=0,gp=0,gr=0,gl=0,link=0,den=0,effective=0;
- double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false,bool peaveyPot=false,bool koren=false,double sourceR=0.,double extraGridLoad=0.,bool unifiedCathode=true,bool peakerAfterPot=false,double wiperShunt=0.,double inputShunt=0.){
+ double process(double in,double supply,double dt,const StageSpec& s,double pot=1.,double bright=0.,bool usePot=false,bool eco=false,double volume=1.,bool postEQ=false,bool rectoGain=false,double potR=1e6,int rectoStage=-1,int marshallStage=-1,bool marshallLow=false,bool peaveyPot=false,bool koren=false,double sourceR=0.,double extraGridLoad=0.,bool unifiedCathode=true,bool peakerAfterPot=false,double wiperShunt=0.,double inputShunt=0.,double postInputSeries=0.){
  in=aa.run(in,dt,aaStageFc());if(koren)eco=false;
  // Implicit coupling capacitor/grid leak and piecewise grid conduction.
  // Backward-Euler nodal solve: coupling cap, series peaker, pot and grid load.
@@ -340,12 +344,16 @@ struct PreampStage { AuditAA aa;
  // Separate pot wiper and grid; eliminate upstream series companions.
  const double shunt=inputShunt+(peaveyPot?1e-6:rectoStage==3?1./330000.:rectoGain?1./2200000.:0.);
  // Rectifier shunt belongs before the pot; eliminate that node first.
- const double upstream=1./(zc+(peakerAfterPot?0.:zp)+sourceR), upper=1./zb;
+ const double upstream=1./(zc+(peakerAfterPot?0.:zp)+sourceR);
+ const double upper=postInputSeries>0.?1./(zb+postInputSeries):1./zb;
+ // The extra resistor follows the shunt but precedes the pot and its
+ // bright capacitor. Reduce that series branch with its history source.
+ const double brightNorton=postInputSeries>0.?upper*zb*cb*brightHistory:cb*brightHistory;
  const double e0=in-coupling-(peakerAfterPot?0.:cp*peak*zp);
  const double d0=upstream+upper+shunt;
  const double wfeed=upper*(upstream+shunt)/d0;
  // Equivalent Norton source: upper capacitor history enters opposite nodes.
- const double rhsW=upper*(upstream*e0+cb*brightHistory)/d0-cb*brightHistory+gstop*postHistory;
+ const double rhsW=upper*(upstream*e0+brightNorton)/d0-brightNorton+gstop*postHistory;
  // Eliminate physical pad junction between wiper and original stopper.
  const bool wp=s.wiperPadR>0.&&s.wiperPadShunt>0.;
  const double gseries=wp?1./s.wiperPadR:0.,gshunt=wp?1./s.wiperPadShunt:0.;
@@ -360,12 +368,12 @@ struct PreampStage { AuditAA aa;
  double vg=rhsG/gg;
  if(vg>threshold)vg=(rhsG+gd*threshold)/(gg+gd);
  const double w=(rhsPadW+mutual*vg)/dw;
- const double n=(upstream*e0+upper*w+cb*brightHistory)/d0;
+ const double n=(upstream*e0+upper*w+brightNorton)/d0;
  const double current=upstream*(e0-n);
  coupling+=current*zc;
  const double padNode=wp?(gseries*w+gstop*(vg+postHistory))/junction:w;
  peak=((peakerAfterPot?gstop*(padNode-vg-postHistory):current)+cp*peak)*zp;
- brightHistory=n-w;
+ brightHistory=postInputSeries>0.?n-w-postInputSeries*(upper*(n-w)-brightNorton):n-w;
  gridHistory=vg;
  // Experimental: reuse previous current as the implicit solver seed rather than solving fixed cathode first.
  double i=((topologyOptTrial&8)&&s.ck>0&&!eco&&unifiedCathode)?lastCurrent:solve(vg,cath,s.ck>0);
@@ -742,9 +750,8 @@ struct Preamp {
   auto circuit=VelociraptorCircuit(c);
   auto& p=circuit.spec;const int recovery=p.count-1;
   // 2M rear trim fixed at 5, preserving the measured candidate's load.
-  p.stages[recovery].rg=std::max(1.,2e6*audioPot(VelociraptorCircuit::saturationTrim));
-  if(c.voicing==VelociraptorVoicing::Nineties&&circuit.nodes[recovery].peakerAfterPot)
-   p.stages[recovery].rg=1./(1./p.stages[recovery].rg+1./470e3);
+  if(c.voicing==VelociraptorVoicing::Modded80s)
+   p.stages[recovery].rg=std::max(1.,2e6*audioPot(VelociraptorCircuit::saturationTrim));
   double early=0.,late=godzillaFollowerCurrent+stages[recovery].lastCurrent;
   for(int i=0;i<recovery;++i)early+=stages[i].lastCurrent;
   advanceCoupledRails(supply,dt,early,late,false,VelociraptorCircuit::railFeed,VelociraptorCircuit::railDrop,VelociraptorCircuit::railFilter);
@@ -755,7 +762,7 @@ struct Preamp {
    const double pos=n.pot==Pot::GainA?audioPot(gain):n.pot==Pot::GainB?ac50AudioPot(gain):n.pot==Pot::BoostLevel?VelociraptorCircuit::boostLevel:1.;
    const double bright=c.comparisonBrightOff?0.:n.pot==Pot::GainA?VelociraptorCircuit::gainABright:n.pot==Pot::GainB?circuit.gainBBright:0.;
    const double source=(i?stages[i-1].plateSource(p.stages[i-1]):0.)+n.series;
-   v=stages[i].process(v,i<recovery?godzillaRail:godzillaDriverRail,dt,p.stages[i],pos,bright,n.pot!=Pot::None,eco,1.,false,false,VelociraptorCircuit::gainTrack,-1,-1,false,false,true,source,0.,true,n.peakerAfterPot,n.wiperShunt,n.inputShunt);
+   v=stages[i].process(v,i<recovery?godzillaRail:godzillaDriverRail,dt,p.stages[i],pos,bright,n.pot!=Pot::None,eco,1.,false,false,VelociraptorCircuit::gainTrack,-1,-1,false,false,true,source,0.,true,n.peakerAfterPot,n.wiperShunt,n.inputShunt,n.postInputSeries);
   }
   return processCoupledFollower(v,dt,bass,mid,treble,p,JoseEra::Open,masterPosition,eco,true,0.,true,false,1.,VelociraptorCircuit::followerSeries,VelociraptorCircuit::midPot,VelociraptorCircuit::outputCap,VelociraptorCircuit::eqTermination);
  }
