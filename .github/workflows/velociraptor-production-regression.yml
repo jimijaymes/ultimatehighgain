@@ -1,0 +1,64 @@
+name: Velociraptor production regression
+on:
+  push:
+    branches: [trial/velociraptor-production, main]
+    paths: [Preamp.h, Amp.h, Plugin.cpp, velociraptor_regression.cpp, .github/workflows/velociraptor-production-regression.yml]
+  workflow_dispatch:
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 931be19ae471e672d3fa6de0009a3e9f19284b86
+          path: pinned-production
+      - name: Compile candidate and pinned production
+        run: |
+          set -euo pipefail
+          cp velociraptor_regression.cpp pinned-production/
+          g++ -std=c++17 -O3 -pthread velociraptor_regression.cpp -o "$RUNNER_TEMP/uhg_velociraptor_new"
+          g++ -std=c++17 -O3 -pthread -DUHG_BASELINE pinned-production/velociraptor_regression.cpp -o "$RUNNER_TEMP/uhg_velociraptor_base"
+      - name: Godzilla waveform equality and independent controls
+        run: |
+          set -euo pipefail
+          mkdir results
+          "$RUNNER_TEMP/uhg_velociraptor_new" godzilla > results/godzilla-new.csv
+          "$RUNNER_TEMP/uhg_velociraptor_base" godzilla > results/godzilla-base.csv
+          diff -u results/godzilla-base.csv results/godzilla-new.csv
+          "$RUNNER_TEMP/uhg_velociraptor_new" isolation > results/isolation.csv
+          "$RUNNER_TEMP/uhg_velociraptor_new" contaminated > results/contaminated.csv
+          diff -u results/isolation.csv results/contaminated.csv
+      - name: Approved reference points, all modes and absolute response
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/uhg_velociraptor_new" quick > results/quick.csv
+          python3 - <<'PY'
+          import csv
+          rows=list(csv.DictReader(open('results/quick.csv')))
+          # Prior listening trial reported rounded THD at 100mV peak, 1kHz.
+          targets={.5:1.42,1.:48.41}
+          for gain,target in targets.items():
+              row=next(r for r in rows if r['boost']==r['smooth']=='0' and float(r['gain'])==gain)
+              actual=float(row['thd'])*100
+              print(f'Gain {gain*10:g}: THD {actual:.6f}% vs {target:.2f}% prior report')
+              assert abs(actual-target)<.05, (actual,target)
+          PY
+          "$RUNNER_TEMP/uhg_velociraptor_new" modes > results/modes.csv
+          "$RUNNER_TEMP/uhg_velociraptor_new" matrix > results/matrix.csv
+          "$RUNNER_TEMP/uhg_velociraptor_new" response > results/response.csv
+          python3 - <<'PY'
+          import csv,math
+          for file,count in [('godzilla-new',63),('isolation',12),('quick',16),('modes',48),('matrix',576),('response',144)]:
+              rows=list(csv.DictReader(open('results/'+file+'.csv')))
+              assert len(rows)==count,(file,len(rows),count)
+              assert all(math.isfinite(float(r['thd'])) and float(r['rms_digital'])>0 for r in rows),file
+              print(file,len(rows),'finite, non-silent cases')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: velociraptor-production-regression
+          path: results/
+          if-no-files-found: error

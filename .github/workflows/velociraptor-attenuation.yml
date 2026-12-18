@@ -1,0 +1,20 @@
+name: Velociraptor attenuation
+on:
+  push:
+    branches: [trial/velociraptor]
+    paths: [.github/workflows/velociraptor-attenuation.yml, velociraptor_attenuation.cpp]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          g++ -std=c++17 -O3 -pthread velociraptor_attenuation.cpp -o /tmp/uhg_velociraptor_attenuation
+          /tmp/uhg_velociraptor_attenuation > attenuation.csv
+          cat attenuation.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: velociraptor-attenuation
+          path: attenuation.csv

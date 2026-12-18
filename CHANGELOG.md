@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.67 — British Gold Velociraptor
+- Restore the approved Modded 80s Velociraptor as an independent circuit architecture with existing shared triode, passive-network, supply and loaded-follower solvers. Ganged 1M 10%/20% gain pots, 220pF/100pF bright caps, single early boost, two Smooth settings, 110k cold stopper and 100k series attenuation. Preserve British Gold linked power and physical master. The proposed 90s circuit remains an isolated future trial.
+- Reconcile the v0.4.66 rectifier UI and correct choice-table indexing so Velociraptor Boost and Smooth attach to their own parameters; no Godzilla DSP values changed.
+- Add pinned-production waveform parity, control-isolation and absolute-response regression workflow.
+
 ## 0.4.46 — Economy shares preamp optimisations
 - Enable all previously promoted exact preamp and FIR optimisations in Economy as well as Standard, Light and Max. Keep the cathode seed shortcut enabled in Economy, Light and Standard only. Economy retains its existing simplified power amp and feedback path, and its existing preamp solver configuration. No circuit or tolerance changes; Economy equivalence and production build verification pending.
 

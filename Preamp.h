@@ -22,7 +22,11 @@ inline bool rectoRaw(AmericanDiamondVoice v){return v==AmericanDiamondVoice::Var
 inline bool rectoModern(AmericanDiamondVoice v){return v==AmericanDiamondVoice::EarlyRed||v==AmericanDiamondVoice::VariableWattageModern||v==AmericanDiamondVoice::EarlyOrangeModern||v==AmericanDiamondVoice::VariableWattageChannel2Modern||v==AmericanDiamondVoice::MultiChannel3Modern||v==AmericanDiamondVoice::MultiChannel4Modern;}
 inline bool isRecto(PreampModel m){return m==PreampModel::AmericanDiamondOrange||m==PreampModel::AmericanDiamondRed||m==PreampModel::AmericanDiamondMulti||m==PreampModel::AmericanDiamond;}
 inline PreampModel resolveRecto(PreampModel m, AmericanDiamondVoice v){if(m!=PreampModel::AmericanDiamond)return m;return (v==AmericanDiamondVoice::EarlyOrange||v==AmericanDiamondVoice::EarlyOrangeModern)?PreampModel::AmericanDiamondOrange:(v==AmericanDiamondVoice::EarlyRed||v==AmericanDiamondVoice::EarlyRedVintage)?PreampModel::AmericanDiamondRed:PreampModel::AmericanDiamondMulti;}
-enum class BritishGoldArchitecture { Legacy, JoseClassic, Godzilla, CustomHighGain, BritishGold80s, Jose, Chemistry,
+#ifdef UHG_VELOCIRAPTOR_TRIAL
+inline double velociraptorTrialStop=110000.;
+inline double velociraptorTrialSeries=100000.;
+#endif
+enum class BritishGoldArchitecture { Legacy, JoseClassic, Godzilla, CustomHighGain, BritishGold80s, Jose, Chemistry, Velociraptor,
  // Compatibility aliases for historical revision comparison harnesses; do not use in new DSP code.
  Classic=JoseClassic, HBE=Godzilla, Snorkler=CustomHighGain, Stock=BritishGold80s, JosePostEQ=Jose, Molecular=Chemistry };
 using JoseArchitecture = BritishGoldArchitecture; // historical audit compatibility
@@ -30,6 +34,41 @@ enum class ColdBias { Native, Warm, Modified, Marshall, Cold, Soldano, Custom47k
 enum class CathodeBypass { Native, Off, Small, Medium, Large };
 struct StageSpec { double rp,rk,ck,cc,rg,atten,peakC; double plateC=0.; double seriesR=-1.,stopR=-1.,gridC=0.,wiperPadR=0.,wiperPadShunt=0.,potTopFixed=0.,potBottomFixed=0.,potTrackOverride=0.; double plateTapUpper=0.,platePartialR=0.,platePartialC=0.; bool suppressImplicitColdPlate=false; };
 struct PreampSpec { std::array<StageSpec,5> stages; int count; int gainAfter; double slope,ct,cb,cm,clip; };
+// Independent Modded 80s Velociraptor circuit. Values and switch routing are
+// intentionally not derived from Godzilla or its selectable voicings.
+struct VelociraptorControls { bool boost=false, smooth=false; };
+struct VelociraptorCircuit {
+ PreampSpec spec;
+ enum class Pot { None, GainA, GainB, BoostLevel };
+ struct Node { Pot pot=Pot::None; bool peakerAfterPot=false; double series=0.,inputShunt=0.,wiperShunt=0.; };
+ std::array<Node,5> nodes{};
+ static constexpr double gainABright=220e-12, gainBBright=100e-12;
+ static constexpr double gainTrack=1e6, coldStop=110e3, seriesAttenuation=100e3;
+ static constexpr double boostLevel=.7, saturationTrim=.5, toneSlope=39000., trebleCap=560e-12;
+ static constexpr double railFeed=10e3, railDrop=10e3, railFilter=50e-6;
+ static constexpr double followerSeries=10e3, midPot=25e3, eqTermination=1e6, outputCap=3e-9;
+ explicit VelociraptorCircuit(VelociraptorControls c) {
+  StageSpec first{330e3,3000.,1e-6,22e-9,1e6,1.,0.};first.stopR=56000.;
+  StageSpec cold{100e3,10000.,0.,22e-9,1e6,1.,0.};cold.stopR=coldStop;cold.plateC=500e-12;cold.suppressImplicitColdPlate=true;
+  StageSpec recovery{100e3,820.,1e-6,22e-9,1e6,1.,600e-12};recovery.seriesR=470e3;
+  StageSpec boost{100e3,2700.,680e-9,2.2e-9,1e6,1.,0.};boost.stopR=470e3;boost.plateC=470e-12;
+  if(c.smooth)recovery.plateC=470e-12;
+  // Smooth II relocates the second peaker, leaving the first peaker off.
+  if(c.boost||c.smooth){cold.seriesR=470e3;cold.peakC=600e-12;recovery.seriesR=1.;recovery.peakC=0.;}
+  if(c.boost){
+   boost.seriesR=c.smooth?1.:220e3;boost.peakC=c.smooth?0.:220e-12;
+   recovery.potTrackOverride=gainTrack;recovery.potBottomFixed=22e3;
+   spec={{first,boost,cold,recovery,{}},4,0,toneSlope,trebleCap,22e-9,22e-9,0.};
+   nodes[1]={Pot::GainA,false,c.smooth?100e3:0.,1./220e3,1./10e6};
+   nodes[2]={Pot::GainB,true,0.,0.,0.};
+   nodes[3]={Pot::BoostLevel,true,seriesAttenuation,0.,0.};
+  }else{
+   spec={{first,cold,recovery,{},{}},3,0,toneSlope,trebleCap,22e-9,22e-9,0.};
+   nodes[1]={Pot::GainA,true,0.,c.smooth?1./470e3:0.,1./10e6};
+   nodes[2]={Pot::GainB,!c.smooth,seriesAttenuation,0.,0.};
+  }
+ }
+};
 // Marshall values are reference-based; other configurations are provisional engineering seeds, not schematic transcriptions.
 inline PreampSpec preampSpec(PreampModel m){
  const StageSpec a{100e3,2700,.68e-6,22e-9,1e6,1,0}, cold{100e3,10000,0,22e-9,470e3,.10,470e-12}, hot{100e3,820,.68e-6,22e-9,470e3,.12,0}, warm{100e3,1500,1e-6,22e-9,470e3,.12,0};
@@ -642,9 +681,59 @@ struct Preamp {
  }
  PreampStage frontBoost;
  std::array<PreampStage,5> stages{}; ToneStack tone; JoseClip jose; KongEraClip kongEra,sharedFollower; PreampModel active=PreampModel::BritishGold80s; AmericanWhiteModernVoice evhActive=AmericanWhiteModernVoice::Blue; bool initialized=false; bool joseCoupledActive=false; int stageModeActive=2; bool extraActive=true,addActive=false,lowActive=false,gain2Ready=false; double gain1DC=0; bool gain1Ready=false; double gain2DC=0; double outputDC=0, followerDC=0; union{double godzillaRail=0.;double hbeRail;};union{double godzillaDriverRail=0.;double hbeDriverRail;};union{double godzillaFollowerCurrent=.001;double hbeFollowerCurrent;}; BritishGoldArchitecture archActive=BritishGoldArchitecture::Legacy; ColdBias biasActive=ColdBias::Native; CathodeBypass bypassActive=CathodeBypass::Native;
+ // Common decoupled-rail and loaded follower solvers used by distinct circuit configurations.
+ void advanceCoupledRails(double supply,double dt,double early,double late,bool stockMarshall,double feedR=10000.,double dropR=10000.,double filterC=50e-6){
+  if(circuitSupply){
+   htLadder.advance(supply,dt,{feedR,dropR},{filterC,filterC},{late,early});
+   godzillaDriverRail=htLadder.voltage[0];godzillaRail=htLadder.voltage[1];
+  }else{
+  if(godzillaDriverRail==0.)godzillaDriverRail=std::max(50.,supply-(stockMarshall?30.:40.));if(godzillaRail==0.)godzillaRail=std::max(50.,godzillaDriverRail-20.);
+  // Two cascaded 10k/50uF nodes, including upstream current draw; host rail is the boundary.
+  const double g=1./dropR, gf=1./feedR, cap=filterC/dt, a=cap+gf+g,b=cap+g, rhs1=cap*godzillaDriverRail+gf*supply-late,rhs2=cap*godzillaRail-early;
+  godzillaDriverRail=std::max(50.,(b*rhs1+g*rhs2)/(a*b-g*g));godzillaRail=std::max(50.,(rhs2+g*godzillaDriverRail)/b);
+  }
+ }
+ double processCoupledFollower(double v,double dt,double bass,double mid,double treble,const PreampSpec& p,JoseEra era,double masterPosition,bool eco,bool post,double followerR,bool soft,bool joseThresholds,double volumeScale,double series=10000.,double midPot=25000.,double outputCap=3e-9,double termination=1e6){
+  constexpr double portR=1.; double i0=0.; auto probe=tone;
+  const double b=audioPot(bass);
+  probe.process(0.,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,midPot,0.,outputCap,termination,false,&i0);
+  const double eqG=std::max(0.,(1.-probe.inverse[5][5]/portR)/portR);
+  // Reuse the cached matrix but retain the original capacitor histories.
+  if(!tone.cached||!std::equal(tone.key,tone.key+15,probe.key)){std::copy(probe.key,probe.key+15,tone.key);for(int k=0;k<6;++k)std::copy(probe.inverse[k],probe.inverse[k]+6,tone.inverse[k]);tone.cached=true;}
+  double follower=0.;const double position=masterPosition>=0.?masterPosition:1.;
+  const double w=kongEra.loaded(v,godzillaDriverRail,dt,era,position,eqG,i0,[&](double vp,double vg){return eco?marshallKoren(vp,vg):triodeCurrent(vp,vg);},follower,godzillaFollowerCurrent,series,0.,0.,post,followerR,soft,joseThresholds,post?0.:33000.);
+  return tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,midPot,0.,outputCap,termination)*(post?position:1.)*volumeScale;
+ }
+ VelociraptorControls velociraptor{};
+ bool velociraptorBoostActive=false;
+ double processVelociraptor(double input,double supply,double dt,double gain,double bass,double mid,double treble,double masterPosition,bool eco){
+  const auto c=velociraptor;
+  if(!initialized||active!=PreampModel::BritishGold||archActive!=BritishGoldArchitecture::Velociraptor||velociraptorBoostActive!=c.boost){
+   *this=Preamp{};velociraptor=c;initialized=true;active=PreampModel::BritishGold;
+   archActive=BritishGoldArchitecture::Velociraptor;velociraptorBoostActive=c.boost;
+  }
+  auto circuit=VelociraptorCircuit(c);
+  auto& p=circuit.spec;const int recovery=p.count-1;
+  // 2M rear trim fixed at 5, preserving the measured candidate's load.
+  p.stages[recovery].rg=std::max(1.,2e6*audioPot(VelociraptorCircuit::saturationTrim));
+  double early=0.,late=godzillaFollowerCurrent+stages[recovery].lastCurrent;
+  for(int i=0;i<recovery;++i)early+=stages[i].lastCurrent;
+  advanceCoupledRails(supply,dt,early,late,false,VelociraptorCircuit::railFeed,VelociraptorCircuit::railDrop,VelociraptorCircuit::railFilter);
+  double v=input;
+  for(int i=0;i<p.count;++i){
+   const auto& n=circuit.nodes[i];using Pot=VelociraptorCircuit::Pot;
+   // The same knob drives actual 1M 10% and 20% tracks; no second UI gain or digital pad.
+   const double pos=n.pot==Pot::GainA?audioPot(gain):n.pot==Pot::GainB?ac50AudioPot(gain):n.pot==Pot::BoostLevel?VelociraptorCircuit::boostLevel:1.;
+   const double bright=n.pot==Pot::GainA?VelociraptorCircuit::gainABright:n.pot==Pot::GainB?VelociraptorCircuit::gainBBright:0.;
+   const double source=(i?stages[i-1].plateSource(p.stages[i-1]):0.)+n.series;
+   v=stages[i].process(v,i<recovery?godzillaRail:godzillaDriverRail,dt,p.stages[i],pos,bright,n.pot!=Pot::None,eco,1.,false,false,VelociraptorCircuit::gainTrack,-1,-1,false,false,true,source,0.,true,n.peakerAfterPot,n.wiperShunt,n.inputShunt);
+  }
+  return processCoupledFollower(v,dt,bass,mid,treble,p,JoseEra::Open,masterPosition,eco,true,0.,true,false,1.,VelociraptorCircuit::followerSeries,VelociraptorCircuit::midPot,VelociraptorCircuit::outputCap,VelociraptorCircuit::eqTermination);
+ }
  double process(double input,double supply,double dt,PreampModel model,double gain,double bass,double mid,double treble,JoseEra era=JoseEra::Zener20,bool extraStage=true,double gain2=.7,BritishGoldArchitecture arch=BritishGoldArchitecture::Legacy,ColdBias bias=ColdBias::Native,CathodeBypass bypass=CathodeBypass::Native,AmericanDiamondVoice recto=AmericanDiamondVoice::EarlyRed,AmericanWhiteModernVoice evh=AmericanWhiteModernVoice::Blue,bool eco=false,double volume=1.,bool postEQ=false,int brightMode=1,double presence=.5,bool pittHi=true,bool pittBoost=false,bool pittEdge=false,bool pittShift=false,bool joseAdd=false,bool lowInput=false,int stageMode=2,double masterPosition=-1.,bool kongTight=false,int peaveyKorenMask=255,double kongTrim=.67,int kongBright2=8,int rectoPresenceMode=-1,bool stockGainPlus=false,bool stockV2Boost=false,bool joseCoupledClip=false,int midBoost=0,bool hybrid=false){
  bool evhFamily=model==PreampModel::AmericanWhiteModern; if(!evhFamily)evh=model==PreampModel::AmericanWhiteModernRed?AmericanWhiteModernVoice::Red:AmericanWhiteModernVoice::Blue; model=resolveEVH(model,evh);
  model=resolveRecto(model,recto);
+ if(model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Velociraptor)return processVelociraptor(input,supply,dt,gain,bass,mid,treble,masterPosition,eco);
  if(arch==BritishGoldArchitecture::Legacy)arch=extraStage?BritishGoldArchitecture::Godzilla:BritishGoldArchitecture::JoseClassic;
  if(!initialized||hybridActive!=hybrid||joseCoupledActive!=joseCoupledClip||kongCrunchActive!=kongCrunch||kongTitanActive!=kongTitan||titanTrialActive!=titanTrial||kongLowHTActive!=(model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla&&kongLowHT)||stageModeActive!=stageMode||(model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla&&extraActive!=extraStage)||addActive!=joseAdd||lowActive!=lowInput||active!=model||evhActive!=evh||(biasActive!=bias||bypassActive!=bypass||(model==PreampModel::BritishGold && archActive!=arch))){const bool lowHT=kongLowHT,crunch=kongCrunch,titan=kongTitan;const int smooth=kongSmooth,slope=kongSlope;const bool shift=eqShift;const unsigned tt=titanTrial;const double boostLevel=kongBoostLevel;*this=Preamp{};hybridActive=hybrid;kongBoostLevel=boostLevel;kongSlope=slope;eqShift=shift;kongCrunch=kongCrunchActive=crunch;kongTitan=kongTitanActive=titan;titanTrial=titanTrialActive=tt;kongLowHT=lowHT;kongLowHTActive=model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla&&lowHT;kongSmooth=smooth;active=model;evhActive=evh;extraActive=extraStage;stageModeActive=stageMode;addActive=joseAdd;lowActive=lowInput;archActive=arch;biasActive=bias;bypassActive=bypass;initialized=true;joseCoupledActive=joseCoupledClip;}
  const bool godzilla=model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla&&stageMode!=-1;
@@ -741,16 +830,7 @@ struct Preamp {
  if(coupledJose||stockMarshall){ // Reduced-order 10k/50uF decoupled input-stage rail; upstream rail remains host supplied.
   int earlyCount=(stockMarshall||chemistry)?(postJose&&joseAdd?3:2):(stageMode==-1?1:2)+(inserted?1:0);double early=0.,late=godzillaFollowerCurrent;for(int j=firstStage;j<earlyCount;++j)early+=stages[j].lastCurrent;for(int j=earlyCount;j<p.count;++j)late+=stages[j].lastCurrent;
   if(front)early+=frontBoost.lastCurrent;
-  const double feedR=10000.; // Chupa changes the transformer and PI feed upstream, not this dropper.
-  if(circuitSupply){
-   htLadder.advance(supply,dt,{feedR,10000.},{50e-6,50e-6},{late,early});
-   godzillaDriverRail=htLadder.voltage[0];godzillaRail=htLadder.voltage[1];
-  }else{
-  if(godzillaDriverRail==0.)godzillaDriverRail=std::max(50.,supply-(stockMarshall?30.:40.));if(godzillaRail==0.)godzillaRail=std::max(50.,godzillaDriverRail-20.);
-  // Two cascaded 10k/50uF nodes, including upstream current draw; host rail is the boundary.
-  const double g=1./10000., gf=1./feedR, cap=50e-6/dt, a=cap+gf+g,b=cap+g, rhs1=cap*godzillaDriverRail+gf*supply-late,rhs2=cap*godzillaRail-early;
-  godzillaDriverRail=std::max(50.,(b*rhs1+g*rhs2)/(a*b-g*g));godzillaRail=std::max(50.,(rhs2+g*godzillaDriverRail)/b);
-  }
+  advanceCoupledRails(supply,dt,early,late,stockMarshall);
  }
  const bool revFSupply=model==PreampModel::AmericanDiamondOrange||model==PreampModel::AmericanDiamondRed;
  const bool rectoSupply=isRecto(model)
@@ -800,11 +880,17 @@ struct Preamp {
  if(front&&first)sourceR+=1e6; // one 1M series resistor before Gain 1
  const bool titanRevised=godzilla&&kongTitan&&(titanTrial&512u);
  if(godzilla&&(redesign?i==p.count-1:second))sourceR+=titanRevised?(joseAdd?68000.:100000.):(joseAdd?100000.:180000.);
+#ifdef UHG_VELOCIRAPTOR_TRIAL
+ if(godzilla&&joseAdd&&!redesign&&second)sourceR+=velociraptorTrialSeries-100000.;
+#endif
  // Original interstage attenuation restored; Modern retains the higher recovery plate load.
  if(godzilla&&joseAdd&&bias==ColdBias::Soldano&&i==p.count-1&&!titanRevised)p.stages[i].rp=220e3;
  // Cold voicing selects only the cold triode's dedicated grid stopper; Boost routing unchanged.
  if(godzilla&&joseAdd&&i==(inserted?2:1)){p.stages[i].stopR=titanRevised?68000.:(bias==ColdBias::Soldano?91000.:110000.);p.stages[i].suppressImplicitColdPlate=true;}
  if(titanRevised&&i==(inserted?2:1))p.stages[i].stopR=68000.;
+#ifdef UHG_VELOCIRAPTOR_TRIAL
+ if(godzilla&&joseAdd&&i==(inserted?2:1))p.stages[i].stopR=velociraptorTrialStop;
+#endif
   // Feel loads Gain 1 wiper before 150k stopper; final grid return is the rear 2M trim.
   // Gain 2 normally precedes the peaker; Smooth moves it ahead of Gain 2 when they share an interstage network.
   // Cumulative three-way Smooth; retain intrinsic circuit caps and Titan partial branch.
@@ -841,15 +927,7 @@ struct Preamp {
  // Kong-specific coupled follower, era node, loaded master and tone stack.
  // Probe the linear EQ port without advancing its real capacitor state.
  if(coupledJose||(postJose&&joseCoupledClip&&era!=JoseEra::Open)){
-  constexpr double portR=1.; double i0=0.; auto probe=tone;
-  const double b=audioPot(bass);
-  probe.process(0.,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,1e6,false,&i0);
-  const double eqG=std::max(0.,(1.-probe.inverse[5][5]/portR)/portR);
-  // Reuse the cached matrix but retain the original capacitor histories.
-  if(!tone.cached||!std::equal(tone.key,tone.key+15,probe.key)){std::copy(probe.key,probe.key+15,tone.key);for(int k=0;k<6;++k)std::copy(probe.inverse[k],probe.inverse[k]+6,tone.inverse[k]);tone.cached=true;}
-  double follower=0.;const double position=masterPosition>=0.?masterPosition:1.;
-  const double w=kongEra.loaded(v,godzillaDriverRail,dt,era,position,eqG,i0,[&](double vp,double vg){return eco?marshallKoren(vp,vg):triodeCurrent(vp,vg);},follower,godzillaFollowerCurrent,10000.,0.,0.,godzilla||postJose,postJose?100000.:godzilla&&kongCrunch?100000.:0.,model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla,postJose,(godzilla||postJose)?0.:33000.);
-  return tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,1e6)*((godzilla||postJose)?position:1.)*(postJose?volume:1.);
+  return processCoupledFollower(v,dt,bass,mid,treble,p,era,masterPosition,eco,godzilla||postJose,postJose?100000.:godzilla&&kongCrunch?100000.:0.,model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla,postJose,postJose?volume:1.);
  }
  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
  if(model==PreampModel::AmericanWhite)v=peaveyCondition(v,supply,dt,peaveyKorenMask);
