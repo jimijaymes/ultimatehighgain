@@ -37,28 +37,39 @@ struct PreampSpec { std::array<StageSpec,5> stages; int count; int gainAfter; do
 // Independent Modded 80s Velociraptor circuit. Values and switch routing are
 // intentionally not derived from Godzilla or its selectable voicings.
 enum class VelociraptorVoicing { Modded80s, Nineties };
+enum class Velociraptor90sRear { Original, FullPot, LimitedShunt };
 struct VelociraptorControls {
  bool boost=false, smooth=false;
  VelociraptorVoicing voicing=VelociraptorVoicing::Modded80s;
  bool comparisonBrightOff=false; // diagnostic only: lift both bright caps
- bool bright=false; // physical Gain B in both voices: Off or 180 pF
+ bool bright=false; // pot feeding the cold clipper: Off or 180 pF
+ Velociraptor90sRear rear=Velociraptor90sRear::LimitedShunt; // trial, 90s Boost Off only
 };
 struct VelociraptorCircuit {
  PreampSpec spec;
- enum class Pot { None, GainA, GainB, BoostLevel };
+ enum class Pot { None, GainA, GainB, BoostLevel, GainBShunt };
  struct Node { Pot pot=Pot::None; bool peakerAfterPot=false; double series=0.,inputShunt=0.,wiperShunt=0.,postInputSeries=0.; };
  std::array<Node,5> nodes{};
  static constexpr double gainABright=220e-12, gainBBrightOn=180e-12;
- double fixedGainABright=gainABright; // 80s only
- double gainBBright=0.;
- double brightCap(int i) const {return nodes[i].pot==Pot::GainB?gainBBright:nodes[i].pot==Pot::GainA?fixedGainABright:0.;}
+ double fixedGainABright=gainABright, gainBBright=100e-12; // 80s fixed caps at the non-switched nodes
+ double switchedBright=0.;
+ int coldInput=1;
+ bool fullRearPot=false;
+ double brightCap(int i,bool diagnosticOff=false) const {
+  // The original 90s post-cold peaker remains present when moved onto
+  // the upper arm of the experimental full pot: Bright controls only the cold input.
+  if(fullRearPot&&i==2)return 470e-12;
+  if(diagnosticOff)return 0.;
+  if(i==coldInput)return switchedBright;
+  return nodes[i].pot==Pot::GainB?gainBBright:nodes[i].pot==Pot::GainA?fixedGainABright:0.;
+ }
  static constexpr double gainTrack=1e6, coldStop=110e3, seriesAttenuation=100e3;
  static constexpr double boostLevel=.7, saturationTrim=.7, toneSlope=39000., trebleCap=560e-12;
  static constexpr double railFeed=10e3, railDrop=10e3, railFilter=50e-6;
  static constexpr double followerSeries=10e3, midPot=25e3, eqTermination=1e6, outputCap=3e-9;
- explicit VelociraptorCircuit(VelociraptorControls c):gainBBright(c.bright?gainBBrightOn:0.) {
-  // Switch the same physical Gain B track in both voices and relay states.
-  // Modded 80s retains its original fixed 220 pF Gain A cap.
+ explicit VelociraptorCircuit(VelociraptorControls c):switchedBright(c.bright?gainBBrightOn:0.),coldInput(c.boost?2:1) {
+  // Bright always follows the gain pot feeding the cold clipper.
+  // The non-switched 80s cap remains at its original value.
   StageSpec first{330e3,3000.,1e-6,22e-9,1e6,1.,0.};first.stopR=56000.;
   StageSpec cold{100e3,10000.,0.,22e-9,1e6,1.,0.};cold.stopR=coldStop;cold.plateC=500e-12;cold.suppressImplicitColdPlate=true;
   StageSpec recovery{100e3,820.,1e-6,22e-9,1e6,1.,600e-12};recovery.seriesR=470e3;
@@ -81,7 +92,7 @@ struct VelociraptorCircuit {
   // VH100R-inspired voice: service drawing 2385, page 4. Use its physical
   // Drive/Gain routing, keep the approved ganged knob and Smooth snubbers.
   if(c.voicing==VelociraptorVoicing::Nineties){
-   fixedGainABright=0.;
+   fixedGainABright=0.;gainBBright=0.;
    first.rp=100e3;first.rk=2700.;first.ck=680e-9;first.stopR=68e3;first.plateC=47e-12;
    // C2/C3: 4.7nF in series. R3 1M to ground precedes R4 220k
    // in series with the selected gain/drive pot.
@@ -99,7 +110,18 @@ struct VelociraptorCircuit {
     nodes[2]={Pot::GainB,false,0.,1./1e6,0.,0.}; // R8 after C6
    }else{
     spec={{first,cold,recovery,{},{}},3,0,33e3,470e-12,220e-9,22e-9,0.};
-    nodes[1]={Pot::GainB,false,0.,1./1e6,0.,220e3};
+    nodes[1]={c.rear==Velociraptor90sRear::Original?Pot::GainB:Pot::GainA,false,0.,1./1e6,0.,220e3};
+    if(c.rear==Velociraptor90sRear::FullPot){
+     // Replace the two 470k resistors with a 1M 20% audio pot.
+     // Preserve C10 across the upper track, with no separate series peaker.
+     auto& rear=spec.stages[2];rear.rg=1e12;rear.seriesR=1.;rear.peakC=0.;rear.potTrackOverride=1e6;
+     nodes[2].pot=Pot::GainB;fullRearPot=true;
+    }else if(c.rear==Velociraptor90sRear::LimitedShunt){
+     // Keep R12/C10 fixed. Wire the second ganged 470k audio section as
+     // a variable shunt replacing R13. Full rotation restores the native
+     // 470k/470k divider, including its original nonlinear grid loading.
+     nodes[2].pot=Pot::GainBShunt;
+    }
    }
 
   }
@@ -765,9 +787,11 @@ struct Preamp {
    const auto& n=circuit.nodes[i];using Pot=VelociraptorCircuit::Pot;
    // The same knob drives actual 1M 10% and 20% tracks; no second UI gain or digital pad.
    const double pos=n.pot==Pot::GainA?audioPot(gain):n.pot==Pot::GainB?ac50AudioPot(gain):n.pot==Pot::BoostLevel?VelociraptorCircuit::boostLevel:1.;
-   const double bright=c.comparisonBrightOff?0.:circuit.brightCap(i);
+   const bool rearShunt=n.pot==Pot::GainBShunt;
+   if(rearShunt)p.stages[i].rg=std::max(1.,gain>=1.?470e3:470e3*ac50AudioPot(gain));
+   const double bright=circuit.brightCap(i,c.comparisonBrightOff);
    const double source=(i?stages[i-1].plateSource(p.stages[i-1]):0.)+n.series;
-   v=stages[i].process(v,i<recovery?godzillaRail:godzillaDriverRail,dt,p.stages[i],pos,bright,n.pot!=Pot::None,eco,1.,false,false,VelociraptorCircuit::gainTrack,-1,-1,false,false,true,source,0.,true,n.peakerAfterPot,n.wiperShunt,n.inputShunt,n.postInputSeries);
+   v=stages[i].process(v,i<recovery?godzillaRail:godzillaDriverRail,dt,p.stages[i],pos,bright,n.pot!=Pot::None&&!rearShunt,eco,1.,false,false,VelociraptorCircuit::gainTrack,-1,-1,false,false,true,source,0.,true,n.peakerAfterPot,n.wiperShunt,n.inputShunt,n.postInputSeries);
   }
   return processCoupledFollower(v,dt,bass,mid,treble,p,JoseEra::Open,masterPosition,eco,true,0.,true,false,1.,VelociraptorCircuit::followerSeries,VelociraptorCircuit::midPot,VelociraptorCircuit::outputCap,VelociraptorCircuit::eqTermination);
  }

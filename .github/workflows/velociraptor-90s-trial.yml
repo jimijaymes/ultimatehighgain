@@ -30,8 +30,9 @@ jobs:
           p=Path("pinned-production/Preamp.h")
           s=p.read_text()
           assert s.count("saturationTrim=.5,")==1
-          assert s.count("gainBBright=100e-12")==1
-          p.write_text(s.replace("saturationTrim=.5,","saturationTrim=.7,").replace("gainBBright=100e-12","gainBBright=0."))
+          old="const double bright=n.pot==Pot::GainA?VelociraptorCircuit::gainABright:n.pot==Pot::GainB?VelociraptorCircuit::gainBBright:0.;"
+          assert s.count(old)==1
+          p.write_text(s.replace("saturationTrim=.5,","saturationTrim=.7,").replace(old,"const double bright=i==(c.boost?2:1)?0.:n.pot==Pot::GainA?220e-12:n.pot==Pot::GainB?100e-12:0.;"))
           PY
           python3 .github/scripts/velociraptor_bright_reference.py pinned-90s
           g++ -std=c++17 -O3 -pthread pinned-production/velociraptor_regression.cpp -o "$RUNNER_TEMP/uhg_90s_baseline"

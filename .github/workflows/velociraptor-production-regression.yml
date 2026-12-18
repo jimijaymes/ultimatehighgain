@@ -38,9 +38,9 @@ jobs:
           python3 - <<'PY'
           import csv
           rows=list(csv.DictReader(open('results/quick.csv')))
-          # Trim fixed at 7/10, Gain 2 bright cap lifted by default.
+          # Trim fixed at 7/10, cold-input bright cap lifted by default.
           # Historical waveform reference applies only these component changes.
-          targets={.5:2.3163779189675804,1.:51.889763141111715}
+          targets={.5:1.7497110597157541,1.:51.88976314110075}
           for gain,target in targets.items():
               row=next(r for r in rows if r['boost']==r['smooth']=='0' and float(r['gain'])==gain)
               actual=float(row['thd'])*100

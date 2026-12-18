@@ -14,6 +14,7 @@ struct Case {bool nineties,boost,smooth;double gain,master=.4;bool brightOff=tru
 Controls controls(Case c){
  Controls x;x.preamp=PreampModel::BritishGold;x.joseArchitecture=BritishGoldArchitecture::Velociraptor;
  x.velociraptor={c.boost,c.smooth,c.nineties?VelociraptorVoicing::Nineties:VelociraptorVoicing::Modded80s,c.brightOff};
+ x.velociraptor.rear=Velociraptor90sRear::Original;
  x.gain=c.gain;x.master=c.master;x.bass=x.mid=x.treble=x.presence=.5;x.linkPower=true;x.marshallModern=true;
  x.reactiveLoad=ReactiveLoad::I;x.benchResistive=false;x.autoTube=true;
  return x;
@@ -44,10 +45,11 @@ void checkTopology(){
  if(std::abs(2e6*audioPot(VelociraptorCircuit::saturationTrim)-516850.5541881557)>1e-6)throw std::runtime_error("Modded 80s rear trim must equal position 7");
  using Pot=VelociraptorCircuit::Pot;
  for(bool b:{false,true})for(bool sm:{false,true}){
-  VelociraptorCircuit a({b,sm}),n({b,sm,VelociraptorVoicing::Nineties});
+  VelociraptorControls nc{b,sm,VelociraptorVoicing::Nineties};nc.rear=Velociraptor90sRear::Original;
+  VelociraptorCircuit a({b,sm}),n(nc);
   int cold=b?2:1,last=n.spec.count-1;
   auto need=[](bool good){if(!good)throw std::runtime_error("Topology constraint failed");};
-  need(a.gainBBright==0.&&n.gainBBright==0.&&a.fixedGainABright==220e-12&&n.fixedGainABright==0.&&VelociraptorCircuit::gainBBrightOn==180e-12);
+  need(a.gainBBright==100e-12&&n.gainBBright==0.&&a.fixedGainABright==220e-12&&n.fixedGainABright==0.&&VelociraptorCircuit::gainBBrightOn==180e-12);
   need(a.spec.count==n.spec.count&&n.spec.count==(b?4:3));
   for(int i=1;i<n.spec.count;++i)need(a.spec.stages[i].plateC==n.spec.stages[i].plateC);
   need(n.nodes[1].pot==(b?Pot::GainA:Pot::GainB)&&n.nodes[cold].pot==Pot::GainB&&n.nodes[last].pot==Pot::None);

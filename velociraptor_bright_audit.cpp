@@ -13,10 +13,11 @@ void verifyTopology(){
 #ifndef UHG_BRIGHT_REFERENCE
  for(bool voice:{false,true})for(bool boost:{false,true})for(bool smooth:{false,true})for(bool bright:{false,true}){
   VelociraptorControls c{boost,smooth,voice?VelociraptorVoicing::Nineties:VelociraptorVoicing::Modded80s,false,bright};
+  c.rear=Velociraptor90sRear::Original;
   VelociraptorCircuit x(c);
   const double cap=bright?180e-12:0.;
-  if(x.brightCap(0)!=0.||x.brightCap(1)!=(voice?(boost?0.:cap):220e-12)||
-     x.brightCap(2)!=(voice&&!boost?0.:cap)||x.brightCap(3)!=0.)
+  if(x.brightCap(0)!=0.||x.brightCap(1)!=(boost?(voice?0.:220e-12):cap)||
+     x.brightCap(2)!=(boost?cap:(voice?0.:100e-12))||x.brightCap(3)!=0.)
    throw std::runtime_error("Incorrect switched or fixed capacitor");
   if(x.nodes[1].pot!=(voice&&!boost?VelociraptorCircuit::Pot::GainB:VelociraptorCircuit::Pot::GainA))
    throw std::runtime_error("Incorrect first active gain pot");
@@ -30,6 +31,7 @@ void measure(int voice,bool boost,bool smooth,bool bright,int gain,int master,do
  velociraptorReferenceBright=bright;
 #else
  c.velociraptor.bright=bright;
+ c.velociraptor.rear=Velociraptor90sRear::Original;
 #endif
  c.gain=gain/10.;c.master=master/10.;c.bass=c.mid=c.treble=c.presence=.5;
  c.linkPower=true;c.marshallModern=true;c.reactiveLoad=ReactiveLoad::I;c.autoTube=true;

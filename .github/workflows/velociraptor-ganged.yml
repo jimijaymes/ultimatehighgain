@@ -1,0 +1,101 @@
+name: Velociraptor 90s ganged gain trial
+on:
+  push:
+    branches: [trial/velociraptor-90s-ganged-v0468]
+    paths: [Preamp.h, Plugin.cpp, velociraptor_ganged_audit.cpp, .github/workflows/velociraptor-ganged.yml]
+  workflow_dispatch:
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        route: [0, 1, 2]
+        smooth: [0, 1]
+        bright: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Measure low to full gain after power amp
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O3 -pthread velociraptor_ganged_audit.cpp -o "$RUNNER_TEMP/uhg_velo_ganged"
+          mkdir result
+          "$RUNNER_TEMP/uhg_velo_ganged" ${{ matrix.route }} ${{ matrix.smooth }} ${{ matrix.bright }} matrix > result/measurement-${{ matrix.route }}-${{ matrix.smooth }}-${{ matrix.bright }}.csv
+          "$RUNNER_TEMP/uhg_velo_ganged" ${{ matrix.route }} ${{ matrix.smooth }} ${{ matrix.bright }} boost > result/boost-${{ matrix.route }}-${{ matrix.smooth }}-${{ matrix.bright }}.csv
+          test "$(wc -l < result/measurement-*.csv)" -eq 108
+          test "$(wc -l < result/boost-*.csv)" -eq 11
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ganged-${{ matrix.route }}-${{ matrix.smooth }}-${{ matrix.bright }}
+          path: result/
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 2379131c160f0d29f5dde4b179f322d1c9ce35b2
+          path: pinned-production
+      - name: Verify original response and Godzilla parity
+        run: |
+          set -euo pipefail
+          cp velociraptor_ganged_audit.cpp pinned-production/
+          g++ -std=c++17 -O3 -pthread velociraptor_ganged_audit.cpp -o "$RUNNER_TEMP/uhg_velo_ganged"
+          g++ -std=c++17 -O3 -pthread -DUHG_GANGED_BASELINE pinned-production/velociraptor_ganged_audit.cpp -o "$RUNNER_TEMP/uhg_velo_original"
+          for sm in 0 1; do
+            "$RUNNER_TEMP/uhg_velo_ganged" 0 "$sm" 0 maximum > current.csv
+            "$RUNNER_TEMP/uhg_velo_original" 0 "$sm" 0 maximum > original.csv
+            diff -u original.csv current.csv
+          done
+          g++ -std=c++17 -O3 -pthread velociraptor_regression.cpp -o "$RUNNER_TEMP/uhg_velo_regression"
+          g++ -std=c++17 -O3 -pthread pinned-production/velociraptor_regression.cpp -o "$RUNNER_TEMP/uhg_velo_regression_base"
+          "$RUNNER_TEMP/uhg_velo_regression" godzilla > godzilla.csv
+          "$RUNNER_TEMP/uhg_velo_regression_base" godzilla > godzilla-original.csv
+          diff -u godzilla-original.csv godzilla.csv
+          test "$(wc -l < godzilla.csv)" -eq 64
+  compare:
+    needs: [measure, baseline]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ganged-*
+          merge-multiple: true
+          path: result
+      - name: Compare preserved maximum and unchanged boosted topology
+        run: |
+          python3 - <<'PY'
+          import csv,glob,math
+          rows=[r for f in sorted(glob.glob('result/measurement-*.csv')) for r in csv.DictReader(open(f))]
+          assert len(rows)==1284, len(rows)
+          boost=[r for f in sorted(glob.glob('result/boost-*.csv')) for r in csv.DictReader(open(f))]
+          assert len(boost)==120, len(boost)
+          assert all(all(math.isfinite(float(v)) for v in r.values()) for r in rows+boost)
+          key=lambda r: tuple(r[k] for k in ('smooth','bright','gain','master','input_peak_V','hz'))
+          originals={key(r):r for r in rows if r['route']=='0'}
+          max_rows=[r for r in rows if r['route']=='2' and r['gain']=='10']
+          for r in max_rows:
+              ref=originals[key(r)]
+              for node in ('pre','speaker'):
+                  db=20*math.log10(float(r[node+'_fund_Vrms'])/float(ref[node+'_fund_Vrms']))
+                  assert abs(db)<.05, (node,db,r,ref)
+                  assert abs(float(r[node+'_thd_pct'])-float(ref[node+'_thd_pct']))<.1, (node,r,ref)
+                  for h in range(2,11):
+                      k=f'{node}_H{h}_pct'
+                      assert abs(float(r[k])-float(ref[k]))<.1, (k,r,ref)
+          orig_boost={key(r):r for r in boost if r['route']=='0'}
+          for r in boost:
+              assert r['wavehash']==orig_boost[key(r)]['wavehash'], r
+          for name,data in [('ganged-response',rows),('ganged-boost',boost)]:
+              with open(name+'.csv','w') as f:
+                  w=csv.DictWriter(f,fieldnames=list(data[0]));w.writeheader();w.writerows(data)
+          print(len(max_rows),'maximum-gain matches within 0.05dB and 0.1 percentage points THD/harmonics; boosted topology bit-identical for all three routes.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: velociraptor-90s-ganged-comparison
+          path: |
+            ganged-response.csv
+            ganged-boost.csv

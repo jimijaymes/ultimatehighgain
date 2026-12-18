@@ -1,7 +1,7 @@
 name: Velociraptor bright switch
 on:
   push:
-    branches: [trial/velociraptor-bright-gain2-v0468, main]
+    branches: [trial/velociraptor-90s-ganged-v0468, main]
     paths: [Preamp.h, Plugin.cpp, Amp.h, velociraptor_bright_audit.cpp, .github/scripts/velociraptor_bright_reference.py, .github/workflows/velociraptor-bright.yml]
   workflow_dispatch:
 jobs:
