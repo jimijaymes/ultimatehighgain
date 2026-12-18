@@ -41,7 +41,7 @@ struct VelociraptorControls {
  bool boost=false, smooth=false;
  VelociraptorVoicing voicing=VelociraptorVoicing::Modded80s;
  bool comparisonBrightOff=false; // diagnostic only: lift both bright caps
- bool bright=false; // first active gain pot: Off or 180 pF
+ bool bright=false; // 80s Gain A / 90s Gain B: Off or 180 pF
 };
 struct VelociraptorCircuit {
  PreampSpec spec;
@@ -49,16 +49,17 @@ struct VelociraptorCircuit {
  struct Node { Pot pot=Pot::None; bool peakerAfterPot=false; double series=0.,inputShunt=0.,wiperShunt=0.,postInputSeries=0.; };
  std::array<Node,5> nodes{};
  static constexpr double gainABright=180e-12;
- double gain1Bright=0.;
- double brightCap(int i) const {return i==1?gain1Bright:nodes[i].pot==Pot::GainB?gainBBright:0.;}
+ double switchedBright=0.;
+ int switchedPot=1;
+ double brightCap(int i) const {return i==switchedPot?switchedBright:nodes[i].pot==Pot::GainB?gainBBright:0.;}
  double gainBBright=100e-12; // Modded 80s only; 90s lifts the second bright cap.
  static constexpr double gainTrack=1e6, coldStop=110e3, seriesAttenuation=100e3;
  static constexpr double boostLevel=.7, saturationTrim=.7, toneSlope=39000., trebleCap=560e-12;
  static constexpr double railFeed=10e3, railDrop=10e3, railFilter=50e-6;
  static constexpr double followerSeries=10e3, midPot=25e3, eqTermination=1e6, outputCap=3e-9;
- explicit VelociraptorCircuit(VelociraptorControls c):gain1Bright(c.bright?gainABright:0.) {
-  // Node 1 is Gain A except in 90s non-boost, where Drive is bypassed
-  // and the switched cap is across the remaining first (Gain B) pot.
+ explicit VelociraptorCircuit(VelociraptorControls c):switchedBright(c.bright?gainABright:0.),switchedPot(c.voicing==VelociraptorVoicing::Nineties&&c.boost?2:1) {
+  // The switch remains across Gain A in the 80s, but always across
+  // physical Gain B in the 90s, independent of the Drive relay.
   StageSpec first{330e3,3000.,1e-6,22e-9,1e6,1.,0.};first.stopR=56000.;
   StageSpec cold{100e3,10000.,0.,22e-9,1e6,1.,0.};cold.stopR=coldStop;cold.plateC=500e-12;cold.suppressImplicitColdPlate=true;
   StageSpec recovery{100e3,820.,1e-6,22e-9,1e6,1.,600e-12};recovery.seriesR=470e3;
