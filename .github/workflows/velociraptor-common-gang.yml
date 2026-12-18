@@ -1,0 +1,111 @@
+name: Velociraptor common gang and clean response trial
+on:
+  push:
+    branches: [trial/velociraptor-common-gang-120pf-v0468]
+    paths: [Preamp.h, velociraptor_common_gang_audit.cpp, .github/workflows/velociraptor-common-gang.yml]
+  workflow_dispatch:
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      cases: ${{ steps.cases.outputs.cases }}
+    steps:
+      - id: cases
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import itertools,json
+          cases=[]
+          for voice in (0,1):
+            for variant in range(5 if voice==0 else 8):
+              for boost,smooth,bright in itertools.product((0,1),repeat=3):
+                if variant<2 and bright: continue
+                for start,end in ((1,5),(7,10)):
+                  cases.append(dict(voice=voice,variant=variant,boost=boost,smooth=smooth,bright=bright,start=start,end=end))
+          for voice in (2,3,4):
+            for start,end in ((1,5),(7,10)):
+              cases.append(dict(voice=voice,variant=0,boost=0,smooth=0,bright=0,start=start,end=end))
+          print('cases='+json.dumps({'include':cases},separators=(',',':')))
+          PY
+  measure:
+    needs: matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.matrix.outputs.cases) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Measure matched controls and calibrated input
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O3 -pthread velociraptor_common_gang_audit.cpp -o "$RUNNER_TEMP/uhg_velo_common_gang"
+          mkdir -p results
+          "$RUNNER_TEMP/uhg_velo_common_gang" ${{ matrix.voice }} ${{ matrix.variant }} ${{ matrix.boost }} ${{ matrix.smooth }} ${{ matrix.bright }} ${{ matrix.start }} ${{ matrix.end }} > results/${{ matrix.voice }}-${{ matrix.variant }}-${{ matrix.boost }}-${{ matrix.smooth }}-${{ matrix.bright }}-${{ matrix.start }}.csv
+          if [ ${{ matrix.start }} -eq 1 ]; then expected=136; else expected=113; fi
+          test "$(wc -l < results/*.csv)" -eq "$expected"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: response-${{ matrix.voice }}-${{ matrix.variant }}-${{ matrix.boost }}-${{ matrix.smooth }}-${{ matrix.bright }}-${{ matrix.start }}
+          path: results/
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 2379131c160f0d29f5dde4b179f322d1c9ce35b2
+          path: pinned-production
+      - name: Verify unmodified production Velociraptor and Godzilla
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O3 -pthread velociraptor_regression.cpp -o "$RUNNER_TEMP/uhg_common_regression"
+          g++ -std=c++17 -O3 -pthread pinned-production/velociraptor_regression.cpp -o "$RUNNER_TEMP/uhg_pinned_regression"
+          for mode in quick modes godzilla; do
+            "$RUNNER_TEMP/uhg_common_regression" "$mode" > current.csv
+            "$RUNNER_TEMP/uhg_pinned_regression" "$mode" > baseline.csv
+            diff -u baseline.csv current.csv
+          done
+  compare:
+    needs: [measure, baseline]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: response-*
+          merge-multiple: true
+          path: results
+      - name: Validate and combine measurement data
+        run: |
+          python3 - <<'PY'
+          import csv,glob,math
+          files=sorted(glob.glob('results/*.csv'))
+          assert len(files)==182, len(files)
+          rows=[r for f in files for r in csv.DictReader(open(f))]
+          assert len(rows)==22477, len(rows)
+          assert all(all(math.isfinite(float(v)) for v in r.values()) for r in rows)
+          with open('common-gang-measurements.csv','w') as f:
+            w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
+          key=lambda r:tuple(r[k] for k in ('voice','boost','smooth','gain','master','input_peak_V','hz'))
+          originals={key(r):r for r in rows if int(r['voice'])<2 and r['variant']=='0'}
+          full=[]
+          for r in rows:
+            if int(r['voice'])>=2 or int(r['variant'])<2 or r['gain']!='10': continue
+            ref=originals[key(r)]
+            d={k:r[k] for k in ('voice','variant','boost','smooth','bright','gain','master','input_peak_V','hz')}
+            for node in ('pre','speaker'):
+              d[node+'_delta_dB']=20*math.log10(max(1e-30,float(r[node+'_fund_Vrms']))/max(1e-30,float(ref[node+'_fund_Vrms'])))
+              d[node+'_delta_THD_pp']=float(r[node+'_thd_pct'])-float(ref[node+'_thd_pct'])
+              for h in range(2,11):
+                k=f'{node}_H{h}_pct';d[k+'_delta_pp']=float(r[k])-float(ref[k])
+            full.append(d)
+          with open('full-gain-deltas.csv','w') as f:
+            w=csv.DictWriter(f,fieldnames=list(full[0]));w.writeheader();w.writerows(full)
+          print(len(rows),'measurements,',len(full),'full gain comparisons. Differences recorded, not automatically approved.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: velociraptor-common-gang-comparison
+          path: |
+            common-gang-measurements.csv
+            full-gain-deltas.csv
