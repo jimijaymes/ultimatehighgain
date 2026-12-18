@@ -1,0 +1,92 @@
+name: Velociraptor 90s comparison
+on:
+  push:
+    branches: [trial/velociraptor-90s-v0467]
+    paths: [Preamp.h, Plugin.cpp, velociraptor_90s_trial.cpp, .github/workflows/velociraptor-90s-trial.yml]
+  workflow_dispatch:
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 0a0c8dd12013b79cfc6a14b0532cd786984277f4
+          path: pinned-production
+      - name: Compile and verify Modded 80s and Godzilla waveform parity
+        run: |
+          set -euo pipefail
+          mkdir parity
+          g++ -std=c++17 -O3 -pthread velociraptor_regression.cpp -o "$RUNNER_TEMP/uhg_90s_parity"
+          g++ -std=c++17 -O3 -pthread pinned-production/velociraptor_regression.cpp -o "$RUNNER_TEMP/uhg_90s_baseline"
+          for mode in quick modes isolation godzilla; do
+            "$RUNNER_TEMP/uhg_90s_parity" "$mode" > "parity/$mode-trial.csv"
+            "$RUNNER_TEMP/uhg_90s_baseline" "$mode" > "parity/$mode-production.csv"
+            diff -u "parity/$mode-production.csv" "parity/$mode-trial.csv"
+            echo "$mode: $(($(wc -l < "parity/$mode-trial.csv")-1)) bit-identical cases"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: velo90-waveform-parity
+          path: parity/
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and measure each Boost/Smooth pair
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O3 -pthread velociraptor_90s_trial.cpp -o "$RUNNER_TEMP/uhg_velociraptor_90s"
+          mkdir results
+          "$RUNNER_TEMP/uhg_velociraptor_90s" matrix ${{ matrix.group }} > "results/matrix-${{ matrix.group }}.csv"
+          "$RUNNER_TEMP/uhg_velociraptor_90s" recovery ${{ matrix.group }} > "results/recovery-${{ matrix.group }}.csv"
+          python3 - <<'PY'
+          import csv,glob,math
+          m=list(csv.DictReader(open(glob.glob('results/matrix-*.csv')[0])))
+          r=list(csv.DictReader(open(glob.glob('results/recovery-*.csv')[0])))
+          assert len(m)==174, len(m)
+          assert len(r)==12, len(r)
+          assert all(all(math.isfinite(float(v)) for k,v in row.items() if k not in ('voice','test')) for row in m+r)
+          print(f'{len(m)} measurement rows; {len(r)} overload recovery rows; all finite')
+          for row in m:
+              if row['test']=='drive' and float(row['input_peak_V'])==.1:
+                  print(row['voice'], 'boost='+row['boost'], 'smooth='+row['smooth'], 'gain='+row['gain'], 'pre_Vrms='+row['pre_V_rms'], 'THD_pct='+row['pre_V_thd_or_imd4_pct'], 'speaker_Vrms='+row['speaker_V_rms'])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: velo90-measurements-${{ matrix.group }}
+          path: results/
+  consolidate:
+    needs: [parity, measure]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: velo90-measurements-*
+          merge-multiple: true
+          path: results
+      - name: Consolidate paired measurement CSVs
+        run: |
+          python3 - <<'PY'
+          import csv, glob
+          for kind,expected in [('matrix',696),('recovery',48)]:
+              rows=[r for f in sorted(glob.glob(f'results/{kind}-*.csv')) for r in csv.DictReader(open(f))]
+              assert len(rows)==expected,(kind,len(rows),expected)
+              with open(f'{kind}-all.csv','w') as f:
+                  w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
+              print(kind,len(rows))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: velociraptor-90s-comparison
+          path: |
+            matrix-all.csv
+            recovery-all.csv

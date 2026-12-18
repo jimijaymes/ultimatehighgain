@@ -36,7 +36,12 @@ struct StageSpec { double rp,rk,ck,cc,rg,atten,peakC; double plateC=0.; double s
 struct PreampSpec { std::array<StageSpec,5> stages; int count; int gainAfter; double slope,ct,cb,cm,clip; };
 // Independent Modded 80s Velociraptor circuit. Values and switch routing are
 // intentionally not derived from Godzilla or its selectable voicings.
-struct VelociraptorControls { bool boost=false, smooth=false; };
+enum class VelociraptorVoicing { Modded80s, Nineties };
+struct VelociraptorControls {
+ bool boost=false, smooth=false;
+ VelociraptorVoicing voicing=VelociraptorVoicing::Modded80s;
+ bool comparisonBrightOff=false; // diagnostic only: do not alter the original listening voicing
+};
 struct VelociraptorCircuit {
  PreampSpec spec;
  enum class Pot { None, GainA, GainB, BoostLevel };
@@ -66,6 +71,26 @@ struct VelociraptorCircuit {
    spec={{first,cold,recovery,{},{}},3,0,toneSlope,trebleCap,22e-9,22e-9,0.};
    nodes[1]={Pot::GainA,true,0.,c.smooth?1./470e3:0.,1./10e6};
    nodes[2]={Pot::GainB,!c.smooth,seriesAttenuation,0.,0.};
+  }
+  // Isolated user-approved 90s trial values. This remains a Velociraptor
+  // architecture, not a full VH100R circuit transcription or a Godzilla overlay.
+  if(c.voicing==VelociraptorVoicing::Nineties){
+   auto& initial=spec.stages[0];initial.rp=100e3;initial.rk=2700.;initial.ck=680e-9;
+   initial.stopR=68e3;initial.plateC=47e-12;
+   // StageSpec.cc is the coupling INTO its destination triode: the first
+   // plate's effective 2.35nF coupling feeds the currently selected next stage.
+   spec.stages[1].cc=2.35e-9;
+   const int coldIndex=c.boost?2:1,last=spec.count-1;
+   // No upstream peaking capacitor in either boost or smooth position.
+   // Preserve the existing switched resistive divider and identical snubbers.
+   spec.stages[coldIndex].seriesR=1.;spec.stages[coldIndex].peakC=0.;
+   if(c.boost)spec.stages[1].peakC=0.;
+   // Only the post-cold-clipper peaker remains at the recovery input.
+   spec.stages[last].seriesR=470e3;spec.stages[last].peakC=470e-12;
+   // The 470k shunt is on the downstream side of that peaker. When its
+   // gain pot follows the peaker it is the pre-pot node, otherwise the grid.
+   if(!nodes[last].peakerAfterPot)nodes[last].inputShunt+=1./470e3;
+   spec.slope=33e3;spec.ct=470e-12;spec.cb=220e-9;spec.cm=22e-9;
   }
  }
 };
@@ -705,17 +730,19 @@ struct Preamp {
   return tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,midPot,0.,outputCap,termination)*(post?position:1.)*volumeScale;
  }
  VelociraptorControls velociraptor{};
- bool velociraptorBoostActive=false;
+ bool velociraptorBoostActive=false; VelociraptorVoicing velociraptorVoiceActive=VelociraptorVoicing::Modded80s;
  double processVelociraptor(double input,double supply,double dt,double gain,double bass,double mid,double treble,double masterPosition,bool eco){
   const auto c=velociraptor;
-  if(!initialized||active!=PreampModel::BritishGold||archActive!=BritishGoldArchitecture::Velociraptor||velociraptorBoostActive!=c.boost){
+  if(!initialized||active!=PreampModel::BritishGold||archActive!=BritishGoldArchitecture::Velociraptor||velociraptorBoostActive!=c.boost||velociraptorVoiceActive!=c.voicing){
    *this=Preamp{};velociraptor=c;initialized=true;active=PreampModel::BritishGold;
-   archActive=BritishGoldArchitecture::Velociraptor;velociraptorBoostActive=c.boost;
+   archActive=BritishGoldArchitecture::Velociraptor;velociraptorBoostActive=c.boost;velociraptorVoiceActive=c.voicing;
   }
   auto circuit=VelociraptorCircuit(c);
   auto& p=circuit.spec;const int recovery=p.count-1;
   // 2M rear trim fixed at 5, preserving the measured candidate's load.
   p.stages[recovery].rg=std::max(1.,2e6*audioPot(VelociraptorCircuit::saturationTrim));
+  if(c.voicing==VelociraptorVoicing::Nineties&&circuit.nodes[recovery].peakerAfterPot)
+   p.stages[recovery].rg=1./(1./p.stages[recovery].rg+1./470e3);
   double early=0.,late=godzillaFollowerCurrent+stages[recovery].lastCurrent;
   for(int i=0;i<recovery;++i)early+=stages[i].lastCurrent;
   advanceCoupledRails(supply,dt,early,late,false,VelociraptorCircuit::railFeed,VelociraptorCircuit::railDrop,VelociraptorCircuit::railFilter);
@@ -724,7 +751,7 @@ struct Preamp {
    const auto& n=circuit.nodes[i];using Pot=VelociraptorCircuit::Pot;
    // The same knob drives actual 1M 10% and 20% tracks; no second UI gain or digital pad.
    const double pos=n.pot==Pot::GainA?audioPot(gain):n.pot==Pot::GainB?ac50AudioPot(gain):n.pot==Pot::BoostLevel?VelociraptorCircuit::boostLevel:1.;
-   const double bright=n.pot==Pot::GainA?VelociraptorCircuit::gainABright:n.pot==Pot::GainB?VelociraptorCircuit::gainBBright:0.;
+   const double bright=c.comparisonBrightOff?0.:n.pot==Pot::GainA?VelociraptorCircuit::gainABright:n.pot==Pot::GainB?VelociraptorCircuit::gainBBright:0.;
    const double source=(i?stages[i-1].plateSource(p.stages[i-1]):0.)+n.series;
    v=stages[i].process(v,i<recovery?godzillaRail:godzillaDriverRail,dt,p.stages[i],pos,bright,n.pot!=Pot::None,eco,1.,false,false,VelociraptorCircuit::gainTrack,-1,-1,false,false,true,source,0.,true,n.peakerAfterPot,n.wiperShunt,n.inputShunt);
   }
