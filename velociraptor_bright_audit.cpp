@@ -14,8 +14,9 @@ void verifyTopology(){
  for(bool voice:{false,true})for(bool boost:{false,true})for(bool smooth:{false,true})for(bool bright:{false,true}){
   VelociraptorControls c{boost,smooth,voice?VelociraptorVoicing::Nineties:VelociraptorVoicing::Modded80s,false,bright};
   VelociraptorCircuit x(c);
-  if(x.brightCap(0)!=0.||x.brightCap(1)!=((voice&&boost)?0.:(bright?180e-12:0.))||
-     x.brightCap(2)!=(voice?(boost&&bright?180e-12:0.):100e-12)||x.brightCap(3)!=0.)
+  const double cap=bright?180e-12:0.;
+  if(x.brightCap(0)!=0.||x.brightCap(1)!=(voice?(boost?0.:cap):220e-12)||
+     x.brightCap(2)!=(voice&&!boost?0.:cap)||x.brightCap(3)!=0.)
    throw std::runtime_error("Incorrect switched or fixed capacitor");
   if(x.nodes[1].pot!=(voice&&!boost?VelociraptorCircuit::Pot::GainB:VelociraptorCircuit::Pot::GainA))
    throw std::runtime_error("Incorrect first active gain pot");
@@ -55,7 +56,7 @@ int main(int argc,char** argv){
   int v=group/4;bool b=(group/2)%2,s=group%2;
   std::cout<<std::setprecision(17)<<"voice,boost,smooth,bright,gain,master,input_peak_V,hz,speaker_fund_Vrms,preamp_fund_Vrms,thd_pct,thd_valid,speaker_peak_V,wavehash\n";
   for(bool bright:{false,true}){
-   for(int gain:{1,3,5,10}){
+   for(int gain:{1,2,3,5,10}){
     for(int hz:{100,1000,4000})measure(v,b,s,bright,gain,4,.001,hz);
     measure(v,b,s,bright,gain,4,.02,1000);
    }

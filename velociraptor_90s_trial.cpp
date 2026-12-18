@@ -47,7 +47,7 @@ void checkTopology(){
   VelociraptorCircuit a({b,sm}),n({b,sm,VelociraptorVoicing::Nineties});
   int cold=b?2:1,last=n.spec.count-1;
   auto need=[](bool good){if(!good)throw std::runtime_error("Topology constraint failed");};
-  need(a.gainBBright==100e-12&&n.gainBBright==0.&&VelociraptorCircuit::gainABright==180e-12);
+  need(a.gainBBright==0.&&n.gainBBright==0.&&a.fixedGainABright==220e-12&&n.fixedGainABright==0.&&VelociraptorCircuit::gainBBrightOn==180e-12);
   need(a.spec.count==n.spec.count&&n.spec.count==(b?4:3));
   for(int i=1;i<n.spec.count;++i)need(a.spec.stages[i].plateC==n.spec.stages[i].plateC);
   need(n.nodes[1].pot==(b?Pot::GainA:Pot::GainB)&&n.nodes[cold].pot==Pot::GainB&&n.nodes[last].pot==Pot::None);

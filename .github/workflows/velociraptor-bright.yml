@@ -29,7 +29,7 @@ jobs:
           "$RUNNER_TEMP/uhg_bright" ${{ matrix.group }} > results/bright-${{ matrix.group }}.csv
           "$RUNNER_TEMP/uhg_bright_ref" ${{ matrix.group }} > results/reference-${{ matrix.group }}.csv
           diff -u results/reference-${{ matrix.group }}.csv results/bright-${{ matrix.group }}.csv
-          test "$(wc -l < results/bright-${{ matrix.group }}.csv)" -eq 35
+          test "$(wc -l < results/bright-${{ matrix.group }}.csv)" -eq 43
       - uses: actions/upload-artifact@v4
         if: always()
         with:

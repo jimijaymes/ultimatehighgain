@@ -30,17 +30,10 @@ jobs:
           p=Path("pinned-production/Preamp.h")
           s=p.read_text()
           assert s.count("saturationTrim=.5,")==1
-          assert s.count("gainABright=220e-12")==1
-          p.write_text(s.replace("saturationTrim=.5,","saturationTrim=.7,").replace("gainABright=220e-12","gainABright=0."))
-          p=Path("pinned-90s/Preamp.h")
-          s=p.read_text()
-          assert s.count("gainABright=220e-12")==1
-          p.write_text(s.replace("gainABright=220e-12","gainABright=0."))
-          p=Path("pinned-90s/velociraptor_90s_trial.cpp")
-          s=p.read_text()
-          assert s.count("gainABright==220e-12")==1
-          p.write_text(s.replace("gainABright==220e-12","gainABright==0."))
+          assert s.count("gainBBright=100e-12")==1
+          p.write_text(s.replace("saturationTrim=.5,","saturationTrim=.7,").replace("gainBBright=100e-12","gainBBright=0."))
           PY
+          python3 .github/scripts/velociraptor_bright_reference.py pinned-90s
           g++ -std=c++17 -O3 -pthread pinned-production/velociraptor_regression.cpp -o "$RUNNER_TEMP/uhg_90s_baseline"
           for mode in quick modes isolation godzilla; do
             "$RUNNER_TEMP/uhg_90s_parity" "$mode" > "parity/$mode-trial.csv"

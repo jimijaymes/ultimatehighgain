@@ -41,25 +41,24 @@ struct VelociraptorControls {
  bool boost=false, smooth=false;
  VelociraptorVoicing voicing=VelociraptorVoicing::Modded80s;
  bool comparisonBrightOff=false; // diagnostic only: lift both bright caps
- bool bright=false; // 80s Gain A / 90s Gain B: Off or 180 pF
+ bool bright=false; // physical Gain B in both voices: Off or 180 pF
 };
 struct VelociraptorCircuit {
  PreampSpec spec;
  enum class Pot { None, GainA, GainB, BoostLevel };
  struct Node { Pot pot=Pot::None; bool peakerAfterPot=false; double series=0.,inputShunt=0.,wiperShunt=0.,postInputSeries=0.; };
  std::array<Node,5> nodes{};
- static constexpr double gainABright=180e-12;
- double switchedBright=0.;
- int switchedPot=1;
- double brightCap(int i) const {return i==switchedPot?switchedBright:nodes[i].pot==Pot::GainB?gainBBright:0.;}
- double gainBBright=100e-12; // Modded 80s only; 90s lifts the second bright cap.
+ static constexpr double gainABright=220e-12, gainBBrightOn=180e-12;
+ double fixedGainABright=gainABright; // 80s only
+ double gainBBright=0.;
+ double brightCap(int i) const {return nodes[i].pot==Pot::GainB?gainBBright:nodes[i].pot==Pot::GainA?fixedGainABright:0.;}
  static constexpr double gainTrack=1e6, coldStop=110e3, seriesAttenuation=100e3;
  static constexpr double boostLevel=.7, saturationTrim=.7, toneSlope=39000., trebleCap=560e-12;
  static constexpr double railFeed=10e3, railDrop=10e3, railFilter=50e-6;
  static constexpr double followerSeries=10e3, midPot=25e3, eqTermination=1e6, outputCap=3e-9;
- explicit VelociraptorCircuit(VelociraptorControls c):switchedBright(c.bright?gainABright:0.),switchedPot(c.voicing==VelociraptorVoicing::Nineties&&c.boost?2:1) {
-  // The switch remains across Gain A in the 80s, but always across
-  // physical Gain B in the 90s, independent of the Drive relay.
+ explicit VelociraptorCircuit(VelociraptorControls c):gainBBright(c.bright?gainBBrightOn:0.) {
+  // Switch the same physical Gain B track in both voices and relay states.
+  // Modded 80s retains its original fixed 220 pF Gain A cap.
   StageSpec first{330e3,3000.,1e-6,22e-9,1e6,1.,0.};first.stopR=56000.;
   StageSpec cold{100e3,10000.,0.,22e-9,1e6,1.,0.};cold.stopR=coldStop;cold.plateC=500e-12;cold.suppressImplicitColdPlate=true;
   StageSpec recovery{100e3,820.,1e-6,22e-9,1e6,1.,600e-12};recovery.seriesR=470e3;
@@ -82,7 +81,7 @@ struct VelociraptorCircuit {
   // VH100R-inspired voice: service drawing 2385, page 4. Use its physical
   // Drive/Gain routing, keep the approved ganged knob and Smooth snubbers.
   if(c.voicing==VelociraptorVoicing::Nineties){
-   gainBBright=0.;
+   fixedGainABright=0.;
    first.rp=100e3;first.rk=2700.;first.ck=680e-9;first.stopR=68e3;first.plateC=47e-12;
    // C2/C3: 4.7nF in series. R3 1M to ground precedes R4 220k
    // in series with the selected gain/drive pot.
