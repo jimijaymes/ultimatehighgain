@@ -41,6 +41,7 @@ void checkLoadedSeries(){
  }
 }
 void checkTopology(){
+ if(std::abs(2e6*audioPot(VelociraptorCircuit::saturationTrim)-516850.5541881557)>1e-6)throw std::runtime_error("Modded 80s rear trim must equal position 7");
  using Pot=VelociraptorCircuit::Pot;
  for(bool b:{false,true})for(bool sm:{false,true}){
   VelociraptorCircuit a({b,sm}),n({b,sm,VelociraptorVoicing::Nineties});

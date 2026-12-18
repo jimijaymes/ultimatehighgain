@@ -7,7 +7,7 @@ Reference reviewed: Laney VH100R overdrive/output sheet, drawing 2385 / 9079_4, 
 
 ## Circuit choices — verified schematic revision
 
-- Modded 80s is the untouched production topology and default selector.
+- Modded 80s retains the production topology and default selector; user correction: fixed 2M audio saturation trim at 7/10 (516.85k effective), instead of prior 5/10 (200k). The 90s R13 return remains 470k without extra trim.
 - Original Laney service drawing 2385 (page 4) verified at 200%: C3/C2 = 4.7nF each (2.35nF in series), R3 = 1M to ground, R4 = 220k series, V1A 100k/2.7k/680nF and 68k grid stopper, C4 47pF from plate to cathode (model retains existing 47pF plate-snubber approximation).
 - In 90s, ganged Gain A = Drive (active only in Boost On), Gain B = Gain (always feeds V2A cold clipper). Both original physical tapers retained. R4 is stamped after R3 shunt and before the pot, using the shared passive branch reduction including the pot bright-cap history. R8 = 1M to ground after V1B C6 (22nF). VR2 has 10k series at its lower leg (R17). No added shunts or separate fixed Boost Level.
 - Boost triode V1B 100k/2.7k/680nF, 68k stopper; V2A 100k/10k, 68k stopper, no cathode bypass. V2B 100k/820R, no cathode bypass; C9 22nF, R12/C10 470k/470pF, R13 470k grid return. Remove inherited 200k saturation-trim load, 100k rear series pad and rear pot. No pre-cold peaking capacitors.

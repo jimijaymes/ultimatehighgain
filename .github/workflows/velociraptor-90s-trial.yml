@@ -14,17 +14,38 @@ jobs:
         with:
           ref: 0a0c8dd12013b79cfc6a14b0532cd786984277f4
           path: pinned-production
-      - name: Compile and verify Modded 80s and Godzilla waveform parity
+      - uses: actions/checkout@v4
+        with:
+          ref: fd3035ff56366b5c179720645e972ace0e14097a
+          path: pinned-90s
+      - name: Verify intentional trim change against a one-value production reference
         run: |
           set -euo pipefail
           mkdir parity
           g++ -std=c++17 -O3 -pthread velociraptor_regression.cpp -o "$RUNNER_TEMP/uhg_90s_parity"
+          # The original production reference is deliberately changed only
+          # in the checkout: regression must match the requested trim at 7.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("pinned-production/Preamp.h")
+          s=p.read_text()
+          assert s.count("saturationTrim=.5,")==1
+          p.write_text(s.replace("saturationTrim=.5,","saturationTrim=.7,"))
+          PY
           g++ -std=c++17 -O3 -pthread pinned-production/velociraptor_regression.cpp -o "$RUNNER_TEMP/uhg_90s_baseline"
           for mode in quick modes isolation godzilla; do
             "$RUNNER_TEMP/uhg_90s_parity" "$mode" > "parity/$mode-trial.csv"
             "$RUNNER_TEMP/uhg_90s_baseline" "$mode" > "parity/$mode-production.csv"
             diff -u "parity/$mode-production.csv" "parity/$mode-trial.csv"
-            echo "$mode: $(($(wc -l < "parity/$mode-trial.csv")-1)) bit-identical cases"
+            echo "$mode: $(($(wc -l < "parity/$mode-trial.csv")-1)) bit-identical to isolated trim-7 reference"
+          done
+          g++ -std=c++17 -O3 -pthread velociraptor_90s_trial.cpp -o "$RUNNER_TEMP/uhg_90s_trim7"
+          g++ -std=c++17 -O3 -pthread pinned-90s/velociraptor_90s_trial.cpp -o "$RUNNER_TEMP/uhg_90s_trim5"
+          for group in 0 1 2 3; do
+            "$RUNNER_TEMP/uhg_90s_trim7" native "$group" > "parity/native-$group-trim7.csv"
+            "$RUNNER_TEMP/uhg_90s_trim5" native "$group" > "parity/native-$group-trim5.csv"
+            diff -u <(grep '^90s,' "parity/native-$group-trim5.csv") <(grep '^90s,' "parity/native-$group-trim7.csv")
+            echo "90s group $group: 15 identical native-response metrics"
           done
       - uses: actions/upload-artifact@v4
         if: always()
