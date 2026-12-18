@@ -1,0 +1,82 @@
+name: Velociraptor full-amp clean and EQ sweep
+on:
+  push:
+    branches: [trial/velociraptor-clean-v0468]
+    paths: [velociraptor_clean_audit.cpp, .github/workflows/velociraptor-clean-sweep.yml]
+  workflow_dispatch:
+jobs:
+  grid:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        voice: [0, 1]
+        gain: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gain/master sweep after the power amp
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O3 -pthread velociraptor_clean_audit.cpp -o "$RUNNER_TEMP/veloclean"
+          "$RUNNER_TEMP/veloclean" ${{ matrix.voice }} ${{ matrix.gain }} grid > "grid-${{ matrix.voice }}-${{ matrix.gain }}.csv"
+          python3 - <<'PY'
+          import csv, math, glob
+          rows=list(csv.DictReader(open(glob.glob('grid-*.csv')[0])))
+          assert len(rows)==91,len(rows)
+          assert all(all(math.isfinite(float(v)) for k,v in r.items() if k not in ('voice','test')) for r in rows)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: veloclean-grid-${{ matrix.voice }}-${{ matrix.gain }}
+          path: grid-*.csv
+  eq:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        voice: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Independent Bass/Mid/Treble sweep at gain 3, master 4
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O3 -pthread velociraptor_clean_audit.cpp -o "$RUNNER_TEMP/veloclean"
+          "$RUNNER_TEMP/veloclean" ${{ matrix.voice }} 3 eq > "eq-${{ matrix.voice }}.csv"
+          python3 - <<'PY'
+          import csv, math, glob
+          rows=list(csv.DictReader(open(glob.glob('eq-*.csv')[0])))
+          assert len(rows)==130,len(rows)
+          assert all(all(math.isfinite(float(v)) for k,v in r.items() if k not in ('voice','test')) for r in rows)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: veloclean-eq-${{ matrix.voice }}
+          path: eq-*.csv
+  consolidate:
+    needs: [grid, eq]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: veloclean-*
+          merge-multiple: true
+          path: results
+      - name: Consolidate complete CSVs
+        run: |
+          python3 - <<'PY'
+          import csv, glob
+          for kind,count in [('grid',1092),('eq',260)]:
+              rows=[r for f in sorted(glob.glob('results/'+kind+'-*.csv')) for r in csv.DictReader(open(f))]
+              assert len(rows)==count,(kind,len(rows))
+              with open(kind+'-all.csv','w') as f:
+                  w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
+              print(kind,len(rows))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: velociraptor-clean-full-amp-results
+          path: |
+            grid-all.csv
+            eq-all.csv
