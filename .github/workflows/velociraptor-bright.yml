@@ -1,0 +1,55 @@
+name: Velociraptor bright switch
+on:
+  push:
+    branches: [trial/velociraptor-bright-v0468, main]
+    paths: [Preamp.h, Plugin.cpp, Amp.h, velociraptor_bright_audit.cpp, .github/scripts/velociraptor_bright_reference.py, .github/workflows/velociraptor-bright.yml]
+  workflow_dispatch:
+jobs:
+  bright:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 2379131c160f0d29f5dde4b179f322d1c9ce35b2
+          path: pinned-production
+      - name: Compare against isolated bright-cap change to production
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/velociraptor_bright_reference.py pinned-production
+          cp velociraptor_bright_audit.cpp pinned-production/
+          g++ -std=c++17 -O3 -pthread velociraptor_bright_audit.cpp -o "$RUNNER_TEMP/uhg_bright"
+          g++ -std=c++17 -O3 -pthread -DUHG_BRIGHT_REFERENCE pinned-production/velociraptor_bright_audit.cpp -o "$RUNNER_TEMP/uhg_bright_ref"
+          mkdir results
+          "$RUNNER_TEMP/uhg_bright" ${{ matrix.group }} > results/bright-${{ matrix.group }}.csv
+          "$RUNNER_TEMP/uhg_bright_ref" ${{ matrix.group }} > results/reference-${{ matrix.group }}.csv
+          diff -u results/reference-${{ matrix.group }}.csv results/bright-${{ matrix.group }}.csv
+          test "$(wc -l < results/bright-${{ matrix.group }}.csv)" -eq 35
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: velociraptor-bright-${{ matrix.group }}
+          path: results/
+  isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 2379131c160f0d29f5dde4b179f322d1c9ce35b2
+          path: pinned-production
+      - name: Godzilla including Titan remains bit-identical
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O3 -pthread velociraptor_regression.cpp -o "$RUNNER_TEMP/uhg_bright_isolation"
+          g++ -std=c++17 -O3 -pthread pinned-production/velociraptor_regression.cpp -o "$RUNNER_TEMP/uhg_bright_isolation_ref"
+          "$RUNNER_TEMP/uhg_bright_isolation" godzilla > current.csv
+          "$RUNNER_TEMP/uhg_bright_isolation_ref" godzilla > reference.csv
+          diff -u reference.csv current.csv
+          test "$(wc -l < current.csv)" -eq 64

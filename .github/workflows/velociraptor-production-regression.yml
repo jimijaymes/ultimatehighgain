@@ -38,13 +38,13 @@ jobs:
           python3 - <<'PY'
           import csv
           rows=list(csv.DictReader(open('results/quick.csv')))
-          # Trim fixed at 7/10, verified against one-component reference
-          # by Velociraptor 90s comparison (both complete waveforms and native sweep).
-          targets={.5:2.505847940045237,1.:51.8897631411178}
+          # Trim fixed at 7/10, first bright cap lifted by default.
+          # Historical waveform reference applies only these component changes.
+          targets={.5:1.7497110597157541,1.:51.88976314110075}
           for gain,target in targets.items():
               row=next(r for r in rows if r['boost']==r['smooth']=='0' and float(r['gain'])==gain)
               actual=float(row['thd'])*100
-              print(f'Gain {gain*10:g}: THD {actual:.6f}% vs {target:.2f}% approved trim-7 reference')
+              print(f'Gain {gain*10:g}: THD {actual:.6f}% vs {target:.2f}% trim-7 / Bright Off reference')
               assert abs(actual-target)<.05, (actual,target)
           PY
           "$RUNNER_TEMP/uhg_velociraptor_new" modes > results/modes.csv

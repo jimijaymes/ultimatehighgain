@@ -40,20 +40,25 @@ enum class VelociraptorVoicing { Modded80s, Nineties };
 struct VelociraptorControls {
  bool boost=false, smooth=false;
  VelociraptorVoicing voicing=VelociraptorVoicing::Modded80s;
- bool comparisonBrightOff=false; // diagnostic only: do not alter the original listening voicing
+ bool comparisonBrightOff=false; // diagnostic only: lift both bright caps
+ bool bright=false; // first active gain pot: Off or 180 pF
 };
 struct VelociraptorCircuit {
  PreampSpec spec;
  enum class Pot { None, GainA, GainB, BoostLevel };
  struct Node { Pot pot=Pot::None; bool peakerAfterPot=false; double series=0.,inputShunt=0.,wiperShunt=0.,postInputSeries=0.; };
  std::array<Node,5> nodes{};
- static constexpr double gainABright=220e-12;
+ static constexpr double gainABright=180e-12;
+ double gain1Bright=0.;
+ double brightCap(int i) const {return i==1?gain1Bright:nodes[i].pot==Pot::GainB?gainBBright:0.;}
  double gainBBright=100e-12; // Modded 80s only; 90s lifts the second bright cap.
  static constexpr double gainTrack=1e6, coldStop=110e3, seriesAttenuation=100e3;
  static constexpr double boostLevel=.7, saturationTrim=.7, toneSlope=39000., trebleCap=560e-12;
  static constexpr double railFeed=10e3, railDrop=10e3, railFilter=50e-6;
  static constexpr double followerSeries=10e3, midPot=25e3, eqTermination=1e6, outputCap=3e-9;
- explicit VelociraptorCircuit(VelociraptorControls c) {
+ explicit VelociraptorCircuit(VelociraptorControls c):gain1Bright(c.bright?gainABright:0.) {
+  // Node 1 is Gain A except in 90s non-boost, where Drive is bypassed
+  // and the switched cap is across the remaining first (Gain B) pot.
   StageSpec first{330e3,3000.,1e-6,22e-9,1e6,1.,0.};first.stopR=56000.;
   StageSpec cold{100e3,10000.,0.,22e-9,1e6,1.,0.};cold.stopR=coldStop;cold.plateC=500e-12;cold.suppressImplicitColdPlate=true;
   StageSpec recovery{100e3,820.,1e-6,22e-9,1e6,1.,600e-12};recovery.seriesR=470e3;
@@ -760,7 +765,7 @@ struct Preamp {
    const auto& n=circuit.nodes[i];using Pot=VelociraptorCircuit::Pot;
    // The same knob drives actual 1M 10% and 20% tracks; no second UI gain or digital pad.
    const double pos=n.pot==Pot::GainA?audioPot(gain):n.pot==Pot::GainB?ac50AudioPot(gain):n.pot==Pot::BoostLevel?VelociraptorCircuit::boostLevel:1.;
-   const double bright=c.comparisonBrightOff?0.:n.pot==Pot::GainA?VelociraptorCircuit::gainABright:n.pot==Pot::GainB?circuit.gainBBright:0.;
+   const double bright=c.comparisonBrightOff?0.:circuit.brightCap(i);
    const double source=(i?stages[i-1].plateSource(p.stages[i-1]):0.)+n.series;
    v=stages[i].process(v,i<recovery?godzillaRail:godzillaDriverRail,dt,p.stages[i],pos,bright,n.pot!=Pot::None,eco,1.,false,false,VelociraptorCircuit::gainTrack,-1,-1,false,false,true,source,0.,true,n.peakerAfterPot,n.wiperShunt,n.inputShunt,n.postInputSeries);
   }

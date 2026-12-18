@@ -18,19 +18,28 @@ jobs:
         with:
           ref: ebdaf229be6b7b909d40cce45373f4123a69b402
           path: pinned-90s
-      - name: Verify intentional trim change against a one-value production reference
+      - name: Verify trim and Bright Off against isolated historical component references
         run: |
           set -euo pipefail
           mkdir parity
           g++ -std=c++17 -O3 -pthread velociraptor_regression.cpp -o "$RUNNER_TEMP/uhg_90s_parity"
-          # The original production reference is deliberately changed only
-          # in the checkout: regression must match the requested trim at 7.
+          # Apply only the approved trim and the new default Bright Off
+          # to the historical checkout, never to the candidate.
           python3 - <<'PY'
           from pathlib import Path
           p=Path("pinned-production/Preamp.h")
           s=p.read_text()
           assert s.count("saturationTrim=.5,")==1
-          p.write_text(s.replace("saturationTrim=.5,","saturationTrim=.7,"))
+          assert s.count("gainABright=220e-12")==1
+          p.write_text(s.replace("saturationTrim=.5,","saturationTrim=.7,").replace("gainABright=220e-12","gainABright=0."))
+          p=Path("pinned-90s/Preamp.h")
+          s=p.read_text()
+          assert s.count("gainABright=220e-12")==1
+          p.write_text(s.replace("gainABright=220e-12","gainABright=0."))
+          p=Path("pinned-90s/velociraptor_90s_trial.cpp")
+          s=p.read_text()
+          assert s.count("gainABright==220e-12")==1
+          p.write_text(s.replace("gainABright==220e-12","gainABright==0."))
           PY
           g++ -std=c++17 -O3 -pthread pinned-production/velociraptor_regression.cpp -o "$RUNNER_TEMP/uhg_90s_baseline"
           for mode in quick modes isolation godzilla; do
@@ -42,7 +51,7 @@ jobs:
               echo "Godzilla: 60 non-Titan cases bit-identical; Titan intentionally revised"
             else
               diff -u "parity/$mode-production.csv" "parity/$mode-trial.csv"
-              echo "$mode: $(($(wc -l < "parity/$mode-trial.csv")-1)) bit-identical to isolated trim-7 reference"
+              echo "$mode: $(($(wc -l < "parity/$mode-trial.csv")-1)) bit-identical to isolated trim-7 / Bright Off reference"
             fi
           done
           g++ -std=c++17 -O3 -pthread velociraptor_90s_trial.cpp -o "$RUNNER_TEMP/uhg_90s_trim7"
@@ -51,7 +60,7 @@ jobs:
             "$RUNNER_TEMP/uhg_90s_trim7" native "$group" > "parity/native-$group-trim7.csv"
             "$RUNNER_TEMP/uhg_90s_approved" native "$group" > "parity/native-$group-approved.csv"
             diff -u "parity/native-$group-approved.csv" "parity/native-$group-trim7.csv"
-            echo "Velociraptor group $group: 30 identical native-response rows for both approved voicings"
+            echo "Velociraptor group $group: 30 identical response rows for both voicings with Bright Off"
           done
       - uses: actions/upload-artifact@v4
         if: always()
