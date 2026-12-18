@@ -51,7 +51,7 @@ struct VelociraptorCircuit {
  static constexpr double gainABright=120e-12, gangBStopper=100e3;
  double gainBBright=100e-12; // Modded 80s only; 90s lifts the second bright cap.
  static constexpr double gainTrack=1e6, coldStop=110e3, seriesAttenuation=100e3;
- static constexpr double boostLevel=.7, saturationTrim=.7, toneSlope=39000., trebleCap=560e-12;
+ static constexpr double boostLevel=.9, saturationTrim=.65, toneSlope=39000., trebleCap=560e-12;
  static constexpr double railFeed=10e3, railDrop=10e3, railFilter=50e-6;
  static constexpr double followerSeries=10e3, midPot=25e3, eqTermination=1e6, outputCap=3e-9;
  explicit VelociraptorCircuit(VelociraptorControls c) {
@@ -759,7 +759,7 @@ struct Preamp {
   }
   auto circuit=VelociraptorCircuit(c);
   auto& p=circuit.spec;const int recovery=p.count-1;
-  // Modded 80s: 2M audio rear trim fixed at 7 (~516.85k).
+  // Modded 80s: 2M audio rear trim fixed at 6.5 (~409.97k).
   if(c.voicing==VelociraptorVoicing::Modded80s)
    p.stages[recovery].rg=std::max(1.,2e6*audioPot(VelociraptorCircuit::saturationTrim));
   double early=0.,late=godzillaFollowerCurrent+stages[recovery].lastCurrent;

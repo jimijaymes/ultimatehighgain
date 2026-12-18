@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.70 — Velociraptor 80s recovery drive
+- Approved fixed Boost Level 9/10 (was 7) and fixed 2M audio saturation trim 6.5/10 (~409.97k, was 516.85k). Boost Level affects Boost On only; trim affects both. No changes to 90s, Godzilla, gain tracks, Bright, Smooth, power, master or solvers.
+- Local 88-case component trial: at 100mV peak, 1kHz, Gain 10, Boost On recovery fundamental rises 28.39 to 38.67Vrms; Gain 7 Boost Off THD falls 10.16% to 7.51%. Native 90s and Godzilla isolation regression retained. Windows VST3 and listening verification pending.
+
 ## 0.4.69 — Velociraptor common gain and Bright switch
 - Promote approved common-gang trial variant 4 for both Modded 80s and 90s: existing 1M 10%/20% audio tracks, Gain A switchable 120pF (default Off), Gain B 100k ground-lug resistor in both Boost states; retain native 90s boosted 10k return. 80s retains fixed 100pF Gain B cap, 90s has none.
 - 90s Boost Off now uses Gain A before cold clipper and Gain B before the intact 470k/470pF peaker and 470k recovery grid return. Boost On retains native positions. No compensated peaker or changes to other amplifiers, power amp, solver or master.

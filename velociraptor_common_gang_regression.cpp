@@ -22,9 +22,10 @@ struct Spectrum{
  double phase()const{return atan2(re[1],im[1])*180./3.141592653589793;}
  double harmonic(int k)const{return 100*hypot(re[k],im[k])/std::max(1e-30,hypot(re[1],im[1]));}
 };
-// Production counterpart of approved common-gang trial variant 4.
+// Production counterpart of approved common-gang trial variant 4, with v0.4.70 fixed 80s trims.
 void topology(){
  using Pot=VelociraptorCircuit::Pot;
+ if(VelociraptorCircuit::boostLevel!=.9||std::abs(2e6*audioPot(VelociraptorCircuit::saturationTrim)-409965.96010964666)>1e-6)throw std::runtime_error("Modded 80s fixed trims mismatch");
  for(int voice=0;voice<2;++voice)for(bool boost:{false,true})for(bool smooth:{false,true})
  for(bool bright:{false,true}){
   VelociraptorControls c{boost,smooth,voice?VelociraptorVoicing::Nineties:VelociraptorVoicing::Modded80s,false,bright};

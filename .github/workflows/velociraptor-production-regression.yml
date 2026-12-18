@@ -63,13 +63,23 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: 28e90528385bd2adba64b0ff091f2ad7b4786d51
+          ref: 37f0445c91ec53f75cd61d7589eb5eda79526a0f
           path: approved-trial
-      - name: Verify production equals approved variant 4
+      - name: Verify 90s unchanged and 80s equals isolated approved trim changes
         run: |
           set -euo pipefail
           g++ -std=c++17 -O3 -pthread velociraptor_common_gang_regression.cpp -o "$RUNNER_TEMP/uhg_common_prod"
-          g++ -std=c++17 -O3 -pthread approved-trial/velociraptor_common_gang_audit.cpp -o "$RUNNER_TEMP/uhg_common_approved"
+          if [ "${{ matrix.voice }}" = 0 ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+          p=Path("approved-trial/Preamp.h")
+          s=p.read_text()
+          old="boostLevel=.7, saturationTrim=.7,"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,"boostLevel=.9, saturationTrim=.65,"))
+          PY
+          fi
+          g++ -std=c++17 -O3 -pthread approved-trial/velociraptor_common_gang_regression.cpp -o "$RUNNER_TEMP/uhg_common_approved"
           for smooth in 0 1; do
             for bright in 0 1; do
               args=(${{ matrix.voice }} 4 ${{ matrix.boost }} "$smooth" "$bright" 1 10 quick)
