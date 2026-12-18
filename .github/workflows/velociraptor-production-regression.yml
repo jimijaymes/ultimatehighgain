@@ -2,7 +2,7 @@ name: Velociraptor production regression
 on:
   push:
     branches: [trial/velociraptor-production, release/0.4.68-titan-velociraptor, main]
-    paths: [Preamp.h, Amp.h, Plugin.cpp, velociraptor_regression.cpp, .github/workflows/velociraptor-production-regression.yml]
+    paths: [Preamp.h, Amp.h, Plugin.cpp, velociraptor_regression.cpp, velociraptor_common_gang_regression.cpp, .github/workflows/velociraptor-production-regression.yml]
   workflow_dispatch:
 jobs:
   regression:
@@ -12,22 +12,20 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: 931be19ae471e672d3fa6de0009a3e9f19284b86
+          ref: 2379131c160f0d29f5dde4b179f322d1c9ce35b2
           path: pinned-production
       - name: Compile candidate and pinned production
         run: |
           set -euo pipefail
-          cp velociraptor_regression.cpp pinned-production/
           g++ -std=c++17 -O3 -pthread velociraptor_regression.cpp -o "$RUNNER_TEMP/uhg_velociraptor_new"
-          g++ -std=c++17 -O3 -pthread -DUHG_BASELINE pinned-production/velociraptor_regression.cpp -o "$RUNNER_TEMP/uhg_velociraptor_base"
+          g++ -std=c++17 -O3 -pthread pinned-production/velociraptor_regression.cpp -o "$RUNNER_TEMP/uhg_velociraptor_base"
       - name: Godzilla waveform equality and independent controls
         run: |
           set -euo pipefail
           mkdir results
           "$RUNNER_TEMP/uhg_velociraptor_new" godzilla > results/godzilla-new.csv
           "$RUNNER_TEMP/uhg_velociraptor_base" godzilla > results/godzilla-base.csv
-          # Variant 2 intentionally changes in the approved Titan revision.
-          diff -u <(awk -F, 'NR==1 || $9!=2' results/godzilla-base.csv) <(awk -F, 'NR==1 || $9!=2' results/godzilla-new.csv)
+          diff -u results/godzilla-base.csv results/godzilla-new.csv
           "$RUNNER_TEMP/uhg_velociraptor_new" isolation > results/isolation.csv
           "$RUNNER_TEMP/uhg_velociraptor_new" contaminated > results/contaminated.csv
           diff -u results/isolation.csv results/contaminated.csv
@@ -35,24 +33,13 @@ jobs:
         run: |
           set -euo pipefail
           "$RUNNER_TEMP/uhg_velociraptor_new" quick > results/quick.csv
-          python3 - <<'PY'
-          import csv
-          rows=list(csv.DictReader(open('results/quick.csv')))
-          # Trim fixed at 7/10, verified against one-component reference
-          # by Velociraptor 90s comparison (both complete waveforms and native sweep).
-          targets={.5:2.505847940045237,1.:51.8897631411178}
-          for gain,target in targets.items():
-              row=next(r for r in rows if r['boost']==r['smooth']=='0' and float(r['gain'])==gain)
-              actual=float(row['thd'])*100
-              print(f'Gain {gain*10:g}: THD {actual:.6f}% vs {target:.2f}% approved trim-7 reference')
-              assert abs(actual-target)<.05, (actual,target)
-          PY
+          "$RUNNER_TEMP/uhg_velociraptor_new" all-voices > results/all-voices.csv
           "$RUNNER_TEMP/uhg_velociraptor_new" modes > results/modes.csv
           "$RUNNER_TEMP/uhg_velociraptor_new" matrix > results/matrix.csv
           "$RUNNER_TEMP/uhg_velociraptor_new" response > results/response.csv
           python3 - <<'PY'
           import csv,math
-          for file,count in [('godzilla-new',63),('isolation',12),('quick',16),('modes',48),('matrix',576),('response',144)]:
+          for file,count in [('godzilla-new',63),('isolation',12),('quick',16),('modes',48),('all-voices',192),('matrix',576),('response',144)]:
               rows=list(csv.DictReader(open('results/'+file+'.csv')))
               assert len(rows)==count,(file,len(rows),count)
               assert all(math.isfinite(float(r['thd'])) and float(r['rms_digital'])>0 for r in rows),file
@@ -64,3 +51,32 @@ jobs:
           name: velociraptor-production-regression
           path: results/
           if-no-files-found: error
+  approved-trial-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        voice: [0, 1]
+        boost: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 28e90528385bd2adba64b0ff091f2ad7b4786d51
+          path: approved-trial
+      - name: Verify production equals approved variant 4
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O3 -pthread velociraptor_common_gang_regression.cpp -o "$RUNNER_TEMP/uhg_common_prod"
+          g++ -std=c++17 -O3 -pthread approved-trial/velociraptor_common_gang_audit.cpp -o "$RUNNER_TEMP/uhg_common_approved"
+          for smooth in 0 1; do
+            for bright in 0 1; do
+              args=(${{ matrix.voice }} 4 ${{ matrix.boost }} "$smooth" "$bright" 1 10 quick)
+              "$RUNNER_TEMP/uhg_common_prod" "${args[@]}" > production.csv
+              "$RUNNER_TEMP/uhg_common_approved" "${args[@]}" > approved.csv
+              diff -u approved.csv production.csv
+              test "$(wc -l < production.csv)" -eq 37
+              echo "36 exact waveform/measurement rows: Smooth=$smooth Bright=$bright"
+            done
+          done

@@ -40,14 +40,15 @@ enum class VelociraptorVoicing { Modded80s, Nineties };
 struct VelociraptorControls {
  bool boost=false, smooth=false;
  VelociraptorVoicing voicing=VelociraptorVoicing::Modded80s;
- bool comparisonBrightOff=false; // diagnostic only: do not alter the original listening voicing
+ bool comparisonBrightOff=false; // diagnostic only: lift both caps
+ bool bright=false; // production switch on physical Gain A
 };
 struct VelociraptorCircuit {
  PreampSpec spec;
  enum class Pot { None, GainA, GainB, BoostLevel };
  struct Node { Pot pot=Pot::None; bool peakerAfterPot=false; double series=0.,inputShunt=0.,wiperShunt=0.,postInputSeries=0.; };
  std::array<Node,5> nodes{};
- static constexpr double gainABright=220e-12;
+ static constexpr double gainABright=120e-12, gangBStopper=100e3;
  double gainBBright=100e-12; // Modded 80s only; 90s lifts the second bright cap.
  static constexpr double gainTrack=1e6, coldStop=110e3, seriesAttenuation=100e3;
  static constexpr double boostLevel=.7, saturationTrim=.7, toneSlope=39000., trebleCap=560e-12;
@@ -94,10 +95,19 @@ struct VelociraptorCircuit {
     nodes[2]={Pot::GainB,false,0.,1./1e6,0.,0.}; // R8 after C6
    }else{
     spec={{first,cold,recovery,{},{}},3,0,33e3,470e-12,220e-9,22e-9,0.};
-    nodes[1]={Pot::GainB,false,0.,1./1e6,0.,220e3};
+    nodes[1]={Pot::GainA,false,0.,1./1e6,0.,220e3};
+    // Gain B is a conventional 1M divider ahead of the intact native rear peaker.
+    nodes[2]={Pot::GainB,true,0.,0.,0.};
    }
 
   }
+  // Lift Gain B's ground lug in both voices and both Boost states.
+  // The native 90s boosted 10k return remains in series.
+  for(int i=0;i<spec.count;++i)if(nodes[i].pot==Pot::GainB)
+   spec.stages[i].potBottomFixed+=gangBStopper;
+ }
+ double brightCap(int i,const VelociraptorControls& c)const {
+  return c.comparisonBrightOff?0.:nodes[i].pot==Pot::GainA?(c.bright?gainABright:0.):nodes[i].pot==Pot::GainB?gainBBright:0.;
  }
 };
 // Marshall values are reference-based; other configurations are provisional engineering seeds, not schematic transcriptions.
@@ -760,7 +770,7 @@ struct Preamp {
    const auto& n=circuit.nodes[i];using Pot=VelociraptorCircuit::Pot;
    // The same knob drives actual 1M 10% and 20% tracks; no second UI gain or digital pad.
    const double pos=n.pot==Pot::GainA?audioPot(gain):n.pot==Pot::GainB?ac50AudioPot(gain):n.pot==Pot::BoostLevel?VelociraptorCircuit::boostLevel:1.;
-   const double bright=c.comparisonBrightOff?0.:n.pot==Pot::GainA?VelociraptorCircuit::gainABright:n.pot==Pot::GainB?circuit.gainBBright:0.;
+   const double bright=circuit.brightCap(i,c);
    const double source=(i?stages[i-1].plateSource(p.stages[i-1]):0.)+n.series;
    v=stages[i].process(v,i<recovery?godzillaRail:godzillaDriverRail,dt,p.stages[i],pos,bright,n.pot!=Pot::None,eco,1.,false,false,VelociraptorCircuit::gainTrack,-1,-1,false,false,true,source,0.,true,n.peakerAfterPot,n.wiperShunt,n.inputShunt,n.postInputSeries);
   }

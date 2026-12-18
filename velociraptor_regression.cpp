@@ -34,9 +34,10 @@ void topology(){
  if(std::abs(audioPot(.5)-.1)>1e-12||std::abs(ac50AudioPot(.5)-.2)>1e-12)throw std::runtime_error("Ganged taper mismatch");
 }
 #endif
-template<class E> void measure(bool velo,bool boost,bool smooth,double gain,double input,int hz,int path,bool modern,int cpu,bool contaminated=false,int variant=0){
+template<class E> void measure(bool velo,bool boost,bool smooth,double gain,double input,int hz,int path,bool modern,int cpu,bool contaminated=false,int variant=0,int voice=0,bool bright=false){
  E e;config(e.controls,velo,boost,smooth,gain,modern,cpu);
 #ifndef UHG_BASELINE
+ if(velo){e.controls.velociraptor.voicing=voice?VelociraptorVoicing::Nineties:VelociraptorVoicing::Modded80s;e.controls.velociraptor.bright=bright;}
  if(contaminated){e.controls.joseAdd=false;e.controls.joseBias=ColdBias::Soldano;e.controls.joseEra=JoseEra::Zener20;
   e.controls.joseStageMode=3;e.controls.joseExtraStage=false;e.controls.joseGain2=.17;e.controls.kongBright2=5;e.controls.brightMode=5;
   e.controls.kongTrim=.99;e.controls.kongBoostLevel=.01;e.controls.kongSmooth=3;e.controls.kongTight=true;e.controls.kongTitan=true;e.controls.kongLowHT=true;e.controls.kongCrunch=true;e.controls.kongHybrid=true;e.controls.midBoost=2;e.controls.eqShift=true;}
@@ -66,9 +67,9 @@ template<class E> void measure(bool velo,bool boost,bool smooth,double gain,doub
  std::cout<<','<<hash<<'\n';
  if(!(rms>0.)||!std::isfinite(reported))throw std::runtime_error("Silent or invalid output");
 }
-void run(bool velo,bool boost,bool smooth,double g,double input,int hz,int path,bool modern,int cpu,bool dirty=false,int variant=0){
- if(cpu==2)measure<LightEngine>(velo,boost,smooth,g,input,hz,path,modern,cpu,dirty,variant);
- else measure<Engine>(velo,boost,smooth,g,input,hz,path,modern,cpu,dirty,variant);
+void run(bool velo,bool boost,bool smooth,double g,double input,int hz,int path,bool modern,int cpu,bool dirty=false,int variant=0,int voice=0,bool bright=false){
+ if(cpu==2)measure<LightEngine>(velo,boost,smooth,g,input,hz,path,modern,cpu,dirty,variant,voice,bright);
+ else measure<Engine>(velo,boost,smooth,g,input,hz,path,modern,cpu,dirty,variant,voice,bright);
 }
 int main(int argc,char** argv){
  try {
@@ -81,6 +82,7 @@ int main(int argc,char** argv){
  if(mode=="quick"){for(bool boost:{false,true})for(bool smooth:{false,true})for(double g:{.2,.5,.7,1.})run(velo,boost,smooth,g,.1,1000,0,false,0);}
  else if(mode=="godzilla"){for(bool boost:{false,true})for(bool smooth:{false,true})for(int cpu:{0,1,2,3})for(int path:{0,1,2})run(false,boost,smooth,.7,.1,1000,path,true,cpu);
   for(int variant=1;variant<=5;++variant)for(int path:{0,1,2})run(false,true,true,.7,.1,1000,path,true,0,false,variant);}
+ else if(mode=="all-voices"){for(int voice:{0,1})for(bool bright:{false,true})for(bool boost:{false,true})for(bool smooth:{false,true})for(int cpu:{0,1,2,3})for(int path:{0,1,2})run(true,boost,smooth,.7,.1,1000,path,true,cpu,false,voice*2+bright,voice,bright);}
  else if(mode=="modes"){for(bool boost:{false,true})for(bool smooth:{false,true})for(int cpu:{0,1,2,3})for(int path:{0,1,2})run(true,boost,smooth,.7,.1,1000,path,true,cpu);}
  else if(mode=="isolation"||mode=="contaminated"){for(bool boost:{false,true})for(bool smooth:{false,true})for(int path:{0,1,2})run(true,boost,smooth,.7,.1,1000,path,true,0,mode=="contaminated");}
  else if(mode=="matrix"){for(bool boost:{false,true})for(bool smooth:{false,true})for(double g:{.1,.2,.4,.5,.6,.7,.8,1.})for(double x:{.001,.1,.25})for(int hz:{100,1000,4000})for(int path:{0,1})run(true,boost,smooth,g,x,hz,path,true,0);}

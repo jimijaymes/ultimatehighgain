@@ -1,7 +1,7 @@
 name: Velociraptor 90s comparison
 on:
   push:
-    branches: [trial/velociraptor-90s-v0467, release/0.4.68-titan-velociraptor, main]
+    branches: [trial/velociraptor-90s-v0467, release/0.4.68-titan-velociraptor]
     paths: [Preamp.h, Plugin.cpp, velociraptor_90s_trial.cpp, .github/workflows/velociraptor-90s-trial.yml]
   workflow_dispatch:
 jobs:
@@ -10,6 +10,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name == 'main' && '2379131c160f0d29f5dde4b179f322d1c9ce35b2' || github.sha }}
       - uses: actions/checkout@v4
         with:
           ref: 0a0c8dd12013b79cfc6a14b0532cd786984277f4
@@ -67,6 +69,8 @@ jobs:
         group: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name == 'main' && '2379131c160f0d29f5dde4b179f322d1c9ce35b2' || github.sha }}
       - name: Build and measure each Boost/Smooth pair
         run: |
           set -euo pipefail

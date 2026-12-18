@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.69 — Velociraptor common gain and Bright switch
+- Promote approved common-gang trial variant 4 for both Modded 80s and 90s: existing 1M 10%/20% audio tracks, Gain A switchable 120pF (default Off), Gain B 100k ground-lug resistor in both Boost states; retain native 90s boosted 10k return. 80s retains fixed 100pF Gain B cap, 90s has none.
+- 90s Boost Off now uses Gain A before cold clipper and Gain B before the intact 470k/470pF peaker and 470k recovery grid return. Boost On retains native positions. No compensated peaker or changes to other amplifiers, power amp, solver or master.
+- Add visible Velociraptor-only Bright control and regression parity against approved diagnostic variant; Windows VST3 and listening verification pending.
+
 ## 0.4.68 — Velociraptor 90s and modern Titan
 - Promote the independent VH100R-inspired 90s voicing alongside Modded 80s. Single Boost, two Smooth settings, ganged Drive/Gain; corrected input shunt/series ordering and 68k cold/boost stoppers, no second bright cap or rear saturation trim in 90s.
 - Fix Modded 80s rear 2M audio trim at 7/10 (516.85k effective); retain its established circuit and controls.
