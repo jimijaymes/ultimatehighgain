@@ -23,6 +23,7 @@ void checkTopology(){
   VelociraptorCircuit a({b,sm}),n({b,sm,VelociraptorVoicing::Nineties});
   int cold=b?2:1,last=n.spec.count-1;
   auto need=[](bool good){if(!good)throw std::runtime_error("Topology constraint failed");};
+  need(a.gainBBright==100e-12&&n.gainBBright==0.&&VelociraptorCircuit::gainABright==220e-12);
   need(a.spec.count==n.spec.count&&n.spec.count==(b?4:3));
   for(int i=0;i<n.spec.count;++i)need(a.nodes[i].pot==n.nodes[i].pot&&(i==0||a.spec.stages[i].plateC==n.spec.stages[i].plateC));
   need(n.nodes[1].pot==Pot::GainA&&n.nodes[2].pot==Pot::GainB&&(!b||n.nodes[3].pot==Pot::BoostLevel));
@@ -112,6 +113,16 @@ int main(int argc,char** argv){
    return 0;
   }
   header();
+  if(mode=="native"){
+   // Actual listening voicing: Gain A bright remains connected; Gain B is
+   // lifted in 90s only. The no-bright reference cannot expose this change.
+   for(bool v:{false,true})for(double g:{.2,.6,1.}){
+    Case c{v,b,sm,g,.4,false};
+    for(int hz:{100,1000,4000,8000})emit(c,"native_response",.001,hz,measure(c,.001,hz));
+    emit(c,"native_bright",.1,1000,measure(c,.1,1000));
+   }
+   return 0;
+  }
   if(mode=="quick"){
    for(bool v:{false,true})for(double g:{.2,.6,1.})for(int hz:{100,1000,4000})emit({v,b,sm,g},"response",.001,hz,measure({v,b,sm,g},.001,hz));
    for(bool v:{false,true})for(double g:{.2,.6,1.})emit({v,b,sm,g},"drive",.1,1000,measure({v,b,sm,g},.1,1000));

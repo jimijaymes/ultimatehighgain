@@ -46,15 +46,19 @@ jobs:
           g++ -std=c++17 -O3 -pthread velociraptor_90s_trial.cpp -o "$RUNNER_TEMP/uhg_velociraptor_90s"
           mkdir results
           "$RUNNER_TEMP/uhg_velociraptor_90s" matrix ${{ matrix.group }} > "results/matrix-${{ matrix.group }}.csv"
+          "$RUNNER_TEMP/uhg_velociraptor_90s" native ${{ matrix.group }} > "results/native-${{ matrix.group }}.csv"
           "$RUNNER_TEMP/uhg_velociraptor_90s" recovery ${{ matrix.group }} > "results/recovery-${{ matrix.group }}.csv"
           python3 - <<'PY'
           import csv,glob,math
           m=list(csv.DictReader(open(glob.glob('results/matrix-*.csv')[0])))
           r=list(csv.DictReader(open(glob.glob('results/recovery-*.csv')[0])))
+          n=list(csv.DictReader(open(glob.glob('results/native-*.csv')[0])))
+          assert len(n)==30, len(n)
+          assert all(row['bright_off']=='0' for row in n)
           assert len(m)==174, len(m)
           assert len(r)==12, len(r)
-          assert all(all(math.isfinite(float(v)) for k,v in row.items() if k not in ('voice','test')) for row in m+r)
-          print(f'{len(m)} measurement rows; {len(r)} overload recovery rows; all finite')
+          assert all(all(math.isfinite(float(v)) for k,v in row.items() if k not in ('voice','test')) for row in m+r+n)
+          print(f'{len(m)} measurement rows; {len(n)} native-bright rows; {len(r)} overload recovery rows; all finite')
           for row in m:
               if row['test']=='drive' and float(row['input_peak_V'])==.1:
                   print(row['voice'], 'boost='+row['boost'], 'smooth='+row['smooth'], 'gain='+row['gain'], 'pre_Vrms='+row['pre_V_rms'], 'THD_pct='+row['pre_V_thd_or_imd4_pct'], 'speaker_Vrms='+row['speaker_V_rms'])
@@ -77,7 +81,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import csv, glob
-          for kind,expected in [('matrix',696),('recovery',48)]:
+          for kind,expected in [('matrix',696),('native',120),('recovery',48)]:
               rows=[r for f in sorted(glob.glob(f'results/{kind}-*.csv')) for r in csv.DictReader(open(f))]
               assert len(rows)==expected,(kind,len(rows),expected)
               with open(f'{kind}-all.csv','w') as f:
@@ -90,3 +94,4 @@ jobs:
           path: |
             matrix-all.csv
             recovery-all.csv
+            native-all.csv

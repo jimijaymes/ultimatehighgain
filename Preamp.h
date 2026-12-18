@@ -47,7 +47,8 @@ struct VelociraptorCircuit {
  enum class Pot { None, GainA, GainB, BoostLevel };
  struct Node { Pot pot=Pot::None; bool peakerAfterPot=false; double series=0.,inputShunt=0.,wiperShunt=0.; };
  std::array<Node,5> nodes{};
- static constexpr double gainABright=220e-12, gainBBright=100e-12;
+ static constexpr double gainABright=220e-12;
+ double gainBBright=100e-12; // Modded 80s only; 90s lifts the second bright cap.
  static constexpr double gainTrack=1e6, coldStop=110e3, seriesAttenuation=100e3;
  static constexpr double boostLevel=.7, saturationTrim=.5, toneSlope=39000., trebleCap=560e-12;
  static constexpr double railFeed=10e3, railDrop=10e3, railFilter=50e-6;
@@ -75,6 +76,7 @@ struct VelociraptorCircuit {
   // Isolated user-approved 90s trial values. This remains a Velociraptor
   // architecture, not a full VH100R circuit transcription or a Godzilla overlay.
   if(c.voicing==VelociraptorVoicing::Nineties){
+   gainBBright=0.;
    auto& initial=spec.stages[0];initial.rp=100e3;initial.rk=2700.;initial.ck=680e-9;
    initial.stopR=68e3;initial.plateC=47e-12;
    // StageSpec.cc is the coupling INTO its destination triode: the first
@@ -751,7 +753,7 @@ struct Preamp {
    const auto& n=circuit.nodes[i];using Pot=VelociraptorCircuit::Pot;
    // The same knob drives actual 1M 10% and 20% tracks; no second UI gain or digital pad.
    const double pos=n.pot==Pot::GainA?audioPot(gain):n.pot==Pot::GainB?ac50AudioPot(gain):n.pot==Pot::BoostLevel?VelociraptorCircuit::boostLevel:1.;
-   const double bright=c.comparisonBrightOff?0.:n.pot==Pot::GainA?VelociraptorCircuit::gainABright:n.pot==Pot::GainB?VelociraptorCircuit::gainBBright:0.;
+   const double bright=c.comparisonBrightOff?0.:n.pot==Pot::GainA?VelociraptorCircuit::gainABright:n.pot==Pot::GainB?circuit.gainBBright:0.;
    const double source=(i?stages[i-1].plateSource(p.stages[i-1]):0.)+n.series;
    v=stages[i].process(v,i<recovery?godzillaRail:godzillaDriverRail,dt,p.stages[i],pos,bright,n.pot!=Pot::None,eco,1.,false,false,VelociraptorCircuit::gainTrack,-1,-1,false,false,true,source,0.,true,n.peakerAfterPot,n.wiperShunt,n.inputShunt);
   }

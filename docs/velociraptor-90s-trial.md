@@ -13,7 +13,7 @@ Reference reviewed: Laney VH100R overdrive/output sheet, drawing 2385 / 9079_4, 
 - No pre-cold peaking capacitor in 90s, including Boost On. Preserve switched resistive attenuation rather than bypassing it. Put the 470k/470pF peaker and 470k shunt at the post-cold recovery input. Shunt is at the pot input for peaker-before-pot, otherwise parallel with the grid return. This is the deliberate routing difference from Modded 80s, which relocates the second peaker under certain switches.
 - Smooth Off/On retains production 500pF cold and 470pF boost-stage snubbers, plus 470pF recovery snubber when Smooth On; 47pF first plate cap is intrinsic to 90s only.
 - 33k slope, 470pF treble, 220nF bass, 22nF mid. Preserve the Velociraptor rail dropper, reactive load, physical master, pot tapers, shared solver and British Gold power amp. No added Tight mode because the approved production architecture has a fixed Feel load.
-- Normal listening uses the existing 220pF/100pF bright caps for both voices. Diagnostic comparison explicitly lifts both, with an additional native-bright row.
+- Normal listening retains the 220pF Gain A cap for both voices; Gain B is 100pF in Modded 80s and disconnected (0pF) in 90s in every Boost/Smooth state. The ganged pot tracks and post-cold peaker are unchanged. Diagnostic comparison explicitly lifts both caps, with native-bright drive rows and a separate native-response sweep at gains 2, 6 and 10 (100Hz, 1kHz, 4kHz, 8kHz).
 - Separate experimental plugin ID Ev90 and trial label avoid overwriting v0.4.67 production.
 
 ## Test setup
