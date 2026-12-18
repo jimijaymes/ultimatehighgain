@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.68 — Velociraptor 90s and modern Titan
+- Promote the independent VH100R-inspired 90s voicing alongside Modded 80s. Single Boost, two Smooth settings, ganged Drive/Gain; corrected input shunt/series ordering and 68k cold/boost stoppers, no second bright cap or rear saturation trim in 90s.
+- Fix Modded 80s rear 2M audio trim at 7/10 (516.85k effective); retain its established circuit and controls.
+- Revised Titan only: 220k early shunt (was 100k), 220nF tone-stack bass cap (was 22nF), 470pF minimum recovery plate snubber (Smooth III retains 1nF). Preserve other Godzilla voicings and shared solvers.
+- Production plugin identity is version-specific; add pinned waveform parity and native listening-response validation.
+
 ## 0.4.67 — British Gold Velociraptor
 - Restore the approved Modded 80s Velociraptor as an independent circuit architecture with existing shared triode, passive-network, supply and loaded-follower solvers. Ganged 1M 10%/20% gain pots, 220pF/100pF bright caps, single early boost, two Smooth settings, 110k cold stopper and 100k series attenuation. Preserve British Gold linked power and physical master. The proposed 90s circuit remains an isolated future trial.
 - Reconcile the v0.4.66 rectifier UI and correct choice-table indexing so Velociraptor Boost and Smooth attach to their own parameters; no Godzilla DSP values changed.

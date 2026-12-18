@@ -1,7 +1,7 @@
 name: Velociraptor production regression
 on:
   push:
-    branches: [trial/velociraptor-production, main]
+    branches: [trial/velociraptor-production, release/0.4.68-titan-velociraptor, main]
     paths: [Preamp.h, Amp.h, Plugin.cpp, velociraptor_regression.cpp, .github/workflows/velociraptor-production-regression.yml]
   workflow_dispatch:
 jobs:
@@ -26,7 +26,8 @@ jobs:
           mkdir results
           "$RUNNER_TEMP/uhg_velociraptor_new" godzilla > results/godzilla-new.csv
           "$RUNNER_TEMP/uhg_velociraptor_base" godzilla > results/godzilla-base.csv
-          diff -u results/godzilla-base.csv results/godzilla-new.csv
+          # Variant 2 intentionally changes in the approved Titan revision.
+          diff -u <(awk -F, 'NR==1 || $9!=2' results/godzilla-base.csv) <(awk -F, 'NR==1 || $9!=2' results/godzilla-new.csv)
           "$RUNNER_TEMP/uhg_velociraptor_new" isolation > results/isolation.csv
           "$RUNNER_TEMP/uhg_velociraptor_new" contaminated > results/contaminated.csv
           diff -u results/isolation.csv results/contaminated.csv
@@ -37,12 +38,13 @@ jobs:
           python3 - <<'PY'
           import csv
           rows=list(csv.DictReader(open('results/quick.csv')))
-          # Prior listening trial reported rounded THD at 100mV peak, 1kHz.
-          targets={.5:1.42,1.:48.41}
+          # Trim fixed at 7/10, verified against one-component reference
+          # by Velociraptor 90s comparison (both complete waveforms and native sweep).
+          targets={.5:2.505847940045237,1.:51.8897631411178}
           for gain,target in targets.items():
               row=next(r for r in rows if r['boost']==r['smooth']=='0' and float(r['gain'])==gain)
               actual=float(row['thd'])*100
-              print(f'Gain {gain*10:g}: THD {actual:.6f}% vs {target:.2f}% prior report')
+              print(f'Gain {gain*10:g}: THD {actual:.6f}% vs {target:.2f}% approved trim-7 reference')
               assert abs(actual-target)<.05, (actual,target)
           PY
           "$RUNNER_TEMP/uhg_velociraptor_new" modes > results/modes.csv
