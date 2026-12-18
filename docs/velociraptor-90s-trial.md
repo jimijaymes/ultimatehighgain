@@ -1,7 +1,7 @@
-# Velociraptor 90s comparison (isolated trial)
+# Velociraptor 90s comparison (validated trial record)
 
 Base: verified production v0.4.67, merge 0a0c8dd12013b79cfc6a14b0532cd786984277f4.
-Scope: issue #21, revised Boost Off/On only. Do not promote without listening and approval.
+Scope: issue #21, revised Boost Off/On only. User approved promotion of both Velociraptor voicings and the revised Titan on 19 December 2026.
 
 Reference reviewed: Laney VH100R overdrive/output sheet, drawing 2385 / 9079_4, 26 April 1995, in https://el34world.com/charts/Schematics/Files/Laney/Laney_vh100.pdf#page=4 ; VH100R operating instructions block diagram page 18. The original incorporates additional switching, drive/recovery stages and a dedicated output section. This is an inspired voicing using the agreed experimental component targets, not a claim of complete schematic transcription. A higher-resolution browser inspection subsequently verified the component values and relay routing described below.
 
@@ -13,7 +13,7 @@ Reference reviewed: Laney VH100R overdrive/output sheet, drawing 2385 / 9079_4, 
 - Boost triode V1B 100k/2.7k/680nF, 68k stopper; V2A 100k/10k, 68k stopper, no cathode bypass. V2B 100k/820R, no cathode bypass; C9 22nF, R12/C10 470k/470pF, R13 470k grid return. Remove inherited 200k saturation-trim load, 100k rear series pad and rear pot. No pre-cold peaking capacitors.
 - Keep existing Smooth plate-snubber settings (500pF cold, 470pF boost; recovery adds 470pF with Smooth On) as intentional Velociraptor mods, not stock VH100R. Retain 33k slope, 470pF treble, 220nF bass, 22nF mid; common tone stack/master and linked power configuration remain unchanged (including original pot values/tapers, which are not an exact Laney transcription).
 - Listening bright: 220pF Drive A only, active with Boost On; Gain B remains disconnected. Modded 80s retains both caps. Diagnostic comparison explicitly lifts both caps, with native-bright drive rows and native-response sweeps.
-- Separate experimental plugin ID Ev90 and trial label avoid overwriting production. No production promotion.
+- Historical trial used experimental plugin ID Ev90; release 0.4.68 uses its own production identity.
 
 ## Test setup
 

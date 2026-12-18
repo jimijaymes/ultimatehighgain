@@ -1,7 +1,7 @@
 name: Velociraptor 90s comparison
 on:
   push:
-    branches: [trial/velociraptor-90s-v0467]
+    branches: [trial/velociraptor-90s-v0467, release/0.4.68-titan-velociraptor, main]
     paths: [Preamp.h, Plugin.cpp, velociraptor_90s_trial.cpp, .github/workflows/velociraptor-90s-trial.yml]
   workflow_dispatch:
 jobs:
@@ -16,7 +16,7 @@ jobs:
           path: pinned-production
       - uses: actions/checkout@v4
         with:
-          ref: fd3035ff56366b5c179720645e972ace0e14097a
+          ref: ebdaf229be6b7b909d40cce45373f4123a69b402
           path: pinned-90s
       - name: Verify intentional trim change against a one-value production reference
         run: |
@@ -36,16 +36,22 @@ jobs:
           for mode in quick modes isolation godzilla; do
             "$RUNNER_TEMP/uhg_90s_parity" "$mode" > "parity/$mode-trial.csv"
             "$RUNNER_TEMP/uhg_90s_baseline" "$mode" > "parity/$mode-production.csv"
-            diff -u "parity/$mode-production.csv" "parity/$mode-trial.csv"
-            echo "$mode: $(($(wc -l < "parity/$mode-trial.csv")-1)) bit-identical to isolated trim-7 reference"
+            if [ "$mode" = godzilla ]; then
+              # Variant 2 is the explicitly revised Titan; all other Godzilla waveforms must be exact.
+              diff -u <(awk -F, 'NR==1 || $9!=2' "parity/$mode-production.csv") <(awk -F, 'NR==1 || $9!=2' "parity/$mode-trial.csv")
+              echo "Godzilla: 60 non-Titan cases bit-identical; Titan intentionally revised"
+            else
+              diff -u "parity/$mode-production.csv" "parity/$mode-trial.csv"
+              echo "$mode: $(($(wc -l < "parity/$mode-trial.csv")-1)) bit-identical to isolated trim-7 reference"
+            fi
           done
           g++ -std=c++17 -O3 -pthread velociraptor_90s_trial.cpp -o "$RUNNER_TEMP/uhg_90s_trim7"
-          g++ -std=c++17 -O3 -pthread pinned-90s/velociraptor_90s_trial.cpp -o "$RUNNER_TEMP/uhg_90s_trim5"
+          g++ -std=c++17 -O3 -pthread pinned-90s/velociraptor_90s_trial.cpp -o "$RUNNER_TEMP/uhg_90s_approved"
           for group in 0 1 2 3; do
             "$RUNNER_TEMP/uhg_90s_trim7" native "$group" > "parity/native-$group-trim7.csv"
-            "$RUNNER_TEMP/uhg_90s_trim5" native "$group" > "parity/native-$group-trim5.csv"
-            diff -u <(grep '^90s,' "parity/native-$group-trim5.csv") <(grep '^90s,' "parity/native-$group-trim7.csv")
-            echo "90s group $group: 15 identical native-response metrics"
+            "$RUNNER_TEMP/uhg_90s_approved" native "$group" > "parity/native-$group-approved.csv"
+            diff -u "parity/native-$group-approved.csv" "parity/native-$group-trim7.csv"
+            echo "Velociraptor group $group: 30 identical native-response rows for both approved voicings"
           done
       - uses: actions/upload-artifact@v4
         if: always()
