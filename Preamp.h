@@ -114,7 +114,7 @@ struct VelociraptorCircuit {
 // Microraptor: independent fixed rear-gang circuit (approved trial 70).
 // Gain A is always before the optional warm stage; Gain B is always
 // between the cold stage and recovery. Off keeps the bypassed tube biased.
-struct MicroraptorControls { bool boost=false, smooth=false, bright=false; };
+struct MicroraptorControls { bool boost=false, smooth=false, bright=false, nineties=false; };
 struct MicroraptorCircuit {
  enum class Pot { None, GainA, GainB };
  struct Node { Pot pot=Pot::None; bool peakerAfterPot=false; double series=0.,inputShunt=0.,wiperShunt=0.,postInputSeries=0.; };
@@ -122,31 +122,32 @@ struct MicroraptorCircuit {
  std::array<Node,5> nodes{};
  StageSpec front{};
  Node frontNode{};
- static constexpr double gainABright=120e-12, gainBBright=100e-12;
+ static constexpr double gainABright=120e-12, toneBassCap=220e-9;
  static constexpr double gainTrack=1e6, gangBStopper=100e3;
  static constexpr double recoveryGridReturn=409965.96010964666;
  static constexpr double railFeed=10e3, railDrop=10e3, railFilter=50e-6;
  static constexpr double followerSeries=10e3, midPot=25e3, eqTermination=1e6, outputCap=3e-9;
  explicit MicroraptorCircuit(MicroraptorControls c){
   StageSpec first{330e3,3000.,1e-6,22e-9,1e6,1.,0.};first.stopR=56e3;
-  front={100e3,2700.,680e-9,4.7e-9,1e6,1.,220e-12};front.stopR=470e3;front.plateC=470e-12;front.seriesR=220e3;
-  frontNode={Pot::GainA,false,0.,1./220e3,1./10e6};
+  front={100e3,2700.,680e-9,4.7e-9,1e6,1.,220e-12};front.stopR=c.nineties?68e3:470e3;front.plateC=470e-12;front.seriesR=220e3;
+  // DPDT voicing: one pole changes the boost grid stopper, one the common front shunt.
+  frontNode={Pot::GainA,false,0.,1./(c.nineties?470e3:220e3),1./10e6};
   StageSpec cold{100e3,10000.,0.,22e-9,1e6,1.,600e-12};cold.stopR=110e3;cold.plateC=500e-12;cold.suppressImplicitColdPlate=true;cold.seriesR=470e3;
   StageSpec recovery{100e3,820.,1e-6,22e-9,recoveryGridReturn,1.,0.};recovery.seriesR=1.;recovery.plateC=c.smooth?470e-12:0.;recovery.potBottomFixed=gangBStopper;
   Node coldNode={Pot::None,true,0.,0.,0.};
   const Node rearNode={Pot::GainB,true,100e3,0.,0.};
   if(c.boost){
    coldNode.series=220e3;coldNode.inputShunt=1./470e3;
-   spec={{first,front,cold,recovery,{}},4,0,39000.,560e-12,22e-9,22e-9,0.};
+   spec={{first,front,cold,recovery,{}},4,0,39000.,560e-12,toneBassCap,22e-9,0.};
    nodes[1]=frontNode;nodes[2]=coldNode;nodes[3]=rearNode;
   }else{
    cold.cc=front.cc;
-   spec={{first,cold,recovery,{},{}},3,0,39000.,560e-12,22e-9,22e-9,0.};
+   spec={{first,cold,recovery,{},{}},3,0,39000.,560e-12,toneBassCap,22e-9,0.};
    nodes[1]=coldNode;nodes[2]=rearNode;
   }
  }
  double brightCap(int i,MicroraptorControls c)const{
-  return nodes[i].pot==Pot::GainA?(c.bright?gainABright:0.):nodes[i].pot==Pot::GainB?gainBBright:0.;
+  return nodes[i].pot==Pot::GainA&&c.bright?gainABright:0.; // No permanent rear bright cap in either voice.
  }
 };
 
