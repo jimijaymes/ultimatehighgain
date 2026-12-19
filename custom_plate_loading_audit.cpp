@@ -21,8 +21,7 @@ int main(int argc,char**argv){
    for(int h=1;h<=10&&h*freq<24000;++h){a[h]+=y*cos(h*ph);b[h]+=y*sin(h*ph);}
    if(model==0){auto& st=e.preamp.stages[3];auto supply=e.preampSupply();minp=std::min(minp,st.lastPlate);maxp=std::max(maxp,st.lastPlate);mink=std::min(mink,st.cath);maxk=std::max(maxk,st.cath);maxi=std::max(maxi,std::abs(st.lastCurrent));res=std::max(res,std::abs(marshallKoren(st.lastPlate-st.cath,st.gridHistory-st.cath)-st.lastCurrent));
 #ifdef UHG_COUPLED_PLATE_CANDIDATE
-   // From committed capacitor history and actual node, exact physical series current.
-   const double v=e.preamp.plateToneNode,cap=e.preamp.jose.cap,j=(st.lastPlate-cap-v)/10000.;kcl=std::max(kcl,std::abs((supply-st.lastPlate)/100000.-st.lastCurrent-j));
+   const double j=e.preamp.plateToneCurrent;kcl=std::max(kcl,std::abs((supply-st.lastPlate)/100000.-st.lastCurrent-j));
 #endif
    }}
   double elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
