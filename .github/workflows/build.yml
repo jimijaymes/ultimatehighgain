@@ -84,7 +84,7 @@ jobs:
             gh api --method POST "repos/$env:GITHUB_REPOSITORY/issues/1/comments" -f "body=Power diagnostics commit $env:GITHUB_SHA run $env:GITHUB_RUN_ID : $($rows.Count) rows, $($active.Count) active failures, $($known.Count) known AC30 failures ($($bad.Count) total). See workflow logs and artifact."
           }
       - name: Build DSP regression tests
-        run: cmake --build build --config Release --target uhg_test presence_test tube_test quick_test preamp_test jose_test extra_test architecture_test shared_test stock_test evh_test stability_test --parallel 4
+        run: cmake --build build --config Release --target uhg_test presence_test tube_test quick_test preamp_test jose_test extra_test architecture_test shared_test stock_test evh_test stability_test microraptor_regression --parallel 4
       - name: Run DSP regression tests
         continue-on-error: true
         run: ctest --test-dir build -C Release --output-on-failure -V
