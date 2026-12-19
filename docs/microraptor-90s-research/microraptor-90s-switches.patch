@@ -1,0 +1,186 @@
+--- a/Preamp.h
++++ b/Preamp.h
+@@ -114,6 +114,7 @@
+ // Microraptor: independent fixed rear-gang circuit (approved trial 70).
+ // Gain A is always before the optional warm stage; Gain B is always
+ // between the cold stage and recovery. Off keeps the bypassed tube biased.
++inline int microVoiceTrial=0;
+ struct MicroraptorControls { bool boost=false, smooth=false, bright=false; };
+ struct MicroraptorCircuit {
+  enum class Pot { None, GainA, GainB };
+@@ -122,6 +123,7 @@
+  std::array<Node,5> nodes{};
+  StageSpec front{};
+  Node frontNode{};
++ bool liftBright=false;
+  static constexpr double gainABright=120e-12, gainBBright=100e-12;
+  static constexpr double gainTrack=1e6, gangBStopper=100e3;
+  static constexpr double recoveryGridReturn=409965.96010964666;
+@@ -134,19 +136,162 @@
+   StageSpec cold{100e3,10000.,0.,22e-9,1e6,1.,600e-12};cold.stopR=110e3;cold.plateC=500e-12;cold.suppressImplicitColdPlate=true;cold.seriesR=470e3;
+   StageSpec recovery{100e3,820.,1e-6,22e-9,recoveryGridReturn,1.,0.};recovery.seriesR=1.;recovery.plateC=c.smooth?470e-12:0.;recovery.potBottomFixed=gangBStopper;
+   Node coldNode={Pot::None,true,0.,0.,0.};
+-  const Node rearNode={Pot::GainB,true,100e3,0.,0.};
++  Node rearNode={Pot::GainB,true,100e3,0.,0.};
++  double slope=39000., treble=560e-12, bass=22e-9, padSeries=220e3, padShunt=470e3;
++  const int v=microVoiceTrial;
++  liftBright=false;
++
++  // Each index maps to one or two independently switchable component networks.
++  auto doOp=[&](int op){
++   switch(op){
++    case 1:first.rp=100e3;break; // parallel plate load
++    case 2:recovery.ck=0.;break; // lift bypass cap
++    case 3:frontNode.inputShunt=1./1e6;break; // lift parallel load resistor
++    case 4:front.seriesR=1.;front.peakC=0.;break; // bypass front peaker
++    case 5:cold.seriesR=1.;cold.peakC=0.;break; // bypass cold peaker
++    case 6:recovery.seriesR=470e3;recovery.peakC=470e-12;break; // unshort rear peaker
++    case 7:rearNode.series=0.;break; // short rear series resistor
++    case 8:liftBright=true;break; // lift 100pF
++    case 9:front.cc=2.35e-9;break; // unshort second coupling cap
++    case 10:bass=220e-9;break; // parallel bass capacitor
++    case 11:padSeries=100e3;break; // bypass portion of pad series R
++    case 12:first.ck=680e-9;break;
++    case 13:first.rk=2700.;break;
++    case 14:first.plateC=47e-12;break;
++    case 15:recovery.rg=470e3;break;
++    case 16:front.stopR=68e3;break;
++    case 17:cold.stopR=68e3;break;
++    case 18:frontNode.inputShunt=1./470e3;break;
++    case 19:frontNode.inputShunt=1./680e3;break;
++    case 20:frontNode.inputShunt=1./2.2e6;break;
++    case 21:frontNode.inputShunt=1./3.3e6;break;
++    case 22:recovery.ck=330e-9;break;
++    case 23:recovery.ck=150e-9;break;
++    case 24:front.peakC=0.;break;
++    case 25:cold.peakC=0.;break;
++    case 26:frontNode.inputShunt=1./330e3;break;
++   }
++  };
++  if(v>=1&&v<=15)doOp(v);
++  switch(v){
++    case 16:doOp(1);doOp(2);break;
++    case 17:doOp(1);doOp(3);break;
++    case 18:doOp(1);doOp(4);break;
++    case 19:doOp(1);doOp(5);break;
++    case 20:doOp(1);doOp(6);break;
++    case 21:doOp(2);doOp(3);break;
++    case 22:doOp(2);doOp(5);break;
++    case 23:doOp(2);doOp(6);break;
++    case 24:doOp(5);doOp(6);break;
++    case 25:doOp(3);doOp(6);break;
++    case 26:doOp(1);doOp(11);break;
++    case 27:doOp(1);doOp(9);break;
++    case 28:doOp(3);doOp(4);break;
++    case 29:doOp(1);doOp(10);break;
++    case 30:doOp(2);doOp(10);break;
++    case 31:doOp(1);doOp(8);break;
++    case 32:doOp(1);doOp(7);break;
++    case 33:doOp(5);doOp(8);break;
++    case 34:doOp(2);doOp(8);break;
++    case 35:doOp(3);doOp(5);break;
++    case 36:doOp(5);doOp(10);break;
++    case 37:doOp(1);doOp(12);break;
++    case 38:doOp(1);doOp(14);break;
++    case 39:doOp(2);doOp(11);break;
++    case 40:doOp(1);doOp(2);doOp(3);break;
++    case 41:doOp(1);doOp(5);doOp(6);break;
++    case 42:doOp(1);doOp(2);doOp(6);break;
++    case 43:doOp(1);doOp(2);doOp(10);break;
++    case 44:doOp(1);doOp(2);doOp(11);break;
++    case 45:doOp(1);doOp(2);doOp(8);break;
++    case 46:doOp(1);doOp(2);doOp(4);break;
++    case 47:doOp(16);break;
++    case 48:doOp(17);break;
++    case 49:doOp(3);doOp(16);break;
++    case 50:doOp(2);doOp(16);break;
++    case 51:doOp(1);doOp(16);break;
++    case 52:doOp(5);doOp(16);break;
++    case 53:doOp(6);doOp(16);break;
++    case 54:doOp(16);doOp(17);break;
++    case 55:doOp(18);break;
++    case 56:doOp(19);break;
++    case 57:doOp(20);break;
++    case 58:doOp(21);break;
++    case 59:doOp(18);doOp(16);break;
++    case 60:doOp(19);doOp(16);break;
++    case 61:doOp(20);doOp(2);break;
++    case 62:doOp(20);doOp(6);break;
++    case 63:doOp(18);doOp(4);break;
++    case 64:doOp(19);doOp(4);break;
++    case 65:doOp(20);doOp(4);break;
++    case 66:doOp(3);doOp(22);break;
++    case 67:doOp(3);doOp(23);break;
++    case 68:doOp(1);doOp(20);break;
++    case 69:doOp(1);doOp(21);break;
++    case 70:doOp(20);doOp(16);break;
++    case 71:doOp(20);doOp(17);break;
++    case 72:doOp(3);doOp(17);break;
++    case 73:doOp(18);doOp(17);break;
++    case 74:doOp(19);doOp(17);break;
++    case 75:doOp(3);doOp(10);break;
++    case 76:doOp(19);doOp(10);break;
++    case 77:doOp(18);doOp(10);break;
++    case 78:doOp(16);doOp(10);break;
++    case 79:doOp(17);doOp(10);break;
++    case 80:doOp(3);doOp(8);break;
++    case 81:doOp(4);doOp(8);break;
++    case 82:doOp(16);doOp(8);break;
++    case 83:doOp(18);doOp(8);break;
++    case 84:doOp(19);doOp(8);break;
++    case 85:doOp(20);doOp(8);break;
++    case 86:doOp(24);doOp(8);break;
++    case 87:doOp(25);doOp(8);break;
++    case 88:doOp(26);doOp(8);break;
++    case 89:doOp(24);doOp(25);break;
++    case 91:doOp(24);doOp(16);break;
++    case 92:doOp(25);doOp(16);break;
++    case 93:doOp(24);doOp(3);break;
++    case 94:doOp(25);doOp(3);break;
++    case 95:doOp(24);break;
++    case 96:doOp(25);break;
++    case 97:doOp(3);doOp(8);doOp(16);break;
++    case 98:doOp(18);doOp(8);doOp(16);break;
++    case 99:doOp(4);doOp(8);doOp(16);break;
++    case 100:doOp(4);doOp(8);doOp(2);break;
++    case 101:doOp(3);doOp(8);doOp(25);break;
++    case 102:doOp(3);doOp(8);doOp(24);break;
++    case 103:doOp(8);front.stopR=33e3;break;
++    case 104:doOp(8);front.stopR=22e3;break;
++    case 105:doOp(8);front.stopR=100e3;break;
++    case 106:doOp(8);front.stopR=150e3;break;
++    case 107:doOp(8);padSeries=47e3;break;
++    case 108:doOp(8);padSeries=1.;break;
++    case 109:doOp(8);padSeries=100e3;break;
++    case 110:doOp(8);padShunt=1e6;break;
++    case 111:doOp(8);padShunt=2.2e6;break;
++    case 112:doOp(8);padSeries=1.;padShunt=1e6;break; // 3 poles
++
++    case 90: // full independently assembled rear-gang 90s reference, NOT a two-pole variant
++      first.rp=100e3;first.rk=2700.;first.ck=680e-9;first.stopR=68e3;first.plateC=47e-12;
++      front.cc=2.35e-9;front.stopR=68e3;front.seriesR=1.;front.peakC=0.;front.rg=1e12;
++      frontNode={Pot::GainA,false,0.,1./1e6,0.,220e3};
++      cold.stopR=68e3;cold.seriesR=1.;cold.peakC=0.;cold.rg=1e6;
++      recovery.ck=0.;recovery.rg=470e3;recovery.stopR=1.;recovery.seriesR=470e3;recovery.peakC=470e-12;rearNode.series=0.;
++      liftBright=true;slope=33e3;treble=470e-12;bass=220e-9;padSeries=100e3;padShunt=680e3;break;
++  }
++
+   if(c.boost){
+-   coldNode.series=220e3;coldNode.inputShunt=1./470e3;
+-   spec={{first,front,cold,recovery,{}},4,0,39000.,560e-12,22e-9,22e-9,0.};
++   coldNode.series=padSeries;coldNode.inputShunt=1./padShunt;
++   spec={{first,front,cold,recovery,{}},4,0,slope,treble,bass,22e-9,0.};
+    nodes[1]=frontNode;nodes[2]=coldNode;nodes[3]=rearNode;
+   }else{
+    cold.cc=front.cc;
+-   spec={{first,cold,recovery,{},{}},3,0,39000.,560e-12,22e-9,22e-9,0.};
++   spec={{first,cold,recovery,{},{}},3,0,slope,treble,bass,22e-9,0.};
+    nodes[1]=coldNode;nodes[2]=rearNode;
+   }
+  }
+  double brightCap(int i,MicroraptorControls c)const{
+-  return nodes[i].pot==Pot::GainA?(c.bright?gainABright:0.):nodes[i].pot==Pot::GainB?gainBBright:0.;
++  return nodes[i].pot==Pot::GainA?(c.bright?gainABright:0.):nodes[i].pot==Pot::GainB?(liftBright?0.:gainBBright):0.;
+  }
+ };
+ 
