@@ -1,4 +1,5 @@
 #pragma once
+#include <cstring>
 #include "Circuits.h"
 #include "SupplyNetwork.h"
 #include "JoseClip.h"
@@ -309,11 +310,11 @@ struct PreampStage { AuditAA aa;
  // Revised 12AX7 intrinsic capacitances; retain 0.7 pF grid stray and circuit-specific additions.
  const double cm=(s.gridC+1.6e-12+.7e-12+1.7e-12*(1.+av)+(rectoGain?20e-12:0.))/dt;
 
- return std::array<double,9>{bottom,cp,cb,zp,zb,zc,gstop,cm,1./bottom};
+ return std::array<double,9>{1./zb,cp,cb,zp,zb,zc,gstop,cm,1./bottom};
  };
  std::array<double,9> sc;
- if(stageOptTrial&2){if(!stageStaticReady||stageStaticKey!=staticKey){stageStaticValues=calcStatic();stageStaticKey=staticKey;stageStaticReady=true;}sc=stageStaticValues;}else sc=calcStatic();
- const double bottom=sc[0],cp=sc[1],cb=sc[2],zp=sc[3],zb=sc[4],zc=sc[5],gstop=sc[6],cm=sc[7];
+ if(stageOptTrial&2){if(!stageStaticReady||std::memcmp(stageStaticKey.data(),staticKey.data(),staticKey.size()*sizeof(double))!=0){stageStaticValues=calcStatic();stageStaticKey=staticKey;stageStaticReady=true;}sc=stageStaticValues;}else sc=calcStatic();
+ const double upperConductance=sc[0],cp=sc[1],cb=sc[2],zp=sc[3],zb=sc[4],zc=sc[5],gstop=sc[6],cm=sc[7];
  const double postHistory=peakerAfterPot?cp*peak*zp:0.;
  if(!init){coupling=in;peak=0;brightHistory=0;gridHistory=0;}
  // Backward-Euler companion for the capacitor across only one plate resistor.
@@ -366,7 +367,7 @@ struct PreampStage { AuditAA aa;
  const double shunt=inputShunt+(peaveyPot?1e-6:rectoStage==3?1./330000.:rectoGain?1./2200000.:0.);
  // Rectifier shunt belongs before the pot; eliminate that node first.
  const double upstream=1./(zc+(peakerAfterPot?0.:zp)+sourceR);
- const double upper=postInputSeries>0.?1./(zb+postInputSeries):1./zb;
+ const double upper=postInputSeries>0.?1./(zb+postInputSeries):upperConductance;
  // The extra resistor follows the shunt but precedes the pot and its
  // bright capacitor. Reduce that series branch with its history source.
  const double brightNorton=postInputSeries>0.?upper*zb*cb*brightHistory:cb*brightHistory;
@@ -383,7 +384,7 @@ struct PreampStage { AuditAA aa;
  const double wload=wp?gseries*(gshunt+gstop)/junction:gstop;
  const double gridload=wp?gstop*(gseries+gshunt)/junction:gstop;
  const double rhsPadW=rhsW+(mutual-gstop)*postHistory;
- const double dw=wfeed+1./bottom+wload+wiperShunt;
+ const double dw=wfeed+sc[8]+wload+wiperShunt;
  const double gg=extraGridLoad+(rectoStage==3||marshallStage==1?0.:1./s.rg)+cm+gridload-mutual*mutual/dw;
  const double rhsG=cm*gridHistory+mutual*rhsPadW/dw-gridload*postHistory;
  double vg=rhsG/gg;
@@ -476,17 +477,25 @@ struct AC50EQ {
  const double ct[]={33e-12,47e-12,56e-12,68e-12},rm[]={5600,6800,8200,10000,12000};
  const double trebleCap=midBoostCap(ct[std::clamp(shift,0,3)],midBoost,true);
  double a[6][7]{};
+ const bool replay=(realtimeOptTrial&4)!=0;
+ double key[]={dt,bass,treble,trebleCap,double(depth),double(mode),bassCap,slopeR,outputSeries,outputLoad};
+ if(replay&&eliminationReady&&std::equal(key,key+10,eliminationKey)){
+  // On a cache hit only the source and capacitor histories change.
+  const double it=(1./(68000.+dt/trebleCap))*h[0];
+  const double ib=(bassCap/dt)*h[1],im=(22e-9/dt)*h[2];
+  a[5][6]=in/600.-it;
+  a[1][6]=it;
+  a[0][6]=ib+im;
+  a[2][6]=-ib;
+  a[3][6]=-im;
+  for(int k=0;k<6;++k){std::swap(a[k][6],a[swaps[k]][6]);a[k][6]/=divisors[k];for(int i=0;i<6;++i)if(i!=k)a[i][6]-=factors[k][i]*a[k][6];}
+ }else{
+  if(replay)eliminationReady=false;
  auto stamp=[&](int i,int j,double g,double rhs=0.){if(i>=0){a[i][i]+=g;a[i][6]+=rhs;}if(j>=0){a[j][j]+=g;a[j][6]-=rhs;}if(i>=0&&j>=0){a[i][j]-=g;a[j][i]-=g;}};
  auto cap=[&](int i,int j,double c,int k,double src=0.){double g=c/dt;stamp(i,j,g,g*(h[k]+src));};
  stamp(5,-1,1./600.,in/600.);stamp(0,5,1./slopeR);{double g=1./(68000.+dt/trebleCap);stamp(1,5,g,g*h[0]);}cap(0,2,bassCap,1);cap(0,3,22e-9,2);
  double b=audioPot(bass);stamp(2,3,1./(100+1e6*b));if(mode==0||mode>=4)stamp(3,-1,1./(100+1e6*(1-b)+(mode>=4?10000.:0.)));if(mode!=2)stamp(3,-1,1./rm[std::clamp(depth,0,4)]);else if(mode==2) {const double hotDepth[]={15000.,20000.,26000.,33000.,42000.};stamp(3,-1,1./hotDepth[std::clamp(depth,0,4)]);}if(mode==1)stamp(2,-1,1./1e6);
  stamp(1,4,1./(100+1e6*(1-treble)));stamp(4,2,1./(100+1e6*treble));stamp(4,-1,1./(outputLoad+outputSeries));
- const bool replay=(realtimeOptTrial&4)!=0;
- double key[]={dt,bass,treble,trebleCap,double(depth),double(mode),bassCap,slopeR,outputSeries,outputLoad};
- if(replay&&eliminationReady&&std::equal(key,key+10,eliminationKey)){
-  for(int k=0;k<6;++k){std::swap(a[k][6],a[swaps[k]][6]);a[k][6]/=divisors[k];for(int i=0;i<6;++i)if(i!=k)a[i][6]-=factors[k][i]*a[k][6];}
- }else{
-  if(replay)eliminationReady=false;
   for(int k=0;k<6;++k){int p=k;for(int j=k+1;j<6;++j)if(std::abs(a[j][k])>std::abs(a[p][k]))p=j;for(int j=k;j<7;++j)std::swap(a[k][j],a[p][j]);double d=a[k][k];if(std::abs(d)<1e-15)return 0.;if(replay){swaps[k]=p;divisors[k]=d;}for(int j=k;j<7;++j)a[k][j]/=d;for(int i=0;i<6;++i)if(i!=k){double f=a[i][k];if(replay)factors[k][i]=f;for(int j=k;j<7;++j)a[i][j]-=f*a[k][j];}}
   if(replay){std::copy(key,key+10,eliminationKey);eliminationReady=true;}
  }
@@ -495,36 +504,56 @@ struct AC50EQ {
 };
 // AC50-specific coupling and volume network. Backward Euler, explicit source and shunt loads.
 struct AC50Link {
+ struct Network {
+  double gp,gb,geCap,z0,z1,z2,z3,zu,gu,zup,zt,g,gw,ge,cm;
+ } network{};
+ std::array<double,17> networkKey{};
+ bool networkReady=false;
  double charge=0,brightCharge=0,peakCharge=0,gridHistory=0,upBrightCharge=0,edgeCharge=0;bool ready=false;
  double process(double in,double dt,double cap,double pos,double bright,double series,double shunt,double gridLeak,double cath,double peaker=0.,double potR=470000.,double sourceR=38000.,double miller=153e-12,double upPos=-1.,double upBright=0.,double trackShunt=0.,double edgeR=0.,double edgeC=0.,double gridStop=33000.){
  if(!ready){charge=in;ready=true;}
  // Source -> coupling cap -> source resistance -> series resistor (peaker)
  // -> volume upper leg (bright cap) -> grid, lower pot and grid leak.
- double gc=cap/dt,gp=peaker/dt,gb=bright/dt;
- double gs=1./std::max(1.,sourceR),gr=1./std::max(1.,series),gt=1./std::max(1.,potR*(1-pos));
- const double geCap=edgeC>0.?1./(std::max(1.,edgeR)+dt/edgeC):0.;
- double gl=1./std::max(1.,potR*pos)+1./gridLeak+(shunt>0?1./shunt:0.)+geCap;
- // Reduce series companion branches to equivalent Norton source.
- double z0=1./gc,z1=1./gs,z2=1./(gr+gp),z3=1./(gt+gb);
+ // Rebuild on any component, wiper, source impedance or time-step change.
+ const std::array<double,17> key{dt,cap,pos,bright,series,shunt,gridLeak,peaker,potR,
+                                  sourceR,miller,upPos,upBright,trackShunt,edgeR,edgeC,gridStop};
+ if(!networkReady || std::memcmp(networkKey.data(),key.data(),key.size()*sizeof(double))!=0){
+  double gc=cap/dt,gp=peaker/dt,gb=bright/dt;
+  double gs=1./std::max(1.,sourceR),gr=1./std::max(1.,series),gt=1./std::max(1.,potR*(1-pos));
+  const double geCap=edgeC>0.?1./(std::max(1.,edgeR)+dt/edgeC):0.;
+  double gl=1./std::max(1.,potR*pos)+1./gridLeak+(shunt>0?1./shunt:0.)+geCap;
+  // Reduce series companion branches to equivalent Norton source.
+  double z0=1./gc,z1=1./gs,z2=1./(gr+gp),z3=1./(gt+gb);
+  const double zu=upPos>=0.?1./(1./std::max(1.,potR*(1-upPos))+upBright/dt):0.;
+  const double gu=upPos>=0.?1./std::max(1.,potR*upPos):0.;
+  const double zup=z0+z1+zu;
+  const bool shunted=trackShunt>0.&&upPos<0.;
+  const double zt=shunted?1./(1./(z0+z1+z2)+1./trackShunt):0.;
+  const double g=shunted?1./(zt+z3):1./((upPos>=0.?1./(1./zup+gu):z0+z1)+z2+z3);
+  const double gw=g+gl;
+  network={gp,gb,geCap,z0,z1,z2,z3,zu,gu,zup,zt,g,gw,1./(gridStop+1./gw),miller/dt};
+  networkKey=key;
+  networkReady=true;
+ }
+ const auto& [gp,gb,geCap,z0,z1,z2,z3,zu,gu,zup,zt,g,gw,ge,cm]=network;
  double emf=in-charge-gp*peakCharge*z2-gb*brightCharge*z3;
  // Optional upstream passive volume: reduce its loaded wiper to Thevenin form.
- double zu=0.,gu=0.,eu=0.,zup=0.,eup=0.;
- if(upPos>=0.){double bu=upBright/dt;zu=1./(1./std::max(1.,potR*(1-upPos))+bu);gu=1./std::max(1.,potR*upPos);zup=z0+z1+zu;eup=in-charge-bu*upBrightCharge*zu;double a=1./zup+gu;eu=(eup/zup)/a;emf=eu-gp*peakCharge*z2-gb*brightCharge*z3;}
+ double eu=0.,eup=0.;
+ if(upPos>=0.){double bu=upBright/dt;eup=in-charge-bu*upBrightCharge*zu;double a=1./zup+gu;eu=(eup/zup)/a;emf=eu-gp*peakCharge*z2-gb*brightCharge*z3;}
  // Fixed outer-terminal shunt: reduce source and track-input node before upper pot leg.
  if(trackShunt>0.&&upPos<0.){
  const double z=z0+z1+z2, e=in-charge-gp*peakCharge*z2;
- const double zt=1./(1./z+1./trackShunt), et=e*zt/z;
- const double g=1./(zt+z3), drive=g*(et-gb*brightCharge*z3);
- const double stop=gridStop,gw=g+gl,ge=1./(stop+1./gw),cm=miller/dt,rhs=ge*drive/gw+cm*gridHistory,den=ge+cm,threshold=cath+.5;
+ const double et=e*zt/z;
+ const double drive=g*(et-gb*brightCharge*z3);
+ const double stop=gridStop,rhs=ge*drive/gw+cm*gridHistory,den=ge+cm,threshold=cath+.5;
  double v=rhs/den;
  if(v>threshold){double lo=threshold,hi=v;for(int j=0;j<16;++j){double u=std::max(0.,v-threshold),root=std::sqrt(u),f=den*v+u*root/102000.-rhs;if(std::abs(f)<1e-11)break;if(f>0)hi=v;else lo=v;double next=v-f/(den+1.5*root/102000.);v=next>lo&&next<hi?next:(lo+hi)*.5;}}
  const double w=(drive+v/stop)/(gw+1./stop),i=g*(et-gb*brightCharge*z3-w),top=et-i*zt,inputI=(e-top)/z;
  charge+=inputI*z0;peakCharge=(inputI+gp*peakCharge)*z2;brightCharge=(i+gb*brightCharge)*z3;gridHistory=v;return v;
  }
- double g=1./((upPos>=0.?1./(1./zup+gu):z0+z1)+z2+z3),drive=g*emf+geCap*edgeCharge;
+ double drive=g*emf+geCap*edgeCharge;
  // Separate wiper and grid nodes; provisional nonlinear grid current.
- const double stop=gridStop, gw=g+gl, vw=drive/gw;
- const double ge=1./(stop+1./gw), cm=miller/dt;
+ const double stop=gridStop, vw=drive/gw;
  const double rhs=ge*vw+cm*gridHistory, den=ge+cm, threshold=cath+.5;
  double v=rhs/den;
  if(v>threshold){
@@ -594,8 +623,19 @@ struct AC50PassiveMixer {
   const double pos=audioPot(c.masterPosition),lo=std::max(1.,1e6*pos),hi=std::max(1.,1e6*(1.-pos)),sh=lo*1e6/(lo+1e6);
   double k[]={dt,b1,t1,b2,t2,tc[0],tc[1],double(c.depth[0]+8*c.eq[0]),double(c.depth[1]+8*c.eq[1]),c.masterBypass?-1.:pos};
   bool rebuild=!ready||!std::equal(k,k+10,key);
-  double a[15][15]{},rhs[15]{},v[15]{};
-  auto stamp=[&](int i,int j,double g,double z=0.){if(i>=0)rhs[i]+=z;if(j>=0)rhs[j]-=z;if(!rebuild)return;if(i>=0)a[i][i]+=g;if(j>=0)a[j][j]+=g;if(i>=0&&j>=0){a[i][j]-=g;a[j][i]-=g;}};
+  double rhs[15]{},v[15]{};
+  if(!rebuild){
+   // The inverse already includes both channel loads and the master.
+   // Rebuild just the two input sources and six capacitor companions.
+   rhs[0]=x/600.;rhs[7]=y/600.;
+   for(int n=0;n<2;++n)if(c.eq[n]!=3){
+    const int o=n*7;
+    const double it=tc[n]/dt*h[n][0],ib=22e-9/dt*h[n][1],im=22e-9/dt*h[n][2];
+    rhs[o+6]=it;rhs[o+2]=-it;rhs[o+1]=ib+im;rhs[o+3]=-ib;rhs[o+4]=-im;
+   }
+  }else{
+  double a[15][15]{};
+  auto stamp=[&](int i,int j,double g,double z=0.){if(i>=0)rhs[i]+=z;if(j>=0)rhs[j]-=z;if(i>=0)a[i][i]+=g;if(j>=0)a[j][j]+=g;if(i>=0&&j>=0){a[i][j]-=g;a[j][i]-=g;}};
   auto res=[&](int i,int j,double r){stamp(i,j,1./r);};
   double src[]={x,y},bass[]={audioPot(b1),audioPot(b2)},treble[]={t1,t2};
   for(int n=0;n<2;++n){int o=n*7,mode=c.eq[n];stamp(o,-1,1./600.,src[n]/600.);
@@ -609,7 +649,7 @@ struct AC50PassiveMixer {
    res(o+2,o+5,100.+1e6*(1.-treble[n]));res(o+5,o+3,100.+1e6*treble[n]);res(o+5,14,470000.);
   }
   res(14,-1,c.masterBypass?1e6:hi+sh);
-  if(rebuild){double m[15][30]{};for(int i=0;i<15;++i){for(int j=0;j<15;++j)m[i][j]=a[i][j];m[i][15+i]=1.;}
+  double m[15][30]{};for(int i=0;i<15;++i){for(int j=0;j<15;++j)m[i][j]=a[i][j];m[i][15+i]=1.;}
    for(int i=0;i<15;++i){int p=i;for(int j=i+1;j<15;++j)if(std::abs(m[j][i])>std::abs(m[p][i]))p=j;for(int j=0;j<30;++j)std::swap(m[i][j],m[p][j]);double d=m[i][i];if(std::abs(d)<1e-18)return 0.;for(int j=0;j<30;++j)m[i][j]/=d;for(int j=0;j<15;++j)if(j!=i){double f=m[j][i];for(int l=0;l<30;++l)m[j][l]-=f*m[i][l];}}
    for(int i=0;i<15;++i)for(int j=0;j<15;++j)inverse[i][j]=m[i][15+j];std::copy(k,k+10,key);ready=true;
   }
@@ -765,18 +805,42 @@ struct Preamp {
   godzillaDriverRail=std::max(50.,(b*rhs1+g*rhs2)/(a*b-g*g));godzillaRail=std::max(50.,(rhs2+g*godzillaDriverRail)/b);
   }
  }
+ // Evaluate only the input port of the loaded tone stack at zero drive.
+ // process() on a copy remains the reference for a new matrix. On cache
+ // hits only row 5 is needed. Advance charge exactly once, with real drive.
+ double tonePort(double dt,double b,double mid,double treble,const PreampSpec& p,
+                 double presenceR,double midPot,double shunt,double cap,double load,
+                 double tr=0.,double tc=0.,double rr=0.,double rc=0.,bool split=false){
+  const double key[]={dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,1.,presenceR,midPot,shunt,cap,load,0.,tr,tc,rr,rc,double(split)};
+  if(!tone.cached||!std::equal(key,key+20,tone.key)){
+   auto probe=tone;double i0=0.;
+   probe.process(0.,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,1.,presenceR,midPot,shunt,cap,load,false,&i0,tr,tc,rr,rc,split);
+   std::copy(key,key+20,tone.key);
+   for(int j=0;j<6;++j)std::copy(probe.inverse[j],probe.inverse[j]+6,tone.inverse[j]);
+   tone.cached=true;
+   return i0;
+  }
+  const double it=p.ct/dt*tone.history[0],ib=p.cb/dt*tone.history[1],im=p.cm/dt*tone.history[2];
+  const double ip=presenceR>0.?1./(presenceR+dt/cap)*tone.presenceCharge:0.;
+  const double ix=tc>0.?1./(tr+dt/tc)*tone.trebleBranchCharge:0.;
+  const double ir=rc>0.?1./(rr+dt/rc)*tone.reverbCharge:0.;
+  const double rhs[]={ib+im,it+ix,-ib,-im,ip+ir,-it-ix};
+  double v=0.;
+  for(int j=0;j<6;++j)v+=tone.inverse[5][j]*rhs[j];
+  return -v;
+ }
  double processCoupledFollower(double v,double dt,double bass,double mid,double treble,const PreampSpec& p,JoseEra era,double masterPosition,bool eco,bool post,double followerR,bool soft,bool joseThresholds,double volumeScale,double series=10000.,double midPot=25000.,double outputCap=3e-9,double termination=1e6){
-  constexpr double portR=1.; double i0=0.; auto probe=tone;
   const double b=audioPot(bass);
-  probe.process(0.,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,midPot,0.,outputCap,termination,false,&i0);
-  const double eqG=std::max(0.,(1.-probe.inverse[5][5]/portR)/portR);
-  // Reuse the cached matrix but retain the original capacitor histories.
-  if(!tone.cached||!std::equal(tone.key,tone.key+15,probe.key)){std::copy(probe.key,probe.key+15,tone.key);for(int k=0;k<6;++k)std::copy(probe.inverse[k],probe.inverse[k]+6,tone.inverse[k]);tone.cached=true;}
+  constexpr double portR=1.;
+  const double i0=tonePort(dt,b,mid,treble,p,0.,midPot,0.,outputCap,termination);
+  const double eqG=std::max(0.,1.-tone.inverse[5][5]);
   double follower=0.;const double position=masterPosition>=0.?masterPosition:1.;
   const double w=kongEra.loaded(v,godzillaDriverRail,dt,era,position,eqG,i0,[&](double vp,double vg){return eco?marshallKoren(vp,vg):triodeCurrent(vp,vg);},follower,godzillaFollowerCurrent,series,0.,0.,post,followerR,soft,joseThresholds,post?0.:33000.);
   return tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,midPot,0.,outputCap,termination)*(post?position:1.)*volumeScale;
  }
  VelociraptorControls velociraptor{};
+ VelociraptorCircuit veloCircuit{VelociraptorControls{}};
+ bool veloReady=false,veloSmooth=false;
  bool velociraptorBoostActive=false; VelociraptorVoicing velociraptorVoiceActive=VelociraptorVoicing::Modded80s;
  double processVelociraptor(double input,double supply,double dt,double gain,double bass,double mid,double treble,double masterPosition,bool eco){
   const auto c=velociraptor;
@@ -784,11 +848,18 @@ struct Preamp {
    *this=Preamp{};velociraptor=c;initialized=true;active=PreampModel::BritishGold;
    archActive=BritishGoldArchitecture::Velociraptor;velociraptorBoostActive=c.boost;velociraptorVoiceActive=c.voicing;
   }
-  auto circuit=VelociraptorCircuit(c);
-  auto& p=circuit.spec;const int recovery=p.count-1;
-  // Modded 80s: 2M audio rear trim fixed at 6.5 (~409.97k).
-  if(c.voicing==VelociraptorVoicing::Modded80s)
-   p.stages[recovery].rg=std::max(1.,2e6*audioPot(VelociraptorCircuit::saturationTrim));
+  // Boost and voice changes reset Preamp above. Smooth changes only
+  // the circuit values. Both bright switches are evaluated live below.
+  if(!veloReady||veloSmooth!=c.smooth){
+   veloCircuit=VelociraptorCircuit(c);
+   auto& spec=veloCircuit.spec;
+   if(c.voicing==VelociraptorVoicing::Modded80s)
+    spec.stages[spec.count-1].rg=std::max(1.,2e6*audioPot(VelociraptorCircuit::saturationTrim));
+   veloSmooth=c.smooth;
+   veloReady=true;
+  }
+  const auto& circuit=veloCircuit;
+  const auto& p=circuit.spec;const int recovery=p.count-1;
   double early=0.,late=godzillaFollowerCurrent+stages[recovery].lastCurrent;
   for(int i=0;i<recovery;++i)early+=stages[i].lastCurrent;
   advanceCoupledRails(supply,dt,early,late,false,VelociraptorCircuit::railFeed,VelociraptorCircuit::railDrop,VelociraptorCircuit::railFilter);
@@ -1028,9 +1099,8 @@ struct Preamp {
  if(!stockMarshall&&traditional&&postEQ){
   constexpr double portR=1.;
   const double b=audioPot(bass);
-  auto probe=tone;double i0=0.;
-  probe.process(0.,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,termination,false,&i0);
-  const double eqG=std::max(0.,(1.-probe.inverse[5][5]/portR)/portR);
+  const double i0=tonePort(dt,b,mid,treble,p,0.,25000.,0.,3e-9,termination);
+  const double eqG=std::max(0.,1.-tone.inverse[5][5]);
   const double dc=followerDC;
   double lo=0.,hi=followerSupply;
   for(int j=0;j<36;++j){
@@ -1057,9 +1127,10 @@ struct Preamp {
  const bool revFStack=model==PreampModel::AmericanDiamondOrange||model==PreampModel::AmericanDiamondRed;
  // Shared loaded follower: keep native circuit values and post-EQ clipping.
  if(!eco&&(rectoFamily||stockMarshall)){
-  const double b=audioPot(bass);auto probe=tone;double i0=0.;
-  probe.process(0.,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,1.,presenceR,25000.,revFStack?1100000.:0.,3e-9,termination,false,&i0,rk4?(modern?1.:1e7):0.,rk4?180e-12:0.,(rk3||rk4)?220000.:0.,(rk3||rk4)?100e-12:0.,rectoFamily);
-  const double eqG=std::max(0.,1.-probe.inverse[5][5]);
+  const double b=audioPot(bass);
+  const double i0=tonePort(dt,b,mid,treble,p,presenceR,25000.,revFStack?1100000.:0.,3e-9,termination,
+                          rk4?(modern?1.:1e7):0.,rk4?180e-12:0.,(rk3||rk4)?220000.:0.,(rk3||rk4)?100e-12:0.,rectoFamily);
+  const double eqG=std::max(0.,1.-tone.inverse[5][5]);
   const double rs=stages[p.count-1].plateSource(p.stages[p.count-1]);
   double k=0.,ip=0.;
   const double w=sharedFollower.loaded(trialDriverGrid,followerSupply,dt,JoseEra::Open,1.,eqG,i0,[](double vp,double vg){return marshallKoren(vp,vg);},k,ip,0.,0.,0.,true,100000.,false,true,0.,0.,rs,1e-4);
