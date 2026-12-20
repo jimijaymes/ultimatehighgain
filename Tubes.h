@@ -57,25 +57,28 @@ struct EL34SoftTable {
  }
 };
 inline const EL34SoftTable el34Soft{};
-struct PowerTubeCurrents {double ip,is,ds;};
+struct PowerTubeCurrents {double ip,is,ds,dp=0.,dipDs=0.,disDp=0.;};
 inline PowerTubeCurrents el34Currents(double vp,double vg,double vs){
- vp=std::max(0.,vp);vs=std::max(0.,vs);
+ const bool plateActive=vp>=0.;vp=std::max(0.,vp);vs=std::max(0.,vs);
  const auto& f=nominalEL34;
  if(vp+vs<=0.)return {};
- double v=vg+f.da*vp+f.ds*vs,u=std::max(0.,v),du=v>0.?f.ds:0.;
- if(vs>0.){double w=f.soft*vs,x=v/w,d=0.,y=el34Soft.get(x,d);u=w*y;du=f.ds*d+f.soft*(y-x*d);}
+ double v=vg+f.da*vp+f.ds*vs,u=std::max(0.,v),du=v>0.?f.ds:0.,duDp=v>0.?f.da:0.;
+ if(vs>0.){double w=f.soft*vs,x=v/w,d=0.,y=el34Soft.get(x,d);u=w*y;du=f.ds*d+f.soft*(y-x*d);duDp=f.da*d;}
  if(u<=0.)return {};
  double root=std::sqrt(u),ik=f.k*u*root,den=vp+vs,derivative=0.;
  // Guard the unmeasured near-zero electrode-voltage corner: no collection
  // with both collection electrodes at cathode potential. Continuous below 1 V.
- double dik=1.5*f.k*du*root;
- if(den<1.){dik=dik*den+ik;ik*=den;}
- double a=el34Division.get(vp/den,derivative);
- double daDs=-derivative*vp/(den*den);
- if(vs<1.){daDs=daDs*vs-(1.-a);a=1.-(1.-a)*vs;}
+ const double scale=1.5*f.k*root;
+ double dik=scale*du,dikDp=scale*duDp;
+ if(den<1.){dik=dik*den+ik;dikDp=dikDp*den+ik;ik*=den;}
+ const double invDen=1./den;
+ double a=el34Division.get(vp*invDen,derivative);
+ const double invSlope=derivative*invDen*invDen;
+ double daDs=-invSlope*vp,daDp=invSlope*vs;
+ if(vs<1.){daDs=daDs*vs-(1.-a);daDp*=vs;a=1.-(1.-a)*vs;}
  // d(Is)/d(Vs) for the existing implicit per-tube screen resistor.
  double is=ik*(1.-a),ds=dik*(1.-a)-ik*daDs;
- return {ik*a,is,ds};
+ return {ik*a,is,ds,plateActive?dikDp*a+ik*daDp:0.,dik*a+ik*daDs,plateActive?dikDp*(1.-a)-ik*daDp:0.};
 }
 inline PowerTubeCurrents el34Loaded(double vp,double vg,double available,double resistance,double& residual,double* seed=nullptr){
  available=std::max(0.,available);residual=0.;
@@ -85,13 +88,13 @@ inline PowerTubeCurrents el34Loaded(double vp,double vg,double available,double 
  // Safeguarded Newton: screen-current monotonicity gives a bracket; no allocations.
  for(int j=0;j<14;++j){
   c=el34Currents(vp,vg,z);double e=z+resistance*c.is-available;residual=std::abs(e);
-  if(residual<0.001){if(seed)*seed=z;return c;}
+  if(residual<1e-7){if(seed)*seed=z;c.dp-=c.dipDs*resistance*c.disDp/(1.+resistance*c.ds);return c;}
   if(e>0.)hi=z;else lo=z;
   double next=z-e/(1.+resistance*c.ds);
   z=next>lo&&next<hi?next:(lo+hi)*.5;
  }
  if(seed)*seed=std::clamp(available-resistance*c.is,0.,available);
- return c;
+ c.dp-=c.dipDs*resistance*c.disDp/(1.+resistance*c.ds);return c;
 }
 inline double plate(TubeData t,double vp,double vg,double vs){if(t.nominalEL34)return el34Currents(vp,vg,vs).ip;vp=std::max(0.,vp);double knee=(1-valveExp.get(vp/t.knee))/(1-valveExp.get(t.va/t.knee));double slope=std::max(0.,1+(vp-t.va)/(t.rp*t.ia));return emission(t,vg,vs)*knee*slope;}
 inline double screenCurrent(TubeData t,double vp,double vg,double vs){if(t.nominalEL34)return el34Currents(vp,vg,vs).is;double share=t.is/t.ia; double collect=1+2*valveExp.get(std::max(0.,vp)/t.knee);double ref=1+2*valveExp.get(t.va/t.knee);return emission(t,vg,vs)*share*collect/ref*std::max(0.,vs)/t.vs;}
