@@ -332,11 +332,22 @@ struct PreampStage { AuditAA aa;
  double cur=std::clamp(lastCurrent,lo,hi);
  if(eco && std::abs(residual(cur))>2e-5)cur=std::clamp(K*triodeLoad.get(u,a),lo,hi);
  for(int n=0;n<24;++n){
+ if((topologyOptTrial&4)&&koren){
+  const double cathode=bypass?fixedCath:cur*s.rk;
+  const double vp=loadB-cur*loadR-cathode;
+  const KorenTerms terms(vp,grid-cathode);
+  const double f=(vp<=0.?0.:2.*std::pow(vp/600.*terms.L,1.4)/1060.)-cur;
+  if(std::abs(f)<(eco?1e-8:1e-10))break;
+  if(f>0)lo=cur;else hi=cur;
+  const double d=vp<=0.?-1.:terms.derivative(plateResistance,bypass?0.:s.rk);
+  const double next=d<0.?cur-f/d:(lo+hi)*.5;
+  cur=next>lo&&next<hi?next:(lo+hi)*.5;
+  continue;
+ }
  double f=residual(cur);if(std::abs(f)<(eco?1e-8:1e-10))break;
  if(f>0)lo=cur;else hi=cur;
  double next;
- if((topologyOptTrial&4)&&koren){double eps=1e-8;double d=(residual(cur+eps)-f)/eps;next=d<0.?cur-f/d:(lo+hi)*.5;}
- else{
+ {
  double k=bypass?fixedCath:cur*s.rk;
  double vp=loadB-cur*loadR-k;
  double u=std::max(0.,1.125+grid-k+2+(vp-250)/100);
