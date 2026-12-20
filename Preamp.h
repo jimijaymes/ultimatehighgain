@@ -537,7 +537,21 @@ struct AC50Triode { AuditAA aa;
  // Warm-started safeguarded Newton solve, with analytic derivative of the existing triode law.
  bool useKoren=false;
  double solveCurrent(double grid,double supply,double base,double resistance,double cathR,double guess){
- if(useKoren){double lo=0.,hi=std::max(0.,(supply-base)/resistance),i=std::clamp(guess,lo,hi);for(int j=0;j<24;++j){double vp=supply-base-resistance*i,vg=grid-base-cathR*i,f=marshallKoren(vp,vg)-i;if(std::abs(f)<1e-10)break;if(f>0)lo=i;else hi=i;double d=korenResidualDerivative(vp,vg,resistance,cathR),next=i-f/d;i=next>lo&&next<hi?next:(lo+hi)*.5;}return i;}
+ if(useKoren){
+  double lo=0.,hi=std::max(0.,(supply-base)/resistance),i=std::clamp(guess,lo,hi);
+  for(int j=0;j<24;++j){
+   const double vp=supply-base-resistance*i,vg=grid-base-cathR*i;
+   const KorenTerms terms(vp,vg);
+   // Preserve marshallKoren's operation order for the current.
+   const double f=(vp<=0.?0.:2.*std::pow(vp/600.*terms.L,1.4)/1060.)-i;
+   if(std::abs(f)<1e-10)break;
+   if(f>0)lo=i;else hi=i;
+   const double slope=vp<=0.?-1.:terms.derivative(resistance,cathR);
+   const double next=i-f/slope;
+   i=next>lo&&next<hi?next:(lo+hi)*.5;
+  }
+  return i;
+ }
  constexpr double K=.0012/(1.125*1.0606601717798212);
  double lo=0,hi=std::max(0.,(supply-base)/resistance),i=std::clamp(guess,lo,hi);
  for(int n=0;n<16;++n){double vp=supply-base-resistance*i,vg=grid-base-cathR*i,u=std::max(0.,1.125+vg+2+(vp-250)/100),root=std::sqrt(u),knee=std::clamp(vp/10.,0.,1.);double f=K*u*root*knee-i;if(std::abs(f)<1e-10)break;if(f>0)lo=i;else hi=i;double d=1+1.5*K*root*(cathR+resistance/100)*knee;if(vp>0&&vp<10)d+=K*u*root*resistance/10.;double next=i+f/d;i=next>lo&&next<hi?next:(lo+hi)*.5;}return i;
