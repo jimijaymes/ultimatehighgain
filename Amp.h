@@ -450,7 +450,15 @@ template<bool LightSolver> struct EngineImpl {
  const double localPlate=std::max(0.,supply-el84PlateDrop(m,active,q));
  const double localScreen=std::max(0.,screen-el84ScreenDrop(m,active,q));
  const double gridBase1=coeff.u0+g1-t.vg,gridBase2=coeff.u0+g2-t.vg;
+ double el34Seed1=std::max(0.,localScreen-cathodeV),el34Seed2=std::max(0.,localScreen-cath2);
  auto branch=[&](double vp,double vg,bool second){const double cathodeV=second?cath2:this->cathodeV; const double screenAvailable=std::max(0.,localScreen-cathodeV);
+ if(t.nominalEL34){
+  double err=0.;auto c=(controls.powerTrial&131072)?el34Currents(vp-cathodeV,vg,screenAvailable):el34Loaded(vp-cathodeV,vg,screenAvailable,q.screenR,err,second?&el34Seed2:&el34Seed1);
+#ifdef UHG_ISOLATION
+  testScreenResidual=std::max(testScreenResidual,err);
+#endif
+  return Branch{c.ip,c.is};
+ }
  const double screenScale=screenAvailable/t.mu;const double screenPow=std::pow(screenScale/coeff.u0,1.5);const double screenK=q.screenR*coeff.share/coeff.ref/t.vs*t.ia*screenPow;
 const double plateV=vp-cathodeV;const double p=std::max(0.,plateV);const double expPlate=valveExp.get(p/t.knee);const double collect=1+2*expPlate;const double gridBase=second?gridBase2:gridBase1;auto emit=[&](double vs){double u=std::max(0.,gridBase+(vs-t.vs)/t.mu);return t.ia*(u/coeff.u0)*std::sqrt(u/coeff.u0);};double lastEmission=0.;if(controls.powerTrial&131072){double emission=emit(screenAvailable);return Branch{emission*(1-expPlate)/coeff.plateRef*std::max(0.,1+(p-t.va)/coeff.plateSlopeDen),emission*coeff.share*collect/coeff.ref*screenAvailable/t.vs};}auto screenAt=[&](double vs){lastEmission=emit(vs);return lastEmission*coeff.share*collect/coeff.ref*std::max(0.,vs)/t.vs;};if(!controls.eco&&!(controls.powerTrial&0x2000000u)&&screenAvailable>1e-6){const double w=(gridBase+(screenAvailable-t.vs)/t.mu)/screenScale;const double k=(controls.powerTrial&0x1000000u)?screenK*collect:q.screenR*coeff.share*collect/coeff.ref/t.vs*t.ia*screenPow;if(w<=0)return Branch{0.,0.};if(w<=16&&k>=0&&k<=64){double z=screenAvailable*lightEmission.get(w,k);double cur=screenAt(z);double err=z+q.screenR*cur-screenAvailable;
             if(!controls.maxAccuracy&&std::abs(err)>=.05){
@@ -479,6 +487,9 @@ const double plateV=vp-cathodeV;const double p=std::max(0.,plateV);const double 
  auto residual=[&](double v){auto a=branch(localPlate-v*.5,g1,false),b=branch(localPlate+v*.5,g2,true);cachedA=a;cachedB=b;cachedV=v;cached=true;return ((a.ip-b.ip)*q.pairs*.5-magI/magDen+reflectedHistory/loadZ)*reflectedZ-v;};
  double primaryV=0;
  double trialV=0.,oldV=0.,oldF=0.;for(int k=0;k<24;++k){double v=trialV;double f=residual(v);if(std::abs(f)<((controls.powerTrial&0x4000000u)?.01:.00001)){lo=hi=v;break;}if(f>0)lo=v;else hi=v;trialV=(lo+hi)*.5;if(!controls.eco&&k>0&&((controls.powerTrial&0x8000000u)?k%8!=7:k%4!=3)&&f!=oldF){double next=v-f*(v-oldV)/(f-oldF);if(next>lo&&next<hi)trialV=next;}oldV=v;oldF=f;}
+ // EL34 partition has a steeper low-plate knee. Preserve the existing fast
+ // secant path, then guarantee bracket contraction for rare overload cases.
+ if(t.nominalEL34&&lo!=hi){for(int k=0;k<40;++k){double v=(lo+hi)*.5,f=residual(v);if(std::abs(f)<((controls.powerTrial&0x4000000u)?.01:.00001)){lo=hi=v;break;}if(f>0.)lo=v;else hi=v;}}
  primaryV=(lo+hi)*.5;const bool reuse=cached&&cachedV==primaryV;auto a1=reuse?cachedA:branch(localPlate-primaryV*.5,g1,false),a2=reuse?cachedB:branch(localPlate+primaryV*.5,g2,true);double i1=a1.ip,i2=a2.ip;
  
 #ifdef UHG_ISOLATION
