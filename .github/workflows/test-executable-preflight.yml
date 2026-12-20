@@ -3,6 +3,12 @@ on:
   push:
     branches: [trial/realtime-callback-safety]
   pull_request:
+    paths:
+      - 'CMakeLists.txt'
+      - '**/CMakeLists.txt'
+      - 'tools/check_test_executables.py'
+      - '.github/workflows/test-executable-preflight.yml'
+  workflow_dispatch:
 jobs:
   check:
     runs-on: ubuntu-latest
