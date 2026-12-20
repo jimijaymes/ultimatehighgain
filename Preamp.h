@@ -310,11 +310,11 @@ struct PreampStage { AuditAA aa;
  // Revised 12AX7 intrinsic capacitances; retain 0.7 pF grid stray and circuit-specific additions.
  const double cm=(s.gridC+1.6e-12+.7e-12+1.7e-12*(1.+av)+(rectoGain?20e-12:0.))/dt;
 
- return std::array<double,9>{bottom,cp,cb,zp,zb,zc,gstop,cm,1./bottom};
+ return std::array<double,9>{1./zb,cp,cb,zp,zb,zc,gstop,cm,1./bottom};
  };
  std::array<double,9> sc;
  if(stageOptTrial&2){if(!stageStaticReady||std::memcmp(stageStaticKey.data(),staticKey.data(),staticKey.size()*sizeof(double))!=0){stageStaticValues=calcStatic();stageStaticKey=staticKey;stageStaticReady=true;}sc=stageStaticValues;}else sc=calcStatic();
- const double bottom=sc[0],cp=sc[1],cb=sc[2],zp=sc[3],zb=sc[4],zc=sc[5],gstop=sc[6],cm=sc[7];
+ const double upperConductance=sc[0],cp=sc[1],cb=sc[2],zp=sc[3],zb=sc[4],zc=sc[5],gstop=sc[6],cm=sc[7];
  const double postHistory=peakerAfterPot?cp*peak*zp:0.;
  if(!init){coupling=in;peak=0;brightHistory=0;gridHistory=0;}
  // Backward-Euler companion for the capacitor across only one plate resistor.
@@ -356,7 +356,7 @@ struct PreampStage { AuditAA aa;
  const double shunt=inputShunt+(peaveyPot?1e-6:rectoStage==3?1./330000.:rectoGain?1./2200000.:0.);
  // Rectifier shunt belongs before the pot; eliminate that node first.
  const double upstream=1./(zc+(peakerAfterPot?0.:zp)+sourceR);
- const double upper=postInputSeries>0.?1./(zb+postInputSeries):1./zb;
+ const double upper=postInputSeries>0.?1./(zb+postInputSeries):upperConductance;
  // The extra resistor follows the shunt but precedes the pot and its
  // bright capacitor. Reduce that series branch with its history source.
  const double brightNorton=postInputSeries>0.?upper*zb*cb*brightHistory:cb*brightHistory;
@@ -373,7 +373,7 @@ struct PreampStage { AuditAA aa;
  const double wload=wp?gseries*(gshunt+gstop)/junction:gstop;
  const double gridload=wp?gstop*(gseries+gshunt)/junction:gstop;
  const double rhsPadW=rhsW+(mutual-gstop)*postHistory;
- const double dw=wfeed+1./bottom+wload+wiperShunt;
+ const double dw=wfeed+sc[8]+wload+wiperShunt;
  const double gg=extraGridLoad+(rectoStage==3||marshallStage==1?0.:1./s.rg)+cm+gridload-mutual*mutual/dw;
  const double rhsG=cm*gridHistory+mutual*rhsPadW/dw-gridload*postHistory;
  double vg=rhsG/gg;
