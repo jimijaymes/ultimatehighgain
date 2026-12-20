@@ -1,5 +1,8 @@
 # DSP modelling and solver policy
 
+## Development entry point
+Read [PROJECT_STATE.md](PROJECT_STATE.md) first for current navigation and reusable test entry points. Prefer targeted source retrieval, compact measurement summaries and existing runners; expand coverage when the physical modelling and validation policy below requires it. Do not recreate historical context or scan unrelated workflows by default.
+
 This policy applies to all existing and future UHG amplifier models, trial implementations and production changes.
 
 ## Shared physics, circuit-specific topology
