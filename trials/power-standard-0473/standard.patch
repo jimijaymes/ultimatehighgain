@@ -1,0 +1,64 @@
+--- a/Preamp.h
++++ b/Preamp.h
+@@ -263,6 +263,8 @@
+ };
+ inline double aaInputFc(){return aaTrial==1?12000.:aaTrial==2?10000.:8000.;}
+ inline double aaStageFc(){return aaTrial==1?18000.:aaTrial==2?14000.:12000.;}
++inline thread_local unsigned standardTest=0;
++inline thread_local long long gridHits=0,gridFailures=0,millerHits=0;
+ struct PreampStage { AuditAA aa;
+  double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0, lastPlate=0,partialV=0.; bool init=false;
+  // Local Koren differential plate conductance at the last solved operating point.
+@@ -314,7 +316,27 @@
+  };
+  std::array<double,9> sc;
+  if(stageOptTrial&2){if(!stageStaticReady||std::memcmp(stageStaticKey.data(),staticKey.data(),staticKey.size()*sizeof(double))!=0){stageStaticValues=calcStatic();stageStaticKey=staticKey;stageStaticReady=true;}sc=stageStaticValues;}else sc=calcStatic();
+- const double upperConductance=sc[0],cp=sc[1],cb=sc[2],zp=sc[3],zb=sc[4],zc=sc[5],gstop=sc[6],cm=sc[7];
++ const double upperConductance=sc[0],cp=sc[1],cb=sc[2],zp=sc[3],zb=sc[4],zc=sc[5],gstop=sc[6];
++ double cm=sc[7];
++ // Experimental incremental Miller approximation. Estimate the local gain
++ // from the preceding operating point, keeping the existing bypass convention.
++ if((standardTest&1)&&init&&!eco){
++   const double vp=lastPlate-cath,g=gridHistory-cath;
++   double gp=0.,gm=0.;
++   if(vp>0.&&koren){
++     KorenTerms terms(vp,g);
++     gp=std::max(0.,-1.-terms.derivative(1.,0.));
++     gm=std::max(0.,-1.-terms.derivative(0.,1.));
++   }else if(vp>0.){
++     constexpr double K=.0012/(1.125*1.0606601717798212);
++     const double u=std::max(0.,1.125+g+2+(vp-250)/100);
++     gm=1.5*K*std::sqrt(u)*std::min(1.,vp/10.);
++     gp=gm/100.+(vp<10.?K*u*std::sqrt(u)/10.:0.);
++   }
++   const double av=gm*s.rp/(1.+gp*s.rp+(s.ck>0.?0.:s.rk*(gm+gp)));
++   cm=(s.gridC+2.3e-12+1.7e-12*(1.+av)+(rectoGain?20e-12:0.))/dt;
++   ++millerHits;
++ }
+  const double postHistory=peakerAfterPot?cp*peak*zp:0.;
+  if(!init){coupling=in;peak=0;brightHistory=0;gridHistory=0;}
+  // Backward-Euler companion for the capacitor across only one plate resistor.
+@@ -388,7 +410,22 @@
+  const double gg=extraGridLoad+(rectoStage==3||marshallStage==1?0.:1./s.rg)+cm+gridload-mutual*mutual/dw;
+  const double rhsG=cm*gridHistory+mutual*rhsPadW/dw-gridload*postHistory;
+  double vg=rhsG/gg;
+- if(vg>threshold)vg=(rhsG+gd*threshold)/(gg+gd);
++ if(vg>threshold){
++   ++gridHits;
++   if((standardTest&2)&&!eco){
++     // Same onset and 3/2 law as AC50Link. Use its safeguarded iteration.
++     double lo=threshold,hi=vg;
++     for(int j=0;j<24;++j){
++       const double u=vg-threshold,root=std::sqrt(u);
++       const double f=gg*vg+u*root/102000.-rhsG;
++       if(std::abs(f)<1e-11)break;
++       if(j==23)++gridFailures;
++       if(f>0.)hi=vg;else lo=vg;
++       const double next=vg-f/(gg+1.5*root/102000.);
++       vg=next>lo&&next<hi?next:(lo+hi)*.5;
++     }
++   }else vg=(rhsG+gd*threshold)/(gg+gd);
++ }
+  const double w=(rhsPadW+mutual*vg)/dw;
+  const double n=(upstream*e0+upper*w+brightNorton)/d0;
+  const double current=upstream*(e0-n);
