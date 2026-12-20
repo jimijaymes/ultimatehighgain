@@ -1,0 +1,69 @@
+--- a/Preamp.h
++++ b/Preamp.h
+@@ -263,6 +263,7 @@
+ };
+ inline double aaInputFc(){return aaTrial==1?12000.:aaTrial==2?10000.:8000.;}
+ inline double aaStageFc(){return aaTrial==1?18000.:aaTrial==2?14000.:12000.;}
++inline thread_local unsigned detailedTrialMask=0;
+ struct PreampStage { AuditAA aa;
+  double brightHistory=0, gridHistory=0; double cath=0, coupling=0, peak=0, lastCurrent=0, plateFiltered=0, lastPlate=0,partialV=0.; bool init=false;
+  // Local Koren differential plate conductance at the last solved operating point.
+@@ -603,7 +604,7 @@
+  current=solveCurrent(grid,supply,base,rp+cr,cr,current);
+  double p=supply-rp*current;
+  if(driveFollower){
+- auto tube=[&](double vp,double vg){return coupledKoren?marshallKoren(vp,vg):triodeCurrent(vp,vg);};
++ auto tube=[&](double vp,double vg){return (coupledKoren||(detailedTrialMask&2))?marshallKoren(vp,vg):triodeCurrent(vp,vg);};
+  auto follow=[&](double v,double guess){double lo=0,hi=supply,k=std::clamp(guess,lo,hi);for(int j=0;j<12;++j){double gi=coupled?std::max(0.,v-k-.5)/68000.:0.;double f=tube(supply-k,v-k)+gi-k/followerR-eqG*(k-eqDC)-eqHistory;if(std::abs(f)<1e-10)break;if(f>0)lo=k;else hi=k;double eps=.01,d=(tube(supply-k-eps,v-k-eps)-tube(supply-k,v-k))/eps-1./followerR-eqG-(gi>0?1./68000.:0.);double next=k-f/d;k=next>lo&&next<hi?next:(lo+hi)*.5;}return k;};
+  follower=follow(p,follower);
+  if(coupled){ // Solve plate KCL including follower grid current, warm-started.
+@@ -698,7 +699,7 @@
+  std::array<AC50Triode,5> s{};std::array<AC50Link,5> links{};std::array<AC50EQ,2> eq{};double dc[2]{},mixDC=0,extraPlate=0,strayNormal=0;bool satActive=true;int midActive=0;int active=-1,order=-1,solver=-1;
+  double process(double input,double supply,double dt,double g1,double g2,double b1,double t1,const AC50Controls& c,bool eco,int korenMask=0,int midBoost=0){
+  (void)eco;if(active!=c.architecture||order!=c.order||solver!=c.solver||(c.architecture==2&&(satActive!=c.saturate||midActive!=c.lowMidDrive))){*this=AC50Preamp{};active=c.architecture;order=c.order;solver=c.solver;satActive=c.saturate;midActive=c.lowMidDrive;}
+- for(int j=0;j<5;++j)s[j].useKoren=(korenMask&(1<<j))!=0;
++ for(int j=0;j<5;++j)s[j].useKoren=(detailedTrialMask&1)||(korenMask&(1<<j))!=0;
+  const double caps[]={0,47e-12,100e-12,120e-12,220e-12,470e-12,680e-12,1e-9,2.2e-9,4.7e-9,5e-9},cc[]={470e-12,1e-9,2.2e-9,4.7e-9,10e-9,22e-9,47e-9},ck[]={0,0,.68e-6,4.7e-6,22e-6},r[]={820,1500,2700,3000,10000},ec[]={0,.68e-6,1e-6,4.7e-6,22e-6},pk[]={0,220e-12,470e-12,680e-12,1e-9,2.2e-9};
+  // Separate nominal rail nodes; scale together with existing preamp supply.
+  // OS/072 branch resistances; filter capacitances provisional pending drawing verification.
+@@ -835,7 +836,7 @@
+   const double i0=tonePort(dt,b,mid,treble,p,0.,midPot,0.,outputCap,termination);
+   const double eqG=std::max(0.,1.-tone.inverse[5][5]);
+   double follower=0.;const double position=masterPosition>=0.?masterPosition:1.;
+-  const double w=kongEra.loaded(v,godzillaDriverRail,dt,era,position,eqG,i0,[&](double vp,double vg){return eco?marshallKoren(vp,vg):triodeCurrent(vp,vg);},follower,godzillaFollowerCurrent,series,0.,0.,post,followerR,soft,joseThresholds,post?0.:33000.);
++  const double w=kongEra.loaded(v,godzillaDriverRail,dt,era,position,eqG,i0,[&](double vp,double vg){return (eco||(detailedTrialMask&2))?marshallKoren(vp,vg):triodeCurrent(vp,vg);},follower,godzillaFollowerCurrent,series,0.,0.,post,followerR,soft,joseThresholds,post?0.:33000.);
+   return tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,midPot,0.,outputCap,termination)*(post?position:1.)*volumeScale;
+  }
+  VelociraptorControls velociraptor{};
+@@ -1077,7 +1078,7 @@
+  }
+  // Reduced cathode follower: unity-ish gain with asymmetric headroom, DC removed.
+  if(model==PreampModel::AmericanWhite)v=peaveyCondition(v,supply,dt,peaveyKorenMask);
+- const double trialDriverGrid=v; const double followerSupply=roadSupply?roadHT.c:rectoSupply?rectoHT.c:(modernJose||stockMarshall)?godzillaDriverRail:supply; double follower=v; const bool legacyFollower=eco||!(isRecto(model)||stockMarshall); if(legacyFollower&&model!=PreampModel::AmericanWhite&&!(model==PreampModel::BritishGold && arch==BritishGoldArchitecture::CustomHighGain)){{double lo=0,hi=followerSupply;for(int j=0;j<22;++j){double k=(lo+hi)*.5; if((eco?marshallKoren(followerSupply-k,v-k):triodeCurrent(followerSupply-k,v-k))>k/100000.)lo=k;else hi=k;} follower=(lo+hi)*.5;}}if(legacyFollower&&rectoSupply)rectoFollowerCurrent=follower/100000.;if(legacyFollower&&(modernJose||stockMarshall))godzillaFollowerCurrent=follower/100000.;if(followerDC==0)followerDC=follower;followerDC+=dt/(.02+dt)*(follower-followerDC);v=(follower-followerDC); if(model==PreampModel::BritishGold && arch==BritishGoldArchitecture::CustomHighGain)v=(follower-followerDC);
++ const double trialDriverGrid=v; const double followerSupply=roadSupply?roadHT.c:rectoSupply?rectoHT.c:(modernJose||stockMarshall)?godzillaDriverRail:supply; double follower=v; const bool legacyFollower=eco||!(isRecto(model)||stockMarshall); if(legacyFollower&&model!=PreampModel::AmericanWhite&&!(model==PreampModel::BritishGold && arch==BritishGoldArchitecture::CustomHighGain)){{double lo=0,hi=followerSupply;for(int j=0;j<22;++j){double k=(lo+hi)*.5; if(((eco||(detailedTrialMask&2))?marshallKoren(followerSupply-k,v-k):triodeCurrent(followerSupply-k,v-k))>k/100000.)lo=k;else hi=k;} follower=(lo+hi)*.5;}}if(legacyFollower&&rectoSupply)rectoFollowerCurrent=follower/100000.;if(legacyFollower&&(modernJose||stockMarshall))godzillaFollowerCurrent=follower/100000.;if(followerDC==0)followerDC=follower;followerDC+=dt/(.02+dt)*(follower-followerDC);v=(follower-followerDC); if(model==PreampModel::BritishGold && arch==BritishGoldArchitecture::CustomHighGain)v=(follower-followerDC);
+  const bool clipping=model==PreampModel::BritishGold && arch!=BritishGoldArchitecture::BritishGold80s;
+  if(clipping&&!postEQ)v=modernJose?kongEra.process(v,dt,era,volume,model==PreampModel::BritishGold&&arch==BritishGoldArchitecture::Godzilla):jose.process(v,dt,era,volume);
+  const bool rectoFamily=isRecto(model);const bool modern=rectoFamily&&(rectoPresenceMode<0?(rectoModern(recto)||rectoRaw(recto)):rectoPresenceMode!=0);
+@@ -1105,11 +1106,11 @@
+   double lo=0.,hi=followerSupply;
+   for(int j=0;j<36;++j){
+    double k=(lo+hi)*.5;
+-   double current=eco?marshallKoren(followerSupply-k,trialDriverGrid-k):triodeCurrent(followerSupply-k,trialDriverGrid-k);
++   double current=(eco||(detailedTrialMask&2))?marshallKoren(followerSupply-k,trialDriverGrid-k):triodeCurrent(followerSupply-k,trialDriverGrid-k);
+    if(current>k/100000.+eqG*(k-dc)+i0)lo=k;else hi=k;
+   }
+   double k=(lo+hi)*.5;
+-  if(stockMarshall)godzillaFollowerCurrent=eco?marshallKoren(followerSupply-k,trialDriverGrid-k):triodeCurrent(followerSupply-k,trialDriverGrid-k);
++  if(stockMarshall)godzillaFollowerCurrent=(eco||(detailedTrialMask&2))?marshallKoren(followerSupply-k,trialDriverGrid-k):triodeCurrent(followerSupply-k,trialDriverGrid-k);
+   double result=tone.process(k-dc,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,25000.,0.,3e-9,termination);
+   if(postJose){if(era!=JoseEra::Open)result=jose.process(result,dt,era,volume);else result*=volume;}else if(traditional&&postEQ)result=jose.process(result,dt,era,volume);
+   return result*wiper;
+@@ -1118,7 +1119,7 @@
+   v=tone.process(v,dt,audioPot(bass),mid,treble,p.slope,p.ct,p.cb,p.cm,470000.,47000.,50000.,33000.,10e-9,termination,true)*wiper;
+   if(!nativeMaster)return v;
+   // Provisional AC-coupled follower and return triode, matching the diagnostic topology.
+-  double lo=0.,hi=supply;for(int j=0;j<22;++j){double k=(lo+hi)*.5;if(((peaveyKorenMask&32)?marshallKoren(supply-k,100.+v-k):triodeCurrent(supply-k,100.+v-k))>k/100000.)lo=k;else hi=k;}
++  double lo=0.,hi=supply;for(int j=0;j<22;++j){double k=(lo+hi)*.5;if((((detailedTrialMask&2)||(peaveyKorenMask&32))?marshallKoren(supply-k,100.+v-k):triodeCurrent(supply-k,100.+v-k))>k/100000.)lo=k;else hi=k;}
+   double f=(lo+hi)*.5;if(postFollowerDC==0.)postFollowerDC=f;postFollowerDC+=dt/(.02+dt)*(f-postFollowerDC);
+   const StageSpec recovery{68000.,3300.,4.7e-9,47e-9,1e6,1.,0.};
+   double p=postRecovery.process(f-postFollowerDC,supply,dt,recovery,1.,0.,false,false,1.,false,false,1e6,-1,-1,false,false,(peaveyKorenMask&128)!=0);

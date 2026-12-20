@@ -7,6 +7,9 @@ echo "Output directory $d"
 cp ./*.h "$d/"
 cp "$here"/*.cpp "$d/"
 cd "$d"
+mkdir detailed
+cp *.h detail.cpp detailed/
+(cd detailed && patch -p1 < "$here/detail.patch" && g++ -O3 -std=c++17 detail.cpp -o detail && ./detail >detail.bin 2>detail.log && python3 "$here/detail.py" >detail.txt)
 patch -p1 < "$here/power.patch"
 mkdir refine
 cp *.h power.cpp refine/
