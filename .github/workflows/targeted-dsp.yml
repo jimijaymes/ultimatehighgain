@@ -1,0 +1,69 @@
+name: Targeted DSP measurements
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: 'Space-separated existing CMake executable targets'
+        required: true
+        default: 'quick_test'
+      arguments:
+        description: 'JSON array of command-line arguments applied to each target'
+        required: false
+        default: '[]'
+      timeout_seconds:
+        description: 'Maximum runtime per executable'
+        required: true
+        default: '600'
+permissions:
+  contents: read
+concurrency:
+  group: targeted-dsp-${{ github.ref }}-${{ github.event.inputs.targets }}-${{ github.event.inputs.arguments }}
+  cancel-in-progress: true
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure once
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUHG_BUILD_PLUGIN=OFF
+      - name: Build and measure selected targets
+        env:
+          TARGETS: ${{ inputs.targets }}
+          ARGUMENTS: ${{ inputs.arguments }}
+          TIMEOUT_SECONDS: ${{ inputs.timeout_seconds }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re, subprocess
+          targets = list(dict.fromkeys(os.environ['TARGETS'].split()))
+          allowed = set(re.findall(r'add_executable\(\s*([A-Za-z0-9_]+)\s', pathlib.Path('CMakeLists.txt').read_text()))
+          if not targets or len(targets)>20 or any(t not in allowed for t in targets):
+              raise SystemExit('Select existing executable targets from CMakeLists.txt')
+          args = json.loads(os.environ['ARGUMENTS'])
+          if not isinstance(args,list) or not all(isinstance(x,str) for x in args):
+              raise SystemExit('Arguments must be a JSON array of strings')
+          timeout = int(os.environ['TIMEOUT_SECONDS'])
+          if not 1 <= timeout <= 3600:
+              raise SystemExit('Timeout must be 1–3600 seconds')
+          out = pathlib.Path('measurement-results')
+          out.mkdir()
+          (out/'commit.txt').write_text(subprocess.check_output(['git','rev-parse','HEAD'],text=True))
+          subprocess.run(['cmake','--build','build','--parallel','2','--target',*targets],check=True)
+          results = []
+          for t in targets:
+              with (out/(t+'.txt')).open('w') as log:
+                  try:
+                      rc = subprocess.run([str(pathlib.Path('build',t).resolve()),*args],stdout=log,stderr=subprocess.STDOUT,timeout=timeout).returncode
+                  except subprocess.TimeoutExpired:
+                      rc = 124
+              results.append({'target':t,'exit_code':rc})
+              print(t, 'exit:',rc,flush=True)
+          (out/'summary.json').write_text(json.dumps(results,indent=2))
+          raise SystemExit(int(any(r['exit_code'] for r in results)))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: targeted-dsp-results
+          path: measurement-results/
+          if-no-files-found: warn
