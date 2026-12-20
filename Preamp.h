@@ -1,4 +1,5 @@
 #pragma once
+#include <cstring>
 #include "Circuits.h"
 #include "SupplyNetwork.h"
 #include "JoseClip.h"
@@ -312,7 +313,7 @@ struct PreampStage { AuditAA aa;
  return std::array<double,9>{bottom,cp,cb,zp,zb,zc,gstop,cm,1./bottom};
  };
  std::array<double,9> sc;
- if(stageOptTrial&2){if(!stageStaticReady||stageStaticKey!=staticKey){stageStaticValues=calcStatic();stageStaticKey=staticKey;stageStaticReady=true;}sc=stageStaticValues;}else sc=calcStatic();
+ if(stageOptTrial&2){if(!stageStaticReady||std::memcmp(stageStaticKey.data(),staticKey.data(),staticKey.size()*sizeof(double))!=0){stageStaticValues=calcStatic();stageStaticKey=staticKey;stageStaticReady=true;}sc=stageStaticValues;}else sc=calcStatic();
  const double bottom=sc[0],cp=sc[1],cb=sc[2],zp=sc[3],zb=sc[4],zc=sc[5],gstop=sc[6],cm=sc[7];
  const double postHistory=peakerAfterPot?cp*peak*zp:0.;
  if(!init){coupling=in;peak=0;brightHistory=0;gridHistory=0;}
@@ -484,36 +485,56 @@ struct AC50EQ {
 };
 // AC50-specific coupling and volume network. Backward Euler, explicit source and shunt loads.
 struct AC50Link {
+ struct Network {
+  double gp,gb,geCap,z0,z1,z2,z3,zu,gu,zup,zt,g,gw,ge,cm;
+ } network{};
+ std::array<double,17> networkKey{};
+ bool networkReady=false;
  double charge=0,brightCharge=0,peakCharge=0,gridHistory=0,upBrightCharge=0,edgeCharge=0;bool ready=false;
  double process(double in,double dt,double cap,double pos,double bright,double series,double shunt,double gridLeak,double cath,double peaker=0.,double potR=470000.,double sourceR=38000.,double miller=153e-12,double upPos=-1.,double upBright=0.,double trackShunt=0.,double edgeR=0.,double edgeC=0.,double gridStop=33000.){
  if(!ready){charge=in;ready=true;}
  // Source -> coupling cap -> source resistance -> series resistor (peaker)
  // -> volume upper leg (bright cap) -> grid, lower pot and grid leak.
- double gc=cap/dt,gp=peaker/dt,gb=bright/dt;
- double gs=1./std::max(1.,sourceR),gr=1./std::max(1.,series),gt=1./std::max(1.,potR*(1-pos));
- const double geCap=edgeC>0.?1./(std::max(1.,edgeR)+dt/edgeC):0.;
- double gl=1./std::max(1.,potR*pos)+1./gridLeak+(shunt>0?1./shunt:0.)+geCap;
- // Reduce series companion branches to equivalent Norton source.
- double z0=1./gc,z1=1./gs,z2=1./(gr+gp),z3=1./(gt+gb);
+ // Rebuild on any component, wiper, source impedance or time-step change.
+ const std::array<double,17> key{dt,cap,pos,bright,series,shunt,gridLeak,peaker,potR,
+                                  sourceR,miller,upPos,upBright,trackShunt,edgeR,edgeC,gridStop};
+ if(!networkReady || std::memcmp(networkKey.data(),key.data(),key.size()*sizeof(double))!=0){
+  double gc=cap/dt,gp=peaker/dt,gb=bright/dt;
+  double gs=1./std::max(1.,sourceR),gr=1./std::max(1.,series),gt=1./std::max(1.,potR*(1-pos));
+  const double geCap=edgeC>0.?1./(std::max(1.,edgeR)+dt/edgeC):0.;
+  double gl=1./std::max(1.,potR*pos)+1./gridLeak+(shunt>0?1./shunt:0.)+geCap;
+  // Reduce series companion branches to equivalent Norton source.
+  double z0=1./gc,z1=1./gs,z2=1./(gr+gp),z3=1./(gt+gb);
+  const double zu=upPos>=0.?1./(1./std::max(1.,potR*(1-upPos))+upBright/dt):0.;
+  const double gu=upPos>=0.?1./std::max(1.,potR*upPos):0.;
+  const double zup=z0+z1+zu;
+  const bool shunted=trackShunt>0.&&upPos<0.;
+  const double zt=shunted?1./(1./(z0+z1+z2)+1./trackShunt):0.;
+  const double g=shunted?1./(zt+z3):1./((upPos>=0.?1./(1./zup+gu):z0+z1)+z2+z3);
+  const double gw=g+gl;
+  network={gp,gb,geCap,z0,z1,z2,z3,zu,gu,zup,zt,g,gw,1./(gridStop+1./gw),miller/dt};
+  networkKey=key;
+  networkReady=true;
+ }
+ const auto& [gp,gb,geCap,z0,z1,z2,z3,zu,gu,zup,zt,g,gw,ge,cm]=network;
  double emf=in-charge-gp*peakCharge*z2-gb*brightCharge*z3;
  // Optional upstream passive volume: reduce its loaded wiper to Thevenin form.
- double zu=0.,gu=0.,eu=0.,zup=0.,eup=0.;
- if(upPos>=0.){double bu=upBright/dt;zu=1./(1./std::max(1.,potR*(1-upPos))+bu);gu=1./std::max(1.,potR*upPos);zup=z0+z1+zu;eup=in-charge-bu*upBrightCharge*zu;double a=1./zup+gu;eu=(eup/zup)/a;emf=eu-gp*peakCharge*z2-gb*brightCharge*z3;}
+ double eu=0.,eup=0.;
+ if(upPos>=0.){double bu=upBright/dt;eup=in-charge-bu*upBrightCharge*zu;double a=1./zup+gu;eu=(eup/zup)/a;emf=eu-gp*peakCharge*z2-gb*brightCharge*z3;}
  // Fixed outer-terminal shunt: reduce source and track-input node before upper pot leg.
  if(trackShunt>0.&&upPos<0.){
  const double z=z0+z1+z2, e=in-charge-gp*peakCharge*z2;
- const double zt=1./(1./z+1./trackShunt), et=e*zt/z;
- const double g=1./(zt+z3), drive=g*(et-gb*brightCharge*z3);
- const double stop=gridStop,gw=g+gl,ge=1./(stop+1./gw),cm=miller/dt,rhs=ge*drive/gw+cm*gridHistory,den=ge+cm,threshold=cath+.5;
+ const double et=e*zt/z;
+ const double drive=g*(et-gb*brightCharge*z3);
+ const double stop=gridStop,rhs=ge*drive/gw+cm*gridHistory,den=ge+cm,threshold=cath+.5;
  double v=rhs/den;
  if(v>threshold){double lo=threshold,hi=v;for(int j=0;j<16;++j){double u=std::max(0.,v-threshold),root=std::sqrt(u),f=den*v+u*root/102000.-rhs;if(std::abs(f)<1e-11)break;if(f>0)hi=v;else lo=v;double next=v-f/(den+1.5*root/102000.);v=next>lo&&next<hi?next:(lo+hi)*.5;}}
  const double w=(drive+v/stop)/(gw+1./stop),i=g*(et-gb*brightCharge*z3-w),top=et-i*zt,inputI=(e-top)/z;
  charge+=inputI*z0;peakCharge=(inputI+gp*peakCharge)*z2;brightCharge=(i+gb*brightCharge)*z3;gridHistory=v;return v;
  }
- double g=1./((upPos>=0.?1./(1./zup+gu):z0+z1)+z2+z3),drive=g*emf+geCap*edgeCharge;
+ double drive=g*emf+geCap*edgeCharge;
  // Separate wiper and grid nodes; provisional nonlinear grid current.
- const double stop=gridStop, gw=g+gl, vw=drive/gw;
- const double ge=1./(stop+1./gw), cm=miller/dt;
+ const double stop=gridStop, vw=drive/gw;
  const double rhs=ge*vw+cm*gridHistory, den=ge+cm, threshold=cath+.5;
  double v=rhs/den;
  if(v>threshold){
@@ -750,6 +771,9 @@ struct Preamp {
   return tone.process(w,dt,b,mid,treble,p.slope,p.ct,p.cb,p.cm,portR,0.,midPot,0.,outputCap,termination)*(post?position:1.)*volumeScale;
  }
  VelociraptorControls velociraptor{};
+ VelociraptorCircuit veloCircuit{VelociraptorControls{}};
+ VelociraptorControls veloKey{};
+ bool veloReady=false;
  bool velociraptorBoostActive=false; VelociraptorVoicing velociraptorVoiceActive=VelociraptorVoicing::Modded80s;
  double processVelociraptor(double input,double supply,double dt,double gain,double bass,double mid,double treble,double masterPosition,bool eco){
   const auto c=velociraptor;
@@ -757,11 +781,20 @@ struct Preamp {
    *this=Preamp{};velociraptor=c;initialized=true;active=PreampModel::BritishGold;
    archActive=BritishGoldArchitecture::Velociraptor;velociraptorBoostActive=c.boost;velociraptorVoiceActive=c.voicing;
   }
-  auto circuit=VelociraptorCircuit(c);
-  auto& p=circuit.spec;const int recovery=p.count-1;
-  // Modded 80s: 2M audio rear trim fixed at 6.5 (~409.97k).
-  if(c.voicing==VelociraptorVoicing::Modded80s)
-   p.stages[recovery].rg=std::max(1.,2e6*audioPot(VelociraptorCircuit::saturationTrim));
+  // Only the passive layout and fixed trim are invariant. Gain and loading stay live.
+  if(!veloReady || c.boost!=veloKey.boost || c.smooth!=veloKey.smooth ||
+     c.voicing!=veloKey.voicing || c.bright!=veloKey.bright ||
+     c.comparisonBrightOff!=veloKey.comparisonBrightOff){
+   veloCircuit=VelociraptorCircuit(c);
+   auto& spec=veloCircuit.spec;
+   if(c.voicing==VelociraptorVoicing::Modded80s)
+    spec.stages[spec.count-1].rg=std::max(1.,2e6*audioPot(VelociraptorCircuit::saturationTrim));
+   veloKey=c;
+   veloReady=true;
+  }
+  const auto& circuit=veloCircuit;
+  const auto& p=circuit.spec;
+  const int recovery=p.count-1;
   double early=0.,late=godzillaFollowerCurrent+stages[recovery].lastCurrent;
   for(int i=0;i<recovery;++i)early+=stages[i].lastCurrent;
   advanceCoupledRails(supply,dt,early,late,false,VelociraptorCircuit::railFeed,VelociraptorCircuit::railDrop,VelociraptorCircuit::railFilter);
