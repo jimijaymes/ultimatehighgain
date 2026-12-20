@@ -109,7 +109,9 @@ inline PowerTubeCurrents powerLoaded(Tube kind,double vp,double vg,double availa
   if(residual<1e-7){if(seed)*seed=z;c.dp-=c.dipDs*resistance*c.disDp/(1.+resistance*c.ds);return c;}
   if(e>0.)hi=z;else lo=z;
   double next=z-e/(1.+resistance*c.ds);
-  z=next>lo&&next<hi?next:(lo+hi)*.5;
+  // At cutoff the exact root can be the supply rail. Recheck its
+  // residual next iteration instead of bisecting away from the root.
+  z=(hi==available&&next>=hi&&lo<hi)?hi:(next>lo&&next<hi?next:(lo+hi)*.5);
  }
  if(seed)*seed=std::clamp(available-resistance*c.is,0.,available);
  c.dp-=c.dipDs*resistance*c.disDp/(1.+resistance*c.ds);return c;
