@@ -1,0 +1,5 @@
+0 samples 94536 max_plate_A 4.43641e-07 max_screen_A 3.55081e-07 max_screen_residual_V 9.99957e-08 max_screen_voltage_error_V 7.41152e-05 fail 0
+1 samples 94536 max_plate_A 2.43693e-07 max_screen_A 2.17572e-07 max_screen_residual_V 9.9968e-08 max_screen_voltage_error_V 5.7946e-05 fail 0
+2 samples 94536 max_plate_A 5.64223e-08 max_screen_A 4.80158e-08 max_screen_residual_V 9.99744e-08 max_screen_voltage_error_V 2.65423e-05 fail 0
+3 samples 94536 max_plate_A 6.84579e-07 max_screen_A 5.06818e-07 max_screen_residual_V 9.99967e-08 max_screen_voltage_error_V 0.000113269 fail 0
+4 samples 94536 max_plate_A 8.84301e-08 max_screen_A 7.12749e-08 max_screen_residual_V 9.99321e-08 max_screen_voltage_error_V 2.42291e-05 fail 0

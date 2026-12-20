@@ -20,16 +20,19 @@ inline const ValveExpTable valveExp{};
 // One cathode current, partitioned according to instantaneous plate/screen ratio.
 // Nominal datasheet fit; not a measured three-dimensional curve tracer fit.
 struct PowerProfile {
- double k=0.00264703972, da=0.00306420017, ds=0.0928461519, alpha0=0.949105803, n=7.55293339, soft=0.0167688729; bool beam=false;
+ double k=0.00264703972, da=0.00306420017, ds=0.0928461519, alpha0=0.949105803, n=7.55293339, soft=0.0167688729; bool beam=false; double contact=0.;
 };
-// EL34 retains the previously tested Mullard coefficients exactly.
+// EL34 and 6L6GC retain their prior coefficients exactly. Other profiles use
+// a fitted effective grid/contact-potential offset, preserving the 3/2 law.
+// EL84: Mullard/Philips; KT77 and KT88: historical GEC nominal/curve evidence.
+// See the experimental calibration report; these are not raw tracer fits.
 inline constexpr PowerProfile nominalEL34{};
 inline constexpr std::array<PowerProfile,5> powerProfiles{{
  nominalEL34,
- {0.0037016627364518, 0.00087841041133323, 0.051623626870223, 0.98337373959901, 7.4775043409693, 0.0054696628621158,false},
+ {0.0034802598832063, 0.00063779956114867, 0.042856820764409, 1, 6.3428025668831, 0.0062046979509073,false, 2.5337614843767},
  {0.0011107899181798, 0.0027767092918153, 0.12113227560706, 0.98289716885538, 0.2182682034193, 0.011105256130393,true},
- {0.0018433208576126, 0.0071275372159687, 0.12288878260838, 0.98214503698933, 0.07, 0.028826049463065,true},
- {0.0027515795109815, 0.0017466460251166, 0.1037399754373, 0.93175804946452, 0.16996467484291, 0.0038545319724905,true},
+ {0.0022186377048685, 0.00702325295925, 0.1092149838763, 0.98137690292342, 0.055000000489684, 0.033582961506106,true, 0.72495045069378},
+ {0.0018470566002233, 0.0010613985054664, 0.10838985555957, 0.95153367494739, 0.19563927936463, 0.0081951204842655,true, -1.2463503012938},
 }};
 inline const PowerProfile& powerProfile(Tube t){return powerProfiles[static_cast<size_t>(t)];}
 struct PowerDivisionTable {
@@ -73,8 +76,12 @@ inline PowerTubeCurrents powerCurrents(Tube kind,double vp,double vg,double vs){
  const bool plateActive=vp>=0.;vp=std::max(0.,vp);vs=std::max(0.,vs);
  const auto& f=powerProfile(kind);
  if(vp+vs<=0.)return {};
- double v=vg+f.da*vp+f.ds*vs,u=std::max(0.,v),du=v>0.?f.ds:0.,duDp=v>0.?f.da:0.;
- if(vs>0.){double w=f.soft*vs,x=v/w,d=0.,y=powerSoft.get(x,d);u=w*y;du=f.ds*d+f.soft*(y-x*d);duDp=f.da*d;}
+ // Contact offset is calibrated only with an energized screen. Fade it
+ // smoothly to zero below 50 V; avoid spurious current at a collapsed bus.
+ double contact=f.contact,screenGain=f.ds;
+ if(vs<50.&&contact!=0.){double t=vs*.02;screenGain+=.04*contact*(1.-t);contact*=t*(2.-t);}
+ double v=vg+f.da*vp+f.ds*vs+contact,u=std::max(0.,v),du=v>0.?screenGain:0.,duDp=v>0.?f.da:0.;
+ if(vs>0.){double w=f.soft*vs,x=v/w,d=0.,y=powerSoft.get(x,d);u=w*y;du=screenGain*d+f.soft*(y-x*d);duDp=f.da*d;}
  if(u<=0.)return {};
  double root=std::sqrt(u),ik=f.k*u*root,den=vp+vs,derivative=0.;
  // Guard the unmeasured near-zero electrode-voltage corner: no collection
