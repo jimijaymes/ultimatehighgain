@@ -1,0 +1,49 @@
+# UHG project state — start here
+
+Snapshot: 2026-12-20. Main CMake version observed: 0.4.71. This is a navigation and development guide, not evidence that every experiment is approved.
+
+## First steps for every development task
+- Read this file and AGENTS.md first. Inspect only the relevant source symbols and current branch/commit.
+- Resolve the current main SHA and CMake version when needed. Main HEAD is not necessarily the last user-approved DSP baseline; obtain the approved baseline for the specific experiment from its task or approval record.
+- Other sessions and automated audits may be working concurrently. Do not overwrite their branches or promote unapproved changes.
+- Do not scan the full workflow directory, README history, or raw artifacts unless the task actually requires it.
+
+## Source map
+- Preamp.h: preamp circuits, stage topology, loading and shared preamp solvers.
+- Amp.h: amplifier engine and integration; locate the relevant processing and control paths here.
+- CMakeLists.txt: version and executable targets; authoritative list of registered tests.
+- AGENTS.md: mandatory physical modelling, approval, validation and diagnostic build policy.
+- docs/: selected detailed design and validation records.
+- README.md: historical development log; not a reliable current-state summary by itself.
+
+## Testing entry points
+- .github/workflows/targeted-dsp.yml: manual reusable runner for existing CMake executable targets. Inputs: targets (space-separated), arguments (JSON string array), timeout_seconds. One configure/build per run, compact exit summary and raw artifacts. Newly added; execution not yet verified.
+- .github/workflows/build.yml: Windows VST3 packaging on main code pushes or manual dispatch; no unrelated diagnostics.
+- .github/workflows/release-audit.yml: existing broad audit; inspect coverage before using as a release gate.
+- Existing historical workflows remain available until unique harnesses and active dependencies are migrated. Do not create another one-off workflow if a reusable runner suffices.
+
+| Task | Existing executable targets to consider |
+|---|---|
+| Quick integrated smoke | quick_test |
+| Preamp changes | preamp_test, architecture_test, jose_test, extra_test, shared_test, stock_test, evh_test (select affected tests) |
+| Power/feedback changes | presence_test, tube_test, power_diagnostics, feedback_stability, bias_audit |
+| CPU comparison | paired_benchmark, light_compare |
+| Stability | stability_test |
+| AC30 investigation | ac30_settling, ac30_isolation |
+| Calibration | calibration |
+
+These are candidate entry points, not claims of comprehensive coverage. Check each harness's actual scope and argument support before running it. For a new measurement, prefer a reusable executable with explicit model, controls, input level, rate and mode options. Preserve absolute units, baseline identity and raw data.
+
+## Efficient development protocol
+1. Identify affected circuit or shared solver and authorized scope.
+2. Build once and run the smallest relevant smoke/measurement set.
+3. For DSP changes compare matched baseline/trial results; broaden coverage for shared paths and numerical changes as required by AGENTS.md.
+4. Report compact metrics, failures, coverage and artifact links; fetch raw logs only to diagnose anomalies. Do not treat exit status alone as tonal or numerical validation.
+5. Run broad release regression before promotion, not after every unrelated edit. Retain the approved baseline and obtain user approval for DSP promotion.
+6. Update this file only when durable navigation, approved state or testing entry points change; keep detailed measurements in artifacts or focused docs.
+
+## Current infrastructure work
+- Packaging and executable preflight triggers have been narrowed.
+- Reusable targeted runner added; validate before relying on it.
+- Historical workflow consolidation and unified release gate remain outstanding.
+- Do not remove active automation dependencies or unique inline measurement harnesses without checking them first.
