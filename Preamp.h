@@ -218,10 +218,37 @@ inline double ac50AudioPot(double x){
  for(int j=0;j<8;++j)if(key[j]==x)return val[j];
  unsigned j=slot++&7;key[j]=x;return val[j]=std::expm1(2.772588722239781*x)/15.;
 }
+// Store only the negative half. The positive half follows by symmetry.
+// Construction precedes audio processing and the table is shared by all engines.
+struct KorenSoftTable {
+ static constexpr int N=32768;
+ std::array<double,N+1> a{};
+ KorenSoftTable(){for(int j=0;j<=N;++j)a[j]=std::log1p(std::exp(-j/1024.));}
+};
+inline const KorenSoftTable korenSoft{};
+inline double korenSoftplus(double x,double& d){
+ if(!std::isfinite(x)){d=0.;return x;}
+ const double t=std::abs(x)*1024.;
+ if(t>=KorenSoftTable::N){d=x>0.?1.:0.;return std::max(0.,x);}
+ const int i=std::clamp(int(t+.5),1,KorenSoftTable::N-1);
+ const auto& a=korenSoft.a;
+ const double f=t-i,b=(a[i+1]-a[i-1])*.5,c=(a[i+1]+a[i-1])*.5-a[i];
+ const double slope=1024.*(b+2.*c*f);
+ d=x>0.?1.+slope:-slope;
+ return std::max(0.,x)+(a[i]+f*(b+c*f));
+}
+// Scoped per engine call so interleaved instances and split processing
+// cannot inherit the previous instance's quality setting.
+inline thread_local bool quadraticKoren=false;
+struct KorenScope {
+ const bool previous=quadraticKoren;
+ explicit KorenScope(bool enabled){quadraticKoren=enabled;}
+ ~KorenScope(){quadraticKoren=previous;}
+};
 inline double marshallKoren(double vp,double vg){
  if(vp<=0)return 0.;
  double x=600.*(.01+vg/std::sqrt(300.+vp*vp));
- double e=vp/600.*(std::max(0.,x)+std::log1p(std::exp(-std::abs(x))));
+ double d;double e=vp/600.*((quadraticKoren)?korenSoftplus(x,d):(std::max(0.,x)+std::log1p(std::exp(-std::abs(x)))));
  return 2.*std::pow(e,1.4)/1060.;
 }
 // Shared nominal 12AX7 small-signal parameters; circuit-specific values remain at call sites.
@@ -229,11 +256,15 @@ inline double nominalTriodeGain(double rp,double rk,double ck){return 100.*rp/(6
 inline double nominalTriodeMiller(double rp,double rk,double ck){return 2.3e-12+2.4e-12*(1.+nominalTriodeGain(rp,rk,ck));}
 inline double nominalTriodeSource(double rp,double rk,double ck){return 1./(1./rp+1./(62000.+(ck>0?0.:101.*rk)));}
 // Common intermediates for current and derivatives at an identical operating point.
+// z holds the interpolated slope in lookup mode and exp(-abs(x)) in Max.
 struct KorenTerms {
  double vp,vg,q,x,z,L,e;
- KorenTerms(double p,double g):vp(p),vg(g),q(std::sqrt(300.+p*p)),x(600.*(.01+g/q)),z(std::exp(-std::abs(x))),L(std::max(0.,x)+std::log1p(z)),e(p*L/600.){}
+ KorenTerms(double p,double g):vp(p),vg(g),q(std::sqrt(300.+p*p)),x(600.*(.01+g/q)),z(0.),L(0.),e(0.){
+ if(quadraticKoren)L=korenSoftplus(x,z);
+ else {z=std::exp(-std::abs(x));L=std::max(0.,x)+std::log1p(z);}
+ e=p*L/600.;}
  double derivative(double R,double cr) const {
-   double sig=x>=0?1./(1.+z):z/(1.+z);
+   double sig=(quadraticKoren)?z:x>=0?1./(1.+z):z/(1.+z);
    double de=(-R*L+vp*sig*600.*(-cr/q+vg*vp*R/(q*q*q)))/600.;
    return 2.8/1060.*std::pow(e,.4)*de-1.;
  }
@@ -275,7 +306,7 @@ struct PreampStage { AuditAA aa;
   double gp,gm;
   if((realtimeOptTrial&2)&&vp>0.){
     KorenTerms a(vp,vg);
-    const double sig=a.x>=0?1./(1.+a.z):a.z/(1.+a.z);
+    const double sig=(quadraticKoren)?a.z:a.x>=0?1./(1.+a.z):a.z/(1.+a.z);
     const double scale=2.8/1060.*std::pow(a.e,.4);
     auto deriv=[&](double R,double cr){double de=(-R*a.L+vp*sig*600.*(-cr/a.q+vg*vp*R/(a.q*a.q*a.q)))/600.;return scale*de-1.;};
     gp=std::max(0.,-1.-deriv(1.,0.));gm=std::max(0.,-1.-deriv(0.,1.));
@@ -425,7 +456,7 @@ struct PreampStage { AuditAA aa;
      const bool reuseKoren=(stageOptTrial&1)&&koren&&vp>0.;
      double qShared=0.,xShared=0.,zShared=0.,lShared=0.;
      double current;
-     if(reuseKoren){qShared=std::sqrt(300.+vp*vp);xShared=600.*(.01+g/qShared);zShared=std::exp(-std::abs(xShared));lShared=std::max(0.,xShared)+std::log1p(zShared);current=2.*std::pow(vp/600.*lShared,1.4)/1060.;}
+     if(reuseKoren){qShared=std::sqrt(300.+vp*vp);xShared=600.*(.01+g/qShared);if(quadraticKoren)lShared=korenSoftplus(xShared,zShared);else{zShared=std::exp(-std::abs(xShared));lShared=std::max(0.,xShared)+std::log1p(zShared);}current=2.*std::pow(vp/600.*lShared,1.4)/1060.;}
      else current=koren?marshallKoren(vp,g):triodeCurrent(vp,g);
      double f=current-i;
      if(std::abs(f)<1e-10)break;
@@ -434,7 +465,7 @@ struct PreampStage { AuditAA aa;
      if(koren&&vp>0){
        double q=reuseKoren?qShared:std::sqrt(300.+vp*vp),x=reuseKoren?xShared:600.*(.01+g/q);
        double L=reuseKoren?lShared:std::max(0.,x)+std::log1p(std::exp(-std::abs(x)));
-       double sig=reuseKoren?(x>=0?1./(1.+zShared):zShared/(1.+zShared)):(x>=0?1./(1.+std::exp(-x)):std::exp(x)/(1.+std::exp(x)));
+       double sig=reuseKoren?((quadraticKoren)?zShared:x>=0?1./(1.+zShared):zShared/(1.+zShared)):(x>=0?1./(1.+std::exp(-x)):std::exp(x)/(1.+std::exp(x)));
        double e=vp*L/600.;
        double de=(-R*L+vp*sig*600.*(-cr/q+g*vp*R/(q*q*q)))/600.;
        d+=2.8/1060.*std::pow(e,.4)*de;
