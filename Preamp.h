@@ -332,11 +332,22 @@ struct PreampStage { AuditAA aa;
  double cur=std::clamp(lastCurrent,lo,hi);
  if(eco && std::abs(residual(cur))>2e-5)cur=std::clamp(K*triodeLoad.get(u,a),lo,hi);
  for(int n=0;n<24;++n){
+ if((topologyOptTrial&4)&&koren){
+  const double cathode=bypass?fixedCath:cur*s.rk;
+  const double vp=loadB-cur*loadR-cathode;
+  const KorenTerms terms(vp,grid-cathode);
+  const double f=(vp<=0.?0.:2.*std::pow(vp/600.*terms.L,1.4)/1060.)-cur;
+  if(std::abs(f)<(eco?1e-8:1e-10))break;
+  if(f>0)lo=cur;else hi=cur;
+  const double d=vp<=0.?-1.:terms.derivative(plateResistance,bypass?0.:s.rk);
+  const double next=d<0.?cur-f/d:(lo+hi)*.5;
+  cur=next>lo&&next<hi?next:(lo+hi)*.5;
+  continue;
+ }
  double f=residual(cur);if(std::abs(f)<(eco?1e-8:1e-10))break;
  if(f>0)lo=cur;else hi=cur;
  double next;
- if((topologyOptTrial&4)&&koren){double eps=1e-8;double d=(residual(cur+eps)-f)/eps;next=d<0.?cur-f/d:(lo+hi)*.5;}
- else{
+ {
  double k=bypass?fixedCath:cur*s.rk;
  double vp=loadB-cur*loadR-k;
  double u=std::max(0.,1.125+grid-k+2+(vp-250)/100);
@@ -537,7 +548,21 @@ struct AC50Triode { AuditAA aa;
  // Warm-started safeguarded Newton solve, with analytic derivative of the existing triode law.
  bool useKoren=false;
  double solveCurrent(double grid,double supply,double base,double resistance,double cathR,double guess){
- if(useKoren){double lo=0.,hi=std::max(0.,(supply-base)/resistance),i=std::clamp(guess,lo,hi);for(int j=0;j<24;++j){double vp=supply-base-resistance*i,vg=grid-base-cathR*i,f=marshallKoren(vp,vg)-i;if(std::abs(f)<1e-10)break;if(f>0)lo=i;else hi=i;double d=korenResidualDerivative(vp,vg,resistance,cathR),next=i-f/d;i=next>lo&&next<hi?next:(lo+hi)*.5;}return i;}
+ if(useKoren){
+  double lo=0.,hi=std::max(0.,(supply-base)/resistance),i=std::clamp(guess,lo,hi);
+  for(int j=0;j<24;++j){
+   const double vp=supply-base-resistance*i,vg=grid-base-cathR*i;
+   const KorenTerms terms(vp,vg);
+   // Preserve marshallKoren's operation order for the current.
+   const double f=(vp<=0.?0.:2.*std::pow(vp/600.*terms.L,1.4)/1060.)-i;
+   if(std::abs(f)<1e-10)break;
+   if(f>0)lo=i;else hi=i;
+   const double slope=vp<=0.?-1.:terms.derivative(resistance,cathR);
+   const double next=i-f/slope;
+   i=next>lo&&next<hi?next:(lo+hi)*.5;
+  }
+  return i;
+ }
  constexpr double K=.0012/(1.125*1.0606601717798212);
  double lo=0,hi=std::max(0.,(supply-base)/resistance),i=std::clamp(guess,lo,hi);
  for(int n=0;n<16;++n){double vp=supply-base-resistance*i,vg=grid-base-cathR*i,u=std::max(0.,1.125+vg+2+(vp-250)/100),root=std::sqrt(u),knee=std::clamp(vp/10.,0.,1.);double f=K*u*root*knee-i;if(std::abs(f)<1e-10)break;if(f>0)lo=i;else hi=i;double d=1+1.5*K*root*(cathR+resistance/100)*knee;if(vp>0&&vp<10)d+=K*u*root*resistance/10.;double next=i+f/d;i=next>lo&&next<hi?next:(lo+hi)*.5;}return i;
