@@ -87,7 +87,24 @@ struct KongEraClip {
   if(gridLaw>0.){ // Warm-start from previous cathode voltage, with safeguarded secant and bisection fallback.
    v=std::clamp(cathHistory-loadedCap,lo,hi);double prev=v,prevF=0.;bool have=false;
    for(int j=0;j<48;++j){double f=residual(v);if(std::abs(f)<1e-12||hi-lo<1e-9)break;if(f>0.)lo=v;else hi=v;double next=(lo+hi)*.5;if(have&&f!=prevF){double sec=v-f*(v-prev)/(f-prevF);if(std::isfinite(sec)&&sec>lo&&sec<hi&&j%4!=3)next=sec;}prev=v;prevF=f;have=true;v=next;}
-  }else{for(int j=0;j<40;++j){double x=(lo+hi)*.5;if(residual(x)>0.)lo=x;else hi=x;}v=(lo+hi)*.5;}
+  }else{
+   // Try a local secant step. Retain the original bisection on failure.
+   v=std::clamp(cathHistory-loadedCap,lo,hi);
+   double prev=v+1e-4,prevF=residual(prev);
+   bool solved=false;
+   for(int j=0;j<12;++j){
+    const double f=residual(v);
+    if(std::abs(f)<1e-14){solved=true;break;}
+    if(f==prevF)break;
+    const double next=v-f*(v-prev)/(f-prevF);
+    if(!(next>lo&&next<hi))break;
+    prev=v;prevF=f;v=next;
+   }
+   if(!solved){
+    for(int j=0;j<40;++j){double x=(lo+hi)*.5;if(residual(x)>0.)lo=x;else hi=x;}
+    v=(lo+hi)*.5;
+   }
+  }
   const double i=branch(v);follower=loadedCap+v+(R+a)*i;followerCurrent=tube(std::max(0.,supply-follower),gridAt(follower)-follower);loadedCap+=a*i;cathHistory=follower;
   return !post&&t==0.?0.:wiper(v);
  }
