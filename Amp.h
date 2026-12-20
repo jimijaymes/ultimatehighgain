@@ -275,20 +275,20 @@ template<bool LightSolver> struct EngineImpl {
  // Same implicit bracketed feedback algorithm as Economy; replay physical state.
  const auto oldPI=pi;const double oldFA=rectoFilterA,oldFB=rectoFilterB;const auto oldPresence=presenceNet;const auto oldGrid1=grid1,oldGrid2=grid2;
  const double oldPiSupplyNode=piSupplyNode,oldSupply=supply,oldScreen=screen,oldCath=cathodeV,oldMag=magI,oldFlux=flux,oldCap=capV,oldInd=indI,oldCoil=coilI,oldLoss=lossI,oldPeak=peakPlate,oldCut=cutState,oldModern=modernState;
- double el34PrimarySeed=0.;
+ double powerPrimarySeed=0.;
  auto trial=[&](double terminal){
 #ifdef UHG_ISOLATION
  ++auditFeedbackCalls;
 #endif
- pi=oldPI;rectoFilterA=oldFA;rectoFilterB=oldFB;piSupplyNode=oldPiSupplyNode;presenceNet=oldPresence;grid1=oldGrid1;grid2=oldGrid2;supply=oldSupply;screen=oldScreen;cathodeV=oldCath;magI=oldMag;flux=oldFlux;capV=oldCap;indI=oldInd;coilI=oldCoil;lossI=oldLoss;peakPlate=oldPeak;cutState=oldCut;modernState=oldModern;return detailedTrial(v,m,q,t,ps,cathodeBias,target,terminal,t.nominalEL34?&el34PrimarySeed:nullptr);};
+ pi=oldPI;rectoFilterA=oldFA;rectoFilterB=oldFB;piSupplyNode=oldPiSupplyNode;presenceNet=oldPresence;grid1=oldGrid1;grid2=oldGrid2;supply=oldSupply;screen=oldScreen;cathodeV=oldCath;magI=oldMag;flux=oldFlux;capV=oldCap;indI=oldInd;coilI=oldCoil;lossI=oldLoss;peakPlate=oldPeak;cutState=oldCut;modernState=oldModern;return detailedTrial(v,m,q,t,ps,cathodeBias,target,terminal,t.coupledPowerLaw?&powerPrimarySeed:nullptr);};
  double lo=-4096.,hi=4096.,estimate=std::clamp(fb,lo,hi),fl=0.,fh=0.;bool haveL=false,haveH=false;
- double el34PrevEstimate=0.,el34PrevF=0.;
+ double powerPrevEstimate=0.,powerPrevF=0.;
  for(int k=0;k<32;++k){double y=trial(estimate);double f=fb-estimate;if(std::abs(f)<((controls.powerTrial&2048)?1e-2:1e-5))return y;if(f>0){lo=estimate;fl=f;haveL=true;}else{hi=estimate;fh=f;haveH=true;}double next=haveL&&haveH?lo+(hi-lo)*fl/(fl-fh):std::clamp(estimate+f*.25,lo,hi);
-  // EL34-only trial: use the two most recent same-sample residuals to
+  // Coupled power-law trial: use the two most recent same-sample residuals to
   // extrapolate a feedback root even before both bracket signs are found.
-  if(t.nominalEL34&&k>0&&f!=el34PrevF){double sec=estimate-f*(estimate-el34PrevEstimate)/(f-el34PrevF);if(sec>lo&&sec<hi&&std::abs(sec-estimate)<=4.*std::max(std::abs(f),.001))next=sec;}
+  if(t.coupledPowerLaw&&k>0&&f!=powerPrevF){double sec=estimate-f*(estimate-powerPrevEstimate)/(f-powerPrevF);if(sec>lo&&sec<hi&&std::abs(sec-estimate)<=4.*std::max(std::abs(f),.001))next=sec;}
   if(k%4==3||!(next>lo&&next<hi))next=(lo+hi)*.5;
-  el34PrevEstimate=estimate;el34PrevF=f;estimate=next;}
+  powerPrevEstimate=estimate;powerPrevF=f;estimate=next;}
 #ifdef UHG_ISOLATION
  ++auditFeedbackExhausted;
 #endif
@@ -457,10 +457,10 @@ template<bool LightSolver> struct EngineImpl {
  const double localPlate=std::max(0.,supply-el84PlateDrop(m,active,q));
  const double localScreen=std::max(0.,screen-el84ScreenDrop(m,active,q));
  const double gridBase1=coeff.u0+g1-t.vg,gridBase2=coeff.u0+g2-t.vg;
- double el34Seed1=std::max(0.,localScreen-cathodeV),el34Seed2=std::max(0.,localScreen-cath2);
+ double powerSeed1=std::max(0.,localScreen-cathodeV),powerSeed2=std::max(0.,localScreen-cath2);
  auto branch=[&](double vp,double vg,bool second){const double cathodeV=second?cath2:this->cathodeV; const double screenAvailable=std::max(0.,localScreen-cathodeV);
- if(t.nominalEL34){
-  double err=0.;auto c=(controls.powerTrial&131072)?el34Currents(vp-cathodeV,vg,screenAvailable):el34Loaded(vp-cathodeV,vg,screenAvailable,q.screenR,err,second?&el34Seed2:&el34Seed1);
+ if(t.coupledPowerLaw){
+  double err=0.;auto c=(controls.powerTrial&131072)?powerCurrents(t.kind,vp-cathodeV,vg,screenAvailable):powerLoaded(t.kind,vp-cathodeV,vg,screenAvailable,q.screenR,err,second?&powerSeed2:&powerSeed1);
 #ifdef UHG_ISOLATION
   testScreenResidual=std::max(testScreenResidual,err);
 #endif
@@ -493,7 +493,7 @@ const double plateV=vp-cathodeV;const double p=std::max(0.,plateV);const double 
  Branch cachedA{},cachedB{};double cachedV=0;bool cached=false;
  auto residual=[&](double v){auto a=branch(localPlate-v*.5,g1,false),b=branch(localPlate+v*.5,g2,true);cachedA=a;cachedB=b;cachedV=v;cached=true;return ((a.ip-b.ip)*q.pairs*.5-magI/magDen+reflectedHistory/loadZ)*reflectedZ-v;};
  double primaryV=0;
- if(t.nominalEL34){
+ if(t.coupledPowerLaw){
   // Primary derivative includes instantaneous screen-resistor loading.
   // The feedback replay can reuse the preceding root as a numerical seed,
   // not a physical state. A bracket guards cutoff and sharp knees.
@@ -509,7 +509,7 @@ const double plateV=vp-cathodeV;const double p=std::max(0.,plateV);const double 
  }else{
  double trialV=0.,oldV=0.,oldF=0.;for(int k=0;k<24;++k){double v=trialV;double f=residual(v);if(std::abs(f)<((controls.powerTrial&0x4000000u)?.01:.00001)){lo=hi=v;break;}if(f>0)lo=v;else hi=v;trialV=(lo+hi)*.5;if(!controls.eco&&k>0&&((controls.powerTrial&0x8000000u)?k%8!=7:k%4!=3)&&f!=oldF){double next=v-f*(v-oldV)/(f-oldF);if(next>lo&&next<hi)trialV=next;}oldV=v;oldF=f;}
  }
- primaryV=(lo+hi)*.5;if(t.nominalEL34&&primarySeed)*primarySeed=primaryV;const bool reuse=cached&&cachedV==primaryV;auto a1=reuse?cachedA:branch(localPlate-primaryV*.5,g1,false),a2=reuse?cachedB:branch(localPlate+primaryV*.5,g2,true);double i1=a1.ip,i2=a2.ip;
+ primaryV=(lo+hi)*.5;if(t.coupledPowerLaw&&primarySeed)*primarySeed=primaryV;const bool reuse=cached&&cachedV==primaryV;auto a1=reuse?cachedA:branch(localPlate-primaryV*.5,g1,false),a2=reuse?cachedB:branch(localPlate+primaryV*.5,g2,true);double i1=a1.ip,i2=a2.ip;
  
 #ifdef UHG_ISOLATION
  testPrimaryResidual=std::abs(((i1-i2)*q.pairs*.5-magI/magDen+reflectedHistory/loadZ)*reflectedZ-primaryV);

@@ -5,8 +5,8 @@
 namespace uhg {
 enum class Tube { EL34, EL84, L6, KT88, KT77 };
 // Local datasheet anchor fit, not a full curve fit. SI units.
-struct TubeData {double mu, gm, va, vg, vs, ia, is, rp, knee, idle, rating; bool nominalEL34=false;};
-inline TubeData data(Tube t){switch(t){case Tube::KT77:return {11.5,.0105,250,-15,250,.100,.010,23000,25,.035,25};case Tube::KT88:return {8,.0115,250,-15,250,.140,.003,12000,25,.050,42};case Tube::EL84:return {19,.0113,250,-7.3,250,.048,.0055,40000,18,.035,12};case Tube::L6:return {13,.006,250,-14,250,.072,.005,22500,30,.035,30};default:return {11,.011,250,-12.2,250,.100,.015,15000,25,.035,25,true};}}
+struct TubeData {double mu, gm, va, vg, vs, ia, is, rp, knee, idle, rating; bool coupledPowerLaw=false; Tube kind=Tube::EL34;};
+inline TubeData data(Tube t){switch(t){case Tube::KT77:return {11.5,.0105,250,-15,250,.100,.010,23000,25,.035,25,true,Tube::KT77};case Tube::KT88:return {8,.0115,250,-15,250,.140,.003,12000,25,.050,42,true,Tube::KT88};case Tube::EL84:return {19,.0113,250,-7.3,250,.048,.0055,38000,18,.035,12,true,Tube::EL84};case Tube::L6:return {13,.006,250,-14,250,.072,.005,22500,30,.035,30,true,Tube::L6};default:return {11,.011,250,-12.2,250,.100,.015,15000,25,.035,25,true};}}
 inline double emission(TubeData t,double vg,double vs){double u0=1.5*t.ia/t.gm;double u=std::max(0.,u0+vg-t.vg+(vs-t.vs)/t.mu);return t.ia*(u/u0)*std::sqrt(u/u0);}
 // Shared immutable table of exp(-x), linear interpolation at 1/256 spacing.
 struct ValveExpTable {
@@ -19,21 +19,32 @@ inline const ValveExpTable valveExp{};
 // Koren-style smooth emission fitted to published Mullard operating points.
 // One cathode current, partitioned according to instantaneous plate/screen ratio.
 // Nominal datasheet fit; not a measured three-dimensional curve tracer fit.
-struct EL34Profile {
- double k=0.00264703972, da=0.00306420017, ds=0.0928461519, alpha0=0.949105803, n=7.55293339, soft=0.0167688729;
+struct PowerProfile {
+ double k=0.00264703972, da=0.00306420017, ds=0.0928461519, alpha0=0.949105803, n=7.55293339, soft=0.0167688729; bool beam=false;
 };
-inline constexpr EL34Profile nominalEL34{};
-struct EL34DivisionTable {
+// EL34 retains the previously tested Mullard coefficients exactly.
+inline constexpr PowerProfile nominalEL34{};
+inline constexpr std::array<PowerProfile,5> powerProfiles{{
+ nominalEL34,
+ {0.0037016627364518, 0.00087841041133323, 0.051623626870223, 0.98337373959901, 7.4775043409693, 0.0054696628621158,false},
+ {0.0011107899181798, 0.0027767092918153, 0.12113227560706, 0.98289716885538, 0.2182682034193, 0.011105256130393,true},
+ {0.0018433208576126, 0.0071275372159687, 0.12288878260838, 0.98214503698933, 0.07, 0.028826049463065,true},
+ {0.0027515795109815, 0.0017466460251166, 0.1037399754373, 0.93175804946452, 0.16996467484291, 0.0038545319724905,true},
+}};
+inline const PowerProfile& powerProfile(Tube t){return powerProfiles[static_cast<size_t>(t)];}
+struct PowerDivisionTable {
  static constexpr int N=8192;
  std::array<double,N+1> a{};
- EL34DivisionTable(){for(int i=0;i<=N;++i){double x=double(i)/N;a[i]=exact(x);}}
+ PowerDivisionTable(const PowerProfile& f){for(int i=0;i<=N;++i){double x=double(i)/N;a[i]=exact(x,f);}}
  static constexpr double kneeX=4./N;
- static double raw(double x){return std::min(1.,nominalEL34.alpha0*std::pow((2./3.141592653589793)*std::atan2(x,1.-x),1./nominalEL34.n));}
+ static double raw(double x,const PowerProfile& f){
+  if(f.beam){const double q=f.n*(1.-x);return f.alpha0*x*x/(x*x+q*q);}
+  return std::min(1.,f.alpha0*std::pow((2./3.141592653589793)*std::atan2(x,1.-x),1./f.n));}
  // Published power law has an infinite slope at Va=0. Smooth only the
  // sub-0.05% plate/screen-ratio corner to a finite derivative.
- static double exact(double x){if(x>=kneeX)return raw(x);
-  double a=raw(kneeX),phase=(2./3.141592653589793)*std::atan2(kneeX,1.-kneeX);
-  double d=a/(nominalEL34.n*phase)*(2./3.141592653589793)/(kneeX*kneeX+(1.-kneeX)*(1.-kneeX))*kneeX;
+ static double exact(double x,const PowerProfile& f){if(f.beam||x>=kneeX)return raw(x,f);
+  double a=raw(kneeX,f),phase=(2./3.141592653589793)*std::atan2(kneeX,1.-kneeX);
+  double d=a/(f.n*phase)*(2./3.141592653589793)/(kneeX*kneeX+(1.-kneeX)*(1.-kneeX))*kneeX;
   double t=x/kneeX;return t*((2.*a-d)+(d-a)*t);
  }
  double get(double x,double& derivative) const {
@@ -44,26 +55,26 @@ struct EL34DivisionTable {
   derivative=(a[j+1]-a[j])*N;return a[j]+(a[j+1]-a[j])*(f-j);
  }
 };
-inline const EL34DivisionTable el34Division{};
+inline const std::array<PowerDivisionTable,5> powerDivision{{PowerDivisionTable(powerProfiles[0]),PowerDivisionTable(powerProfiles[1]),PowerDivisionTable(powerProfiles[2]),PowerDivisionTable(powerProfiles[3]),PowerDivisionTable(powerProfiles[4])}};
 // Table of log(1+exp(x)) and its local derivative. Immutable and shared.
-struct EL34SoftTable {
+struct PowerSoftTable {
  static constexpr int N=8192;
  std::array<double,N+1> a{};
- EL34SoftTable(){for(int i=0;i<=N;++i){double x=-20.+40.*i/N;a[i]=std::log1p(std::exp(x));}}
+ PowerSoftTable(){for(int i=0;i<=N;++i){double x=-20.+40.*i/N;a[i]=std::log1p(std::exp(x));}}
  double get(double x,double& d)const{
   if(x<=-20.){d=0.;return 0.;}
   if(x>=20.){d=1.;return x;}
   double t=(x+20.)*(N/40.);int j=std::min(N-1,int(t));d=(a[j+1]-a[j])*(N/40.);return a[j]+(a[j+1]-a[j])*(t-j);
  }
 };
-inline const EL34SoftTable el34Soft{};
+inline const PowerSoftTable powerSoft{};
 struct PowerTubeCurrents {double ip,is,ds,dp=0.,dipDs=0.,disDp=0.;};
-inline PowerTubeCurrents el34Currents(double vp,double vg,double vs){
+inline PowerTubeCurrents powerCurrents(Tube kind,double vp,double vg,double vs){
  const bool plateActive=vp>=0.;vp=std::max(0.,vp);vs=std::max(0.,vs);
- const auto& f=nominalEL34;
+ const auto& f=powerProfile(kind);
  if(vp+vs<=0.)return {};
  double v=vg+f.da*vp+f.ds*vs,u=std::max(0.,v),du=v>0.?f.ds:0.,duDp=v>0.?f.da:0.;
- if(vs>0.){double w=f.soft*vs,x=v/w,d=0.,y=el34Soft.get(x,d);u=w*y;du=f.ds*d+f.soft*(y-x*d);duDp=f.da*d;}
+ if(vs>0.){double w=f.soft*vs,x=v/w,d=0.,y=powerSoft.get(x,d);u=w*y;du=f.ds*d+f.soft*(y-x*d);duDp=f.da*d;}
  if(u<=0.)return {};
  double root=std::sqrt(u),ik=f.k*u*root,den=vp+vs,derivative=0.;
  // Guard the unmeasured near-zero electrode-voltage corner: no collection
@@ -72,7 +83,7 @@ inline PowerTubeCurrents el34Currents(double vp,double vg,double vs){
  double dik=scale*du,dikDp=scale*duDp;
  if(den<1.){dik=dik*den+ik;dikDp=dikDp*den+ik;ik*=den;}
  const double invDen=1./den;
- double a=el34Division.get(vp*invDen,derivative);
+ double a=powerDivision[static_cast<size_t>(kind)].get(vp*invDen,derivative);
  const double invSlope=derivative*invDen*invDen;
  double daDs=-invSlope*vp,daDp=invSlope*vs;
  if(vs<1.){daDs=daDs*vs-(1.-a);daDp*=vs;a=1.-(1.-a)*vs;}
@@ -80,14 +91,14 @@ inline PowerTubeCurrents el34Currents(double vp,double vg,double vs){
  double is=ik*(1.-a),ds=dik*(1.-a)-ik*daDs;
  return {ik*a,is,ds,plateActive?dikDp*a+ik*daDp:0.,dik*a+ik*daDs,plateActive?dikDp*(1.-a)-ik*daDp:0.};
 }
-inline PowerTubeCurrents el34Loaded(double vp,double vg,double available,double resistance,double& residual,double* seed=nullptr){
+inline PowerTubeCurrents powerLoaded(Tube kind,double vp,double vg,double available,double resistance,double& residual,double* seed=nullptr){
  available=std::max(0.,available);residual=0.;
- if(available<=0.||resistance<=0.)return el34Currents(vp,vg,available);
+ if(available<=0.||resistance<=0.)return powerCurrents(kind,vp,vg,available);
  double lo=0.,hi=available,z=seed?std::clamp(*seed,0.,available):available;
  PowerTubeCurrents c{};
  // Safeguarded Newton: screen-current monotonicity gives a bracket; no allocations.
  for(int j=0;j<14;++j){
-  c=el34Currents(vp,vg,z);double e=z+resistance*c.is-available;residual=std::abs(e);
+  c=powerCurrents(kind,vp,vg,z);double e=z+resistance*c.is-available;residual=std::abs(e);
   if(residual<1e-7){if(seed)*seed=z;c.dp-=c.dipDs*resistance*c.disDp/(1.+resistance*c.ds);return c;}
   if(e>0.)hi=z;else lo=z;
   double next=z-e/(1.+resistance*c.ds);
@@ -96,8 +107,11 @@ inline PowerTubeCurrents el34Loaded(double vp,double vg,double available,double 
  if(seed)*seed=std::clamp(available-resistance*c.is,0.,available);
  c.dp-=c.dipDs*resistance*c.disDp/(1.+resistance*c.ds);return c;
 }
-inline double plate(TubeData t,double vp,double vg,double vs){if(t.nominalEL34)return el34Currents(vp,vg,vs).ip;vp=std::max(0.,vp);double knee=(1-valveExp.get(vp/t.knee))/(1-valveExp.get(t.va/t.knee));double slope=std::max(0.,1+(vp-t.va)/(t.rp*t.ia));return emission(t,vg,vs)*knee*slope;}
-inline double screenCurrent(TubeData t,double vp,double vg,double vs){if(t.nominalEL34)return el34Currents(vp,vg,vs).is;double share=t.is/t.ia; double collect=1+2*valveExp.get(std::max(0.,vp)/t.knee);double ref=1+2*valveExp.get(t.va/t.knee);return emission(t,vg,vs)*share*collect/ref*std::max(0.,vs)/t.vs;}
+inline PowerTubeCurrents el34Currents(double vp,double vg,double vs){return powerCurrents(Tube::EL34,vp,vg,vs);}
+inline PowerTubeCurrents el34Loaded(double vp,double vg,double available,double r,double& residual,double* seed=nullptr){return powerLoaded(Tube::EL34,vp,vg,available,r,residual,seed);}
+struct EL34DivisionTable {static double exact(double x){return PowerDivisionTable::exact(x,nominalEL34);}};
+inline double plate(TubeData t,double vp,double vg,double vs){if(t.coupledPowerLaw)return powerCurrents(t.kind,vp,vg,vs).ip;vp=std::max(0.,vp);double knee=(1-valveExp.get(vp/t.knee))/(1-valveExp.get(t.va/t.knee));double slope=std::max(0.,1+(vp-t.va)/(t.rp*t.ia));return emission(t,vg,vs)*knee*slope;}
+inline double screenCurrent(TubeData t,double vp,double vg,double vs){if(t.coupledPowerLaw)return powerCurrents(t.kind,vp,vg,vs).is;double share=t.is/t.ia; double collect=1+2*valveExp.get(std::max(0.,vp)/t.knee);double ref=1+2*valveExp.get(t.va/t.knee);return emission(t,vg,vs)*share*collect/ref*std::max(0.,vs)/t.vs;}
 // Factorised lookup of the ECC83 resistive load line. Axis u is effective
 // grid overdrive; axis a represents the combined plate/cathode resistance.
 struct TriodeLoadTable {
