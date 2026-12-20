@@ -603,7 +603,9 @@ struct AC50PassiveMixer {
    res(o,o+1,100000.);res(o,o+6,0.01);
    stamp(o+6,o+2,tc[n]/dt,tc[n]/dt*h[n][0]);stamp(o+1,o+3,22e-9/dt,22e-9/dt*h[n][1]);stamp(o+1,o+4,22e-9/dt,22e-9/dt*h[n][2]);
    res(o+3,o+4,100.+1e6*bass[n]);if(mode==0)res(o+4,-1,100.+1e6*(1.-bass[n]));if(mode==1)res(o+3,-1,1e6);
-   res(o+4,-1,(mode==2?hot:rm)[std::clamp(c.depth[n],0,4)]);
+   // Resolve the index before selecting the table. GCC 14 can miscompile the conditional array subscript.
+   const int depth=std::clamp(c.depth[n],0,4);
+   res(o+4,-1,mode==2?hot[depth]:rm[depth]);
    res(o+2,o+5,100.+1e6*(1.-treble[n]));res(o+5,o+3,100.+1e6*treble[n]);res(o+5,14,470000.);
   }
   res(14,-1,c.masterBypass?1e6:hi+sh);
