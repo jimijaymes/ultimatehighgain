@@ -226,6 +226,21 @@ struct KorenSoftTable {
  KorenSoftTable(){for(int j=0;j<=N;++j)a[j]=std::log1p(std::exp(-j/1024.));}
 };
 inline const KorenSoftTable korenSoft{};
+// Light only. Interpolate x^0.4 on a square-root grid and multiply
+// by x for the current law. Keep analytical tails near cutoff and overload.
+inline thread_local bool lightKorenPower=false;
+struct KorenPower {
+ double a[2049];
+ KorenPower(){for(int j=0;j<=2048;j++)a[j]=std::pow(j/512.,.8);}
+};
+inline const KorenPower powers{};
+template<bool current> inline double korenPower(double x){
+ if(!lightKorenPower||!(x>=1e-4&&x<16.))return std::pow(x,current?1.4:.4);
+ double t=std::sqrt(x)*512.;int i=std::min(2047,int(t+.5));double f=t-i;
+ auto& a=powers.a;
+ double v=a[i]+.5*f*((a[i+1]-a[i-1])+f*(a[i+1]+a[i-1]-2*a[i]));
+ return current?x*v:v;
+}
 inline double korenSoftplus(double x,double& d){
  if(!std::isfinite(x)){d=0.;return x;}
  const double t=std::abs(x)*1024.;
@@ -242,14 +257,18 @@ inline double korenSoftplus(double x,double& d){
 inline thread_local bool quadraticKoren=false;
 struct KorenScope {
  const bool previous=quadraticKoren;
- explicit KorenScope(bool enabled){quadraticKoren=enabled;}
- ~KorenScope(){quadraticKoren=previous;}
+ const bool previousPower=lightKorenPower;
+ explicit KorenScope(bool enabled,bool light=false){
+   quadraticKoren=enabled;
+   lightKorenPower=enabled&&light;
+ }
+ ~KorenScope(){quadraticKoren=previous;lightKorenPower=previousPower;}
 };
 inline double marshallKoren(double vp,double vg){
  if(vp<=0)return 0.;
  double x=600.*(.01+vg/std::sqrt(300.+vp*vp));
  double d;double e=vp/600.*((quadraticKoren)?korenSoftplus(x,d):(std::max(0.,x)+std::log1p(std::exp(-std::abs(x)))));
- return 2.*std::pow(e,1.4)/1060.;
+ return 2.*korenPower<true>(e)/1060.;
 }
 // Shared nominal 12AX7 small-signal parameters; circuit-specific values remain at call sites.
 inline double nominalTriodeGain(double rp,double rk,double ck){return 100.*rp/(62000.+rp+(ck>0?0.:101.*rk));}
@@ -266,7 +285,7 @@ struct KorenTerms {
  double derivative(double R,double cr) const {
    double sig=(quadraticKoren)?z:x>=0?1./(1.+z):z/(1.+z);
    double de=(-R*L+vp*sig*600.*(-cr/q+vg*vp*R/(q*q*q)))/600.;
-   return 2.8/1060.*std::pow(e,.4)*de-1.;
+   return 2.8/1060.*korenPower<false>(e)*de-1.;
  }
 };
 inline double korenResidualDerivative(double vp,double vg,double R,double cr){
@@ -276,7 +295,7 @@ inline double korenResidualDerivative(double vp,double vg,double R,double cr){
  double sig=x>=0?1./(1.+std::exp(-x)):std::exp(x)/(1.+std::exp(x));
  double e=vp*L/600.;
  double de=(-R*L+vp*sig*600.*(-cr/q+vg*vp*R/(q*q*q)))/600.;
- return 2.8/1060.*std::pow(e,.4)*de-1.;
+ return 2.8/1060.*korenPower<false>(e)*de-1.;
 }
 inline thread_local int aaTrial=0; inline constexpr int aaOrder=2;
 struct AuditAA {
@@ -307,7 +326,7 @@ struct PreampStage { AuditAA aa;
   if((realtimeOptTrial&2)&&vp>0.){
     KorenTerms a(vp,vg);
     const double sig=(quadraticKoren)?a.z:a.x>=0?1./(1.+a.z):a.z/(1.+a.z);
-    const double scale=2.8/1060.*std::pow(a.e,.4);
+    const double scale=2.8/1060.*korenPower<false>(a.e);
     auto deriv=[&](double R,double cr){double de=(-R*a.L+vp*sig*600.*(-cr/a.q+vg*vp*R/(a.q*a.q*a.q)))/600.;return scale*de-1.;};
     gp=std::max(0.,-1.-deriv(1.,0.));gm=std::max(0.,-1.-deriv(0.,1.));
   }else{
@@ -368,7 +387,7 @@ struct PreampStage { AuditAA aa;
   const double cathode=bypass?fixedCath:cur*s.rk;
   const double vp=loadB-cur*loadR-cathode;
   const KorenTerms terms(vp,grid-cathode);
-  const double f=(vp<=0.?0.:2.*std::pow(vp/600.*terms.L,1.4)/1060.)-cur;
+  const double f=(vp<=0.?0.:2.*korenPower<true>(vp/600.*terms.L)/1060.)-cur;
   if(std::abs(f)<(eco?1e-8:1e-10))break;
   if(f>0)lo=cur;else hi=cur;
   const double d=vp<=0.?-1.:terms.derivative(plateResistance,bypass?0.:s.rk);
@@ -456,7 +475,7 @@ struct PreampStage { AuditAA aa;
      const bool reuseKoren=(stageOptTrial&1)&&koren&&vp>0.;
      double qShared=0.,xShared=0.,zShared=0.,lShared=0.;
      double current;
-     if(reuseKoren){qShared=std::sqrt(300.+vp*vp);xShared=600.*(.01+g/qShared);if(quadraticKoren)lShared=korenSoftplus(xShared,zShared);else{zShared=std::exp(-std::abs(xShared));lShared=std::max(0.,xShared)+std::log1p(zShared);}current=2.*std::pow(vp/600.*lShared,1.4)/1060.;}
+     if(reuseKoren){qShared=std::sqrt(300.+vp*vp);xShared=600.*(.01+g/qShared);if(quadraticKoren)lShared=korenSoftplus(xShared,zShared);else{zShared=std::exp(-std::abs(xShared));lShared=std::max(0.,xShared)+std::log1p(zShared);}current=2.*korenPower<true>(vp/600.*lShared)/1060.;}
      else current=koren?marshallKoren(vp,g):triodeCurrent(vp,g);
      double f=current-i;
      if(std::abs(f)<1e-10)break;
@@ -468,7 +487,7 @@ struct PreampStage { AuditAA aa;
        double sig=reuseKoren?((quadraticKoren)?zShared:x>=0?1./(1.+zShared):zShared/(1.+zShared)):(x>=0?1./(1.+std::exp(-x)):std::exp(x)/(1.+std::exp(x)));
        double e=vp*L/600.;
        double de=(-R*L+vp*sig*600.*(-cr/q+g*vp*R/(q*q*q)))/600.;
-       d+=2.8/1060.*std::pow(e,.4)*de;
+       d+=2.8/1060.*korenPower<false>(e)*de;
      }else if(!koren){
        constexpr double K=.0012/(1.125*1.0606601717798212);
        double u=std::max(0.,1.125+g+2+(vp-250)/100),root=std::sqrt(u);
@@ -614,7 +633,7 @@ struct AC50Triode { AuditAA aa;
    const double vp=supply-base-resistance*i,vg=grid-base-cathR*i;
    const KorenTerms terms(vp,vg);
    // Preserve marshallKoren's operation order for the current.
-   const double f=(vp<=0.?0.:2.*std::pow(vp/600.*terms.L,1.4)/1060.)-i;
+   const double f=(vp<=0.?0.:2.*korenPower<true>(vp/600.*terms.L)/1060.)-i;
    if(std::abs(f)<1e-10)break;
    if(f>0)lo=i;else hi=i;
    const double slope=vp<=0.?-1.:terms.derivative(resistance,cathR);
