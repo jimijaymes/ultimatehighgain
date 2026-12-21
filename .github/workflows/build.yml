@@ -41,3 +41,8 @@ jobs:
           name: UltimateHighGain-v${{ steps.revision.outputs.version }}-${{ steps.revision.outputs.short }}-Windows-VST3
           path: build/UltimateHighGain_artefacts/Release/VST3/
           if-no-files-found: error
+      - name: Test mono amp and independent cabinet routing
+        run: |
+          cmake --build build --config Release --target routing_audit --parallel 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir build -C Release -R "^cabinet_routing$" --output-on-failure
