@@ -120,7 +120,7 @@ template<bool LightSolver> struct EngineImpl {
  }
 #ifdef UHG_ISOLATION
  bool freezeCath=false,freezeScreen=false,freezeSupply=false,directGrid=false;
- unsigned long long auditFeedbackCalls=0,auditFeedbackExhausted=0; double auditPiInput=0.,auditPreampVolts=0.,auditPiA=0.,auditPiB=0.;
+ unsigned long long auditFeedbackCalls=0,auditFeedbackExhausted=0; double maxMiss=0.,auditPiInput=0.,auditPreampVolts=0.,auditPiA=0.,auditPiB=0.;
  double testCath=10.,testScreen=310.,testSupply=320.,testGrid1=0.,testGrid2=0.,testPrimaryResidual=0.,testScreenResidual=0.;
 #endif
  struct Prepared {double dt=0;PowerModel model=PowerModel::BritishGold;bool tubeRect=false,rect5V4=false,spongy=false,valid=false;double target=0;ReactiveLoad load=ReactiveLoad::Legacy;double speakerRe=0.,speakerG=0.,lossZ=0.,lossStep=0.;double invRatio,magStep,invFlux,capG,invG,coilG,invDen,indStep,rs,supplyStep,invSupplyR,screenAlpha,feedbackScale,reflectedZ,screenDrop,cathDen;PhaseInverterSpec ps;double cutA=0,cutDen=0,modernAlpha=0,outputAlpha=0;double presence=-1,modernGain=0,presenceR=0;Tube tube=Tube::EL34;bool tubeValid=false;TubeData tubeData{};double share=0,ref=0,u0=0,plateRef=0,plateSlopeDen=0,outputDen=0,magDen=0;}; Prepared coeff{};
@@ -275,7 +275,9 @@ template<bool LightSolver> struct EngineImpl {
  auditPiInput=v;
 #endif
  debugPreamp=std::isfinite(v)?std::clamp(v/30.,-1.,1.):0.;
- if(controls.eco&&!controls.benchDirect&&!controls.inverterOnly)return economyClosedLoop(v,m,q,ps);
+ // KT88 retains the linear Economy path until it has a coupled current law.
+ const bool fastPair=useEconomyPair(t);
+ if(!fastPair&&controls.eco&&!controls.benchDirect&&!controls.inverterOnly)return economyClosedLoop(v,m,q,ps);
  const bool closed=!controls.disableFeedback&&!controls.inverterOnly&&m!=PowerModel::AmericanDiamondModern&&!miniModern()&&m!=PowerModel::BritishDiamond30&&m!=PowerModel::Boutique&&!(m==PowerModel::BritishDiamond50&&!controls.ac50Modern);
  if(!closed)return detailedTrial(v,m,q,t,ps,cathodeBias,target,0.,t.coupledPowerLaw?&previousPrimary:nullptr);
  // Preserve the stable same-sample feedback solver for all detailed modes.
@@ -290,16 +292,21 @@ template<bool LightSolver> struct EngineImpl {
  pi=oldPI;rectoFilterA=oldFA;rectoFilterB=oldFB;piSupplyNode=oldPiSupplyNode;presenceNet=oldPresence;grid1=oldGrid1;grid2=oldGrid2;supply=oldSupply;screen=oldScreen;cathodeV=oldCath;magI=oldMag;flux=oldFlux;capV=oldCap;indI=oldInd;coilI=oldCoil;lossI=oldLoss;peakPlate=oldPeak;cutState=oldCut;modernState=oldModern;return detailedTrial(v,m,q,t,ps,cathodeBias,target,terminal,t.coupledPowerLaw?&previousPrimary:nullptr,&screens);};
  double lo=-4096.,hi=4096.,estimate=std::clamp(fb,lo,hi),fl=0.,fh=0.;bool haveL=false,haveH=false;
  double powerPrevEstimate=0.,powerPrevF=0.;
- for(int k=0;k<32;++k){double y=trial(estimate);double f=fb-estimate;if(std::abs(f)<((controls.powerTrial&2048)?1e-2:powerTolerance()))return y;if(f>0){lo=estimate;fl=f;haveL=true;}else{hi=estimate;fh=f;haveH=true;}double next=haveL&&haveH?lo+(hi-lo)*fl/(fl-fh):std::clamp(estimate+f*.25,lo,hi);
+ for(int k=0;k<(fastPair?48:32);++k){double y=trial(estimate);double f=fb-estimate;if(std::abs(f)<((controls.powerTrial&2048)?1e-2:(fastPair?1e-4:powerTolerance())))return y;if(f>0){lo=estimate;fl=f;haveL=true;}else{hi=estimate;fh=f;haveH=true;}double next=haveL&&haveH?lo+(hi-lo)*fl/(fl-fh):std::clamp(estimate+f*.25,lo,hi);
   // Coupled power law: use the two most recent same-sample residuals to
   // extrapolate a feedback root even before both bracket signs are found.
   if(t.coupledPowerLaw&&k>0&&f!=powerPrevF){double sec=estimate-f*(estimate-powerPrevEstimate)/(f-powerPrevF);if(sec>lo&&sec<hi&&std::abs(sec-estimate)<=4.*std::max(std::abs(f),.001))next=sec;}
-  if(k%4==3||!(next>lo&&next<hi))next=(lo+hi)*.5;
+  // Avoid jumping to the midpoint of an unbounded side. Bisect slow Economy solves.
+  if((fastPair&&k>=12&&haveL&&haveH)||(k%4==3&&(!fastPair||(haveL&&haveH)))||!(next>lo&&next<hi))next=(lo+hi)*.5;
   powerPrevEstimate=estimate;powerPrevF=f;estimate=next;}
 #ifdef UHG_ISOLATION
  ++auditFeedbackExhausted;
 #endif
- return trial(estimate);
+ const auto fallback=trial(estimate);
+#ifdef UHG_ISOLATION
+ maxMiss=std::max(maxMiss,std::abs(fb-estimate));
+#endif
+ return fallback;
  }
  // Provisional AC-equivalent 12AT7 follower: finite swing and source impedance.
  // Bias supply and exact driver load line require revision-specific schematic validation.
@@ -418,7 +425,11 @@ template<bool LightSolver> struct EngineImpl {
   // Match existing engine polarity so global feedback remains negative.
   a=split;b=-split;
  }
+ bool useEconomyPair(const TubeData& t) const {
+  return controls.eco && t.coupledPowerLaw && !controls.benchDirect && !controls.inverterOnly;
+ }
  double detailedTrial(double v,PowerModel m,const Circuit& q,const TubeData& t,const PhaseInverterSpec& ps,bool cathodeBias,double target,double terminal,double* primarySeed=nullptr,ScreenSeeds* seeds=nullptr){
+ const bool fastPair=useEconomyPair(t);
 #ifdef UHG_ISOLATION
  if(freezeCath)cathodeV=testCath;
  if(freezeScreen)screen=testScreen;
@@ -471,7 +482,14 @@ template<bool LightSolver> struct EngineImpl {
  }
  auto branch=[&](double vp,double vg,bool second){const double cathodeV=second?cath2:this->cathodeV; const double screenAvailable=std::max(0.,localScreen-cathodeV);
  if(t.coupledPowerLaw){
-  double err=0.;auto c=(controls.powerTrial&131072)?powerCurrents(t.kind,vp-cathodeV,vg,screenAvailable):powerLoaded(t.kind,vp-cathodeV,vg,screenAvailable,q.screenR,err,second?&powerSeed2:&powerSeed1);
+  if(fastPair){
+   // Linearise screen loading once. Smooth table slopes since they now affect audio.
+   const auto c=powerCurrents(t.kind,vp-cathodeV,vg,screenAvailable,true);
+   const double r=q.screenR/(1.+q.screenR*c.ds);
+   return Branch{std::max(0.,c.ip-r*c.is*c.dipDs),c.is/(1.+q.screenR*c.ds),
+                 std::max(0.,c.dp-r*c.disDp*c.dipDs)};
+ }
+ double err=0.;auto c=(controls.powerTrial&131072)?powerCurrents(t.kind,vp-cathodeV,vg,screenAvailable):powerLoaded(t.kind,vp-cathodeV,vg,screenAvailable,q.screenR,err,second?&powerSeed2:&powerSeed1);
 #ifdef UHG_ISOLATION
   testScreenResidual=std::max(testScreenResidual,err);
 #endif
@@ -504,7 +522,16 @@ const double plateV=vp-cathodeV;const double p=std::max(0.,plateV);const double 
  Branch cachedA{},cachedB{};double cachedV=0;bool cached=false;
  auto residual=[&](double v){auto a=branch(localPlate-v*.5,g1,false),b=branch(localPlate+v*.5,g2,true);cachedA=a;cachedB=b;cachedV=v;cached=true;return ((a.ip-b.ip)*q.pairs*.5-magI/magDen+reflectedHistory/loadZ)*reflectedZ-v;};
  double primaryV=0;
- if(t.coupledPowerLaw){
+ if(fastPair){
+  // One tangent at the quiescent plate voltage, then a smooth rail transition.
+  const double open=residual(0.);
+  const double v=open/(1.+q.pairs*.25*reflectedZ*(cachedA.dp+cachedB.dp));
+  const double rail=2.*std::max(50.,localPlate-cathodeV-t.knee);
+  const double limited=softRail(v,rail);
+  lo=hi=cachedV=limited;
+  cachedA.ip=std::max(0.,cachedA.ip-.5*limited*cachedA.dp);
+  cachedB.ip=std::max(0.,cachedB.ip+.5*limited*cachedB.dp);
+ }else if(t.coupledPowerLaw){
   // Primary derivative includes instantaneous screen-resistor loading.
   // The feedback replay can reuse the preceding root as a numerical seed,
   // not a physical state. A bracket guards cutoff and sharp knees.
@@ -568,6 +595,12 @@ const double plateV=vp-cathodeV;const double p=std::max(0.,plateV);const double 
  ++auditFeedbackExhausted;
 #endif
  return trial(x);
+ }
+ static double softRail(double v,double rail){
+  const double excess=std::abs(v)-.75*rail;
+  if(excess<=0.)return v;
+  const double x=4.*excess/rail;
+  return std::copysign(.75*rail+excess/std::sqrt(1.+x*x),v);
  }
  double economyPower(double v,PowerModel m,const Circuit& q){
  // Linear Thevenin source into passive speaker impedance; no nonlinear tube solver.

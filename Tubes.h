@@ -64,15 +64,21 @@ struct PowerSoftTable {
  static constexpr int N=8192;
  std::array<double,N+1> a{};
  PowerSoftTable(){for(int i=0;i<=N;++i){double x=-20.+40.*i/N;a[i]=std::log1p(std::exp(x));}}
- double get(double x,double& d)const{
+ double get(double x,double& d,bool smooth=false)const{
   if(x<=-20.){d=0.;return 0.;}
   if(x>=20.){d=1.;return x;}
-  double t=(x+20.)*(N/40.);int j=std::min(N-1,int(t));d=(a[j+1]-a[j])*(N/40.);return a[j]+(a[j+1]-a[j])*(t-j);
+  double t=(x+20.)*(N/40.);int j=std::min(N-1,int(t));d=(a[j+1]-a[j])*(N/40.);
+  if(smooth){
+   const double left=j?(a[j]-a[j-1])*(N/40.):0.;
+   const double right=j+1<N?(a[j+2]-a[j+1])*(N/40.):1.;
+   d=.5*(d+left+(right-left)*(t-j));
+  }
+  return a[j]+(a[j+1]-a[j])*(t-j);
  }
 };
 inline const PowerSoftTable powerSoft{};
 struct PowerTubeCurrents {double ip,is,ds,dp=0.,dipDs=0.,disDp=0.;};
-inline PowerTubeCurrents powerCurrents(Tube kind,double vp,double vg,double vs){
+inline PowerTubeCurrents powerCurrents(Tube kind,double vp,double vg,double vs,bool smooth=false){
  const bool plateActive=vp>=0.;vp=std::max(0.,vp);vs=std::max(0.,vs);
  const auto& f=powerProfile(kind);
  if(vp+vs<=0.)return {};
@@ -81,7 +87,7 @@ inline PowerTubeCurrents powerCurrents(Tube kind,double vp,double vg,double vs){
  double contact=f.contact,screenGain=f.ds;
  if(vs<50.&&contact!=0.){double t=vs*.02;screenGain+=.04*contact*(1.-t);contact*=t*(2.-t);}
  double v=vg+f.da*vp+f.ds*vs+contact,u=std::max(0.,v),du=v>0.?screenGain:0.,duDp=v>0.?f.da:0.;
- if(vs>0.){double w=f.soft*vs,x=v/w,d=0.,y=powerSoft.get(x,d);u=w*y;du=screenGain*d+f.soft*(y-x*d);duDp=f.da*d;}
+ if(vs>0.){double w=f.soft*vs,x=v/w,d=0.,y=powerSoft.get(x,d,smooth);u=w*y;du=screenGain*d+f.soft*(y-x*d);duDp=f.da*d;}
  if(u<=0.)return {};
  double root=std::sqrt(u),ik=f.k*u*root,den=vp+vs,derivative=0.;
  // Guard the unmeasured near-zero electrode-voltage corner: no collection
