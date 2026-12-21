@@ -1,0 +1,141 @@
+--- a/Amp.h
++++ b/Amp.h
+@@ -113,6 +113,7 @@
+ };
+ inline const LightEmissionTable lightEmission{};
+ template<bool LightSolver> struct EngineImpl {
++ int econTrial=0;
+  static constexpr bool lightSolver=LightSolver;
+  // Absolute voltage residual for the primary and same-sample feedback solves.
+  double powerTolerance() const {
+@@ -120,7 +121,7 @@
+  }
+ #ifdef UHG_ISOLATION
+  bool freezeCath=false,freezeScreen=false,freezeSupply=false,directGrid=false;
+- unsigned long long auditFeedbackCalls=0,auditFeedbackExhausted=0; double auditPiInput=0.,auditPreampVolts=0.,auditPiA=0.,auditPiB=0.;
++ unsigned long long auditFeedbackCalls=0,auditFeedbackExhausted=0; double maxMiss=0.,auditPiInput=0.,auditPreampVolts=0.,auditPiA=0.,auditPiB=0.;
+  double testCath=10.,testScreen=310.,testSupply=320.,testGrid1=0.,testGrid2=0.,testPrimaryResidual=0.,testScreenResidual=0.;
+ #endif
+  struct Prepared {double dt=0;PowerModel model=PowerModel::BritishGold;bool tubeRect=false,rect5V4=false,spongy=false,valid=false;double target=0;ReactiveLoad load=ReactiveLoad::Legacy;double speakerRe=0.,speakerG=0.,lossZ=0.,lossStep=0.;double invRatio,magStep,invFlux,capG,invG,coilG,invDen,indStep,rs,supplyStep,invSupplyR,screenAlpha,feedbackScale,reflectedZ,screenDrop,cathDen;PhaseInverterSpec ps;double cutA=0,cutDen=0,modernAlpha=0,outputAlpha=0;double presence=-1,modernGain=0,presenceR=0;Tube tube=Tube::EL34;bool tubeValid=false;TubeData tubeData{};double share=0,ref=0,u0=0,plateRef=0,plateSlopeDen=0,outputDen=0,magDen=0;}; Prepared coeff{};
+@@ -275,7 +276,8 @@
+  auditPiInput=v;
+ #endif
+  debugPreamp=std::isfinite(v)?std::clamp(v/30.,-1.,1.):0.;
+- if(controls.eco&&!controls.benchDirect&&!controls.inverterOnly)return economyClosedLoop(v,m,q,ps);
++ const bool fastPair=controls.eco&&econTrial==2&&t.coupledPowerLaw&&!controls.benchDirect&&!controls.inverterOnly;
++ if(!fastPair&&controls.eco&&!controls.benchDirect&&!controls.inverterOnly)return economyClosedLoop(v,m,q,ps);
+  const bool closed=!controls.disableFeedback&&!controls.inverterOnly&&m!=PowerModel::AmericanDiamondModern&&!miniModern()&&m!=PowerModel::BritishDiamond30&&m!=PowerModel::Boutique&&!(m==PowerModel::BritishDiamond50&&!controls.ac50Modern);
+  if(!closed)return detailedTrial(v,m,q,t,ps,cathodeBias,target,0.,t.coupledPowerLaw?&previousPrimary:nullptr);
+  // Preserve the stable same-sample feedback solver for all detailed modes.
+@@ -290,14 +292,17 @@
+  pi=oldPI;rectoFilterA=oldFA;rectoFilterB=oldFB;piSupplyNode=oldPiSupplyNode;presenceNet=oldPresence;grid1=oldGrid1;grid2=oldGrid2;supply=oldSupply;screen=oldScreen;cathodeV=oldCath;magI=oldMag;flux=oldFlux;capV=oldCap;indI=oldInd;coilI=oldCoil;lossI=oldLoss;peakPlate=oldPeak;cutState=oldCut;modernState=oldModern;return detailedTrial(v,m,q,t,ps,cathodeBias,target,terminal,t.coupledPowerLaw?&previousPrimary:nullptr,&screens);};
+  double lo=-4096.,hi=4096.,estimate=std::clamp(fb,lo,hi),fl=0.,fh=0.;bool haveL=false,haveH=false;
+  double powerPrevEstimate=0.,powerPrevF=0.;
+- for(int k=0;k<32;++k){double y=trial(estimate);double f=fb-estimate;if(std::abs(f)<((controls.powerTrial&2048)?1e-2:powerTolerance()))return y;if(f>0){lo=estimate;fl=f;haveL=true;}else{hi=estimate;fh=f;haveH=true;}double next=haveL&&haveH?lo+(hi-lo)*fl/(fl-fh):std::clamp(estimate+f*.25,lo,hi);
++ for(int k=0;k<(fastPair?48:32);++k){double y=trial(estimate);double f=fb-estimate;if(std::abs(f)<((controls.powerTrial&2048)?1e-2:(fastPair?1e-4:powerTolerance())))return y;if(f>0){lo=estimate;fl=f;haveL=true;}else{hi=estimate;fh=f;haveH=true;}double next=haveL&&haveH?lo+(hi-lo)*fl/(fl-fh):std::clamp(estimate+f*.25,lo,hi);
+   // Coupled power law: use the two most recent same-sample residuals to
+   // extrapolate a feedback root even before both bracket signs are found.
+   if(t.coupledPowerLaw&&k>0&&f!=powerPrevF){double sec=estimate-f*(estimate-powerPrevEstimate)/(f-powerPrevF);if(sec>lo&&sec<hi&&std::abs(sec-estimate)<=4.*std::max(std::abs(f),.001))next=sec;}
+-  if(k%4==3||!(next>lo&&next<hi))next=(lo+hi)*.5;
++  if((fastPair&&k>=12&&haveL&&haveH)||(k%4==3&&(!fastPair||(haveL&&haveH)))||!(next>lo&&next<hi))next=(lo+hi)*.5;
+   powerPrevEstimate=estimate;powerPrevF=f;estimate=next;}
+ #ifdef UHG_ISOLATION
+  ++auditFeedbackExhausted;
++ const auto fallback=trial(estimate);
++ maxMiss=std::max(maxMiss,std::abs(fb-estimate));
++ return fallback;
+ #endif
+  return trial(estimate);
+  }
+@@ -471,7 +476,13 @@
+  }
+  auto branch=[&](double vp,double vg,bool second){const double cathodeV=second?cath2:this->cathodeV; const double screenAvailable=std::max(0.,localScreen-cathodeV);
+  if(t.coupledPowerLaw){
+-  double err=0.;auto c=(controls.powerTrial&131072)?powerCurrents(t.kind,vp-cathodeV,vg,screenAvailable):powerLoaded(t.kind,vp-cathodeV,vg,screenAvailable,q.screenR,err,second?&powerSeed2:&powerSeed1);
++  if(controls.eco&&econTrial==2&&!controls.benchDirect){
++   const auto c=powerCurrents(t.kind,vp-cathodeV,vg,screenAvailable,true);
++   const double r=q.screenR/(1.+q.screenR*c.ds);
++   return Branch{std::max(0.,c.ip-r*c.is*c.dipDs),c.is/(1.+q.screenR*c.ds),
++                 std::max(0.,c.dp-r*c.disDp*c.dipDs)};
++ }
++ double err=0.;auto c=(controls.powerTrial&131072)?powerCurrents(t.kind,vp-cathodeV,vg,screenAvailable):powerLoaded(t.kind,vp-cathodeV,vg,screenAvailable,q.screenR,err,second?&powerSeed2:&powerSeed1);
+ #ifdef UHG_ISOLATION
+   testScreenResidual=std::max(testScreenResidual,err);
+ #endif
+@@ -504,7 +515,16 @@
+  Branch cachedA{},cachedB{};double cachedV=0;bool cached=false;
+  auto residual=[&](double v){auto a=branch(localPlate-v*.5,g1,false),b=branch(localPlate+v*.5,g2,true);cachedA=a;cachedB=b;cachedV=v;cached=true;return ((a.ip-b.ip)*q.pairs*.5-magI/magDen+reflectedHistory/loadZ)*reflectedZ-v;};
+  double primaryV=0;
+- if(t.coupledPowerLaw){
++ if(controls.eco&&econTrial==2&&t.coupledPowerLaw&&!controls.benchDirect){
++  // One tangent at the quiescent plate voltage, then a smooth rail transition.
++  const double open=residual(0.);
++  const double v=open/(1.+q.pairs*.25*reflectedZ*(cachedA.dp+cachedB.dp));
++  const double rail=2.*std::max(50.,localPlate-cathodeV-t.knee);
++  const double limited=softRail(v,rail);
++  lo=hi=cachedV=limited;
++  cachedA.ip=std::max(0.,cachedA.ip-.5*limited*cachedA.dp);
++  cachedB.ip=std::max(0.,cachedB.ip+.5*limited*cachedB.dp);
++ }else if(t.coupledPowerLaw){
+   // Primary derivative includes instantaneous screen-resistor loading.
+   // The feedback replay can reuse the preceding root as a numerical seed,
+   // not a physical state. A bracket guards cutoff and sharp knees.
+@@ -569,6 +589,12 @@
+ #endif
+  return trial(x);
+  }
++ static double softRail(double v,double rail){
++  const double excess=std::abs(v)-.75*rail;
++  if(excess<=0.)return v;
++  const double x=4.*excess/rail;
++  return std::copysign(.75*rail+excess/std::sqrt(1.+x*x),v);
++ }
+  double economyPower(double v,PowerModel m,const Circuit& q){
+  // Linear Thevenin source into passive speaker impedance; no nonlinear tube solver.
+  // Open-loop source impedance; closed-loop damping emerges from the PI feedback.
+@@ -580,7 +606,8 @@
+  // Common Economy monitoring reference, independent of nominal amplifier wattage.
+  const double watts=50.;
+  const double gridPeak=2*std::max(5.,std::abs(bias));
+- const double drive=ac*(std::sqrt(2*q.load*watts)/gridPeak)*(1+damping);
++ const double raw=ac*(std::sqrt(2*q.load*watts)/gridPeak)*(1+damping);
++ const double drive=econTrial==1?softRail(raw,std::sqrt(2*q.load*watts)*(1+damping)):raw;
+  constexpr double L=.018,w=6.283185307*95.;
+  const double gc=1/(w*w*L*dt), gl=dt/L, z=1/(1/(q.load*5.45)+gc+gl);
+  if(coeff.load!=ReactiveLoad::Legacy){
+--- a/Tubes.h
++++ b/Tubes.h
+@@ -64,15 +64,21 @@
+  static constexpr int N=8192;
+  std::array<double,N+1> a{};
+  PowerSoftTable(){for(int i=0;i<=N;++i){double x=-20.+40.*i/N;a[i]=std::log1p(std::exp(x));}}
+- double get(double x,double& d)const{
++ double get(double x,double& d,bool smooth=false)const{
+   if(x<=-20.){d=0.;return 0.;}
+   if(x>=20.){d=1.;return x;}
+-  double t=(x+20.)*(N/40.);int j=std::min(N-1,int(t));d=(a[j+1]-a[j])*(N/40.);return a[j]+(a[j+1]-a[j])*(t-j);
++  double t=(x+20.)*(N/40.);int j=std::min(N-1,int(t));d=(a[j+1]-a[j])*(N/40.);
++  if(smooth){
++   const double left=j?(a[j]-a[j-1])*(N/40.):0.;
++   const double right=j+1<N?(a[j+2]-a[j+1])*(N/40.):1.;
++   d=.5*(d+left+(right-left)*(t-j));
++  }
++  return a[j]+(a[j+1]-a[j])*(t-j);
+  }
+ };
+ inline const PowerSoftTable powerSoft{};
+ struct PowerTubeCurrents {double ip,is,ds,dp=0.,dipDs=0.,disDp=0.;};
+-inline PowerTubeCurrents powerCurrents(Tube kind,double vp,double vg,double vs){
++inline PowerTubeCurrents powerCurrents(Tube kind,double vp,double vg,double vs,bool smooth=false){
+  const bool plateActive=vp>=0.;vp=std::max(0.,vp);vs=std::max(0.,vs);
+  const auto& f=powerProfile(kind);
+  if(vp+vs<=0.)return {};
+@@ -81,7 +87,7 @@
+  double contact=f.contact,screenGain=f.ds;
+  if(vs<50.&&contact!=0.){double t=vs*.02;screenGain+=.04*contact*(1.-t);contact*=t*(2.-t);}
+  double v=vg+f.da*vp+f.ds*vs+contact,u=std::max(0.,v),du=v>0.?screenGain:0.,duDp=v>0.?f.da:0.;
+- if(vs>0.){double w=f.soft*vs,x=v/w,d=0.,y=powerSoft.get(x,d);u=w*y;du=screenGain*d+f.soft*(y-x*d);duDp=f.da*d;}
++ if(vs>0.){double w=f.soft*vs,x=v/w,d=0.,y=powerSoft.get(x,d,smooth);u=w*y;du=screenGain*d+f.soft*(y-x*d);duDp=f.da*d;}
+  if(u<=0.)return {};
+  double root=std::sqrt(u),ik=f.k*u*root,den=vp+vs,derivative=0.;
+  // Guard the unmeasured near-zero electrode-voltage corner: no collection
