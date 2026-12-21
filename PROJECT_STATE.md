@@ -47,3 +47,6 @@ These are candidate entry points, not claims of comprehensive coverage. Check ea
 - Reusable targeted runner added; validate before relying on it.
 - Historical workflow consolidation and unified release gate remain outstanding.
 - Do not remove active automation dependencies or unique inline measurement harnesses without checking them first.
+
+## Economy optimisation coverage (0.4.77)
+Apply approved shared and Light CPU optimisations to Economy where applicable. Keep cheaper existing paths when they already save more CPU. Compare matched Economy waveforms, solver limits and timings before promotion. Include both two-tone and filtered white noise. Economy retains its reduced power stage. See docs/economy-0477.md.
