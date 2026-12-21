@@ -1,4 +1,5 @@
 #pragma once
+#include "CabinetMix.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_dsp/juce_dsp.h>
 
@@ -15,6 +16,7 @@ class CabinetRouting {
   std::unique_ptr<Update> pending;
   bool dirty=false,loaded=false;
  };
+ CabinetMix mixer;
  Conv linked;
  Slot left,right;
  int previous=0;
@@ -54,16 +56,18 @@ public:
  }
  void prepare(double sr,int n,int channels){
   accept(left);accept(right);
+  mixer.prepare(sr);
   linked.prepare({sr,(juce::uint32)n,(juce::uint32)channels});
   for(auto* s:{&left,&right})s->mono.prepare({sr,(juce::uint32)n,1});
   previous=0;
  }
- bool process(juce::AudioBuffer<float>& b,bool enabled,bool split){
+ bool process(juce::AudioBuffer<float>& b,bool enabled,bool split,CabMixSettings mix={}){
   accept(left);accept(right);
   // Until R is assigned, retain the original linked response.
   const bool pair=split&&b.getNumChannels()==2&&right.loaded;
   const int mode=!enabled?0:pair?2:left.loaded?1:0;
   if(mode!=previous){
+   mixer.reset();
    if(mode==1)linked.reset();
    if(mode==2){left.mono.reset();right.mono.reset();}
    previous=mode;
@@ -77,6 +81,9 @@ public:
    auto side=block.getSingleChannelBlock((size_t)ch);
    slot.mono.process(juce::dsp::ProcessContextReplacing<float>(side));
   }
+  if(mode==2&&left.loaded)
+   mixer.process(b.getWritePointer(0),b.getWritePointer(1),b.getNumSamples(),mix);
+  else mixer.reset();
   return true;
  }
 };

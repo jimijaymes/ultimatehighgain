@@ -21,6 +21,10 @@ class Processor final : public juce::AudioProcessor {
  choice("Godzilla Stage Voicing",{"Warm","Cold Vintage","Cold Modern","Hybrid"},0);
  choice("Amp routing",{"Stereo","Mono"});
  choice("Cab routing",{"Linked","Split L/R"});
+ cabParam("IR A Pan",-100,100,1,1,-100);
+ cabParam("IR A Level",-60,12,.1f,1,0);
+ cabParam("IR B Pan",-100,100,1,1,100);
+ cabParam("IR B Level",-60,12,.1f,1,0);
  return p; }
  public: AP state{*this,nullptr,"UHG_PARAMETERS",layout()}; uhg::CabinetRouting cab; uhg::CabinetPolisher cabPolisher; std::atomic<unsigned> irRevision{0}; std::array<uhg::Engine,2> engines; std::array<uhg::LightEngine,2> lightEngines; std::array<uhg::processing::Split<uhg::Engine>,2> mixed; std::array<uhg::processing::Split<uhg::LightEngine>,2> mixedLight; double hostRate=48000; int previousQuality=-1,previousProcessing=-1,previousSignal=-1,bufferFrames=128; int previousMode=-1; bool offlineRendering=false,rightIdle=false; int rightWarmup=0; juce::CriticalSection irLock; juce::MemoryBlock irData,rightData; juce::String irName,rightName; static juce::File library(){return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("UltimateHighGain").getChildFile("IR Library");}
  Processor():AudioProcessor(BusesProperties().withInput("Input",juce::AudioChannelSet::stereo(),true).withOutput("Output",juce::AudioChannelSet::stereo(),true)){}
@@ -51,7 +55,11 @@ class Processor final : public juce::AudioProcessor {
   b.copyFrom(1,0,b,0,0,count);
   if(!rightIdle)rightWarmup-=count;
  }
- const bool cabOn=cab.process(b,v("Cabinet")>.5f,v("Cab routing")>.5f);
+ const bool enabled=v("Cabinet")>.5f,splitIR=v("Cab routing")>.5f;
+ uhg::CabMixSettings mix;
+ if(enabled&&splitIR&&stereoBus)
+  mix={v("IR A Pan"),v("IR A Level"),v("IR B Pan"),v("IR B Level")};
+ const bool cabOn=cab.process(b,enabled,splitIR,mix);
  cabPolisher.process(b,[this](const char* id){return v(id);},cabOn);b.applyGain(juce::Decibels::decibelsToGain(v("Output")));cabPolisher.protect(b,v("Cab Peak Protection")>.5&&(cabOn||v("Cab Filters")>.5));}
 
  void loadIR(const juce::File& file,bool right=false){
@@ -90,9 +98,10 @@ class Processor final : public juce::AudioProcessor {
  static bool digitalChoice(int i){return i==10||i==11||i==47||i==48;}
  static bool digitalToggle(int i){return i==5;}
  std::array<Knob,32> knobs;std::array<Choice,90> choices;std::array<Toggle,18> toggles;
+ std::array<Knob,4> irMixer;
  juce::ComboBox ampRoute,cabRoute;
  std::unique_ptr<CA> ampRouteLink,cabRouteLink;
- juce::TextButton editLeft{"L"},editRight{"R"};
+ juce::TextButton editLeft{"A"},editRight{"B"};
  bool editingRight=false,wasSplit=false;
  unsigned seenRevision=0;
  juce::String leftLabel,rightLabel;
@@ -120,8 +129,34 @@ class Processor final : public juce::AudioProcessor {
   return std::make_unique<CA>(p.state,id,box);
  };
  ampRouteLink=routing(ampRoute,"Amp routing");cabRouteLink=routing(cabRoute,"Cab routing");
+ const char* ids[]={"IR A Pan","IR A Level","IR B Pan","IR B Level"};
+ for(int i=0;i<4;i++){
+  auto& k=irMixer[i];auto& slider=k.slider;
+  addAndMakeVisible(k.label);addAndMakeVisible(slider);
+  k.label.setText(ids[i],juce::dontSendNotification);
+  k.label.setJustificationType(juce::Justification::centred);
+  slider.setName(ids[i]);
+  slider.setSliderStyle(juce::Slider::LinearHorizontal);
+  slider.setTextBoxStyle(juce::Slider::TextBoxRight,true,64,21);
+  k.attachment=std::make_unique<SA>(p.state,ids[i],slider);
+  if(i%2==0){
+   slider.textFromValueFunction=[](double x)->juce::String{
+    const int pos=juce::roundToInt(x);
+    if(!pos)return "C";
+    return juce::String(std::abs(pos))+(pos<0?" L":" R");
+   };
+   slider.setTooltip("Pan this IR across the stereo output. Double-click for its original side.");
+  }else{
+   slider.textFromValueFunction=[](double x)->juce::String{
+    if(x<=-60.)return "Mute";
+    return juce::String(x,1)+" dB";
+   };
+   slider.setTooltip("IR level. Fully left mutes this IR. Double-click for 0 dB.");
+  }
+  slider.updateText();
+ }
  ampRoute.setTooltip("Mono averages L and R, runs one amp and feeds both cabinets.");
- cabRoute.setTooltip("Linked uses the original IR. Split uses L from the first file and R from the second.");
+ cabRoute.setTooltip("Linked uses the original IR. Split feeds A from L and B from R. Load both IRs to pan them independently.");
  for(auto* b:{&editLeft,&editRight}){
   addAndMakeVisible(*b);
   b->setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xffd5ab71));
@@ -186,6 +221,11 @@ class Processor final : public juce::AudioProcessor {
  for(auto* b:{&load,&previous,&next,&rename,&remove})b->setVisible(cabinetPage);browser.setVisible(cabinetPage);
  const bool split=p.v("Cab routing")>.5f;
  cabRoute.setVisible(cabinetPage);
+ for(auto& k:irMixer){
+  k.label.setVisible(cabinetPage&&split);k.slider.setVisible(cabinetPage&&split);
+  const bool active=p.getTotalNumOutputChannels()==2&&leftLabel.isNotEmpty()&&rightLabel.isNotEmpty();
+  k.label.setEnabled(active);k.slider.setEnabled(active);
+ }
  editLeft.setVisible(cabinetPage&&split);editRight.setVisible(cabinetPage&&split);
  const auto revision=p.irRevision.load();
  if(cabinetPage&&(split!=wasSplit||revision!=seenRevision)){
@@ -201,12 +241,13 @@ class Processor final : public juce::AudioProcessor {
  }
  void paint(juce::Graphics& g) override {g.fillAll(juce::Colour(0xff171b20));g.setColour(juce::Colour(0xffe2b77b));g.setFont(24.f);g.drawFittedText(juce::String(JucePlugin_Name).toUpperCase(),20,8,getWidth()-492,40,juce::Justification::centredLeft,1);g.setFont(13.f);
  g.drawText("AMP IN",getWidth()-451,10,59,34,juce::Justification::centred);
- g.setColour(juce::Colour(0xff202b33));g.fillRoundedRectangle(12.f,52.f,float(getWidth()-24),108.f,6.f);g.setColour(juce::Colour(0xff4a5b68));g.drawRoundedRectangle(12.f,52.f,float(getWidth()-24),108.f,6.f,1.f);g.setColour(juce::Colour(0xffa9bdcc));g.setFont(juce::FontOptions(12.f,juce::Font::bold));g.drawText("PLUGIN / DIGITAL",24,54,160,19,juce::Justification::centredLeft);g.setFont(14.f);if(cabinetPage){auto area=juce::Rectangle<float>(55,310,(float)getWidth()-90,(float)juce::jmax(80,getHeight()-650));g.setColour(juce::Colour(0xff101418));g.fillRect(area);g.setColour(juce::Colours::grey);for(int db=0;db>=-60;db-=10){float y=area.getY()-db*area.getHeight()/60;g.drawHorizontalLine((int)y,area.getX(),area.getRight());g.drawText(juce::String(db),10,(int)y-8,40,16,juce::Justification::centredRight);}for(int f:{20,50,100,200,500,1000,2000,5000,10000,20000}){float x=area.getX()+area.getWidth()*(float)(std::log10(f/20.)/3.);g.drawVerticalLine((int)x,area.getY(),area.getBottom());g.drawText(juce::String(f),(int)x-20,(int)area.getBottom()+4,40,18,juce::Justification::centred);}if(!spectrum.empty()){float peak=*std::max_element(spectrum.begin(),spectrum.end());juce::Path path;for(int i=0;i<(int)area.getWidth();++i){double f=20*std::pow(1000.,i/area.getWidth());double bin=f*32768/graphRate;if(bin>=spectrum.size()-1)break;int k=(int)bin;float mag=spectrum[k]+(spectrum[k+1]-spectrum[k])*(float)(bin-k);float db=juce::Decibels::gainToDecibels(mag/std::max(peak,1e-12f),-60.f);float y=area.getY()-juce::jlimit(-60.f,0.f,db)*area.getHeight()/60;if(i==0)path.startNewSubPath(area.getX()+i,y);else path.lineTo(area.getX()+i,y);}g.setColour(juce::Colour(0xffe2b77b));g.strokePath(path,juce::PathStrokeType(1.5f));}if(p.v("Cab routing")>.5f){
+ g.setColour(juce::Colour(0xff202b33));g.fillRoundedRectangle(12.f,52.f,float(getWidth()-24),108.f,6.f);g.setColour(juce::Colour(0xff4a5b68));g.drawRoundedRectangle(12.f,52.f,float(getWidth()-24),108.f,6.f,1.f);g.setColour(juce::Colour(0xffa9bdcc));g.setFont(juce::FontOptions(12.f,juce::Font::bold));g.drawText("PLUGIN / DIGITAL",24,54,160,19,juce::Justification::centredLeft);g.setFont(14.f);if(cabinetPage){const int graphTop=p.v("Cab routing")>.5f?352:310;
+ auto area=juce::Rectangle<float>(55,(float)graphTop,(float)getWidth()-90,(float)(getHeight()-340-graphTop));g.setColour(juce::Colour(0xff101418));g.fillRect(area);g.setColour(juce::Colours::grey);for(int db=0;db>=-60;db-=10){float y=area.getY()-db*area.getHeight()/60;g.drawHorizontalLine((int)y,area.getX(),area.getRight());g.drawText(juce::String(db),10,(int)y-8,40,16,juce::Justification::centredRight);}for(int f:{20,50,100,200,500,1000,2000,5000,10000,20000}){float x=area.getX()+area.getWidth()*(float)(std::log10(f/20.)/3.);g.drawVerticalLine((int)x,area.getY(),area.getBottom());g.drawText(juce::String(f),(int)x-20,(int)area.getBottom()+4,40,18,juce::Justification::centred);}if(!spectrum.empty()){float peak=*std::max_element(spectrum.begin(),spectrum.end());juce::Path path;for(int i=0;i<(int)area.getWidth();++i){double f=20*std::pow(1000.,i/area.getWidth());double bin=f*32768/graphRate;if(bin>=spectrum.size()-1)break;int k=(int)bin;float mag=spectrum[k]+(spectrum[k+1]-spectrum[k])*(float)(bin-k);float db=juce::Decibels::gainToDecibels(mag/std::max(peak,1e-12f),-60.f);float y=area.getY()-juce::jlimit(-60.f,0.f,db)*area.getHeight()/60;if(i==0)path.startNewSubPath(area.getX()+i,y);else path.lineTo(area.getX()+i,y);}g.setColour(juce::Colour(0xffe2b77b));g.strokePath(path,juce::PathStrokeType(1.5f));}if(p.v("Cab routing")>.5f){
   const int w=(getWidth()-40)/2;
   g.setColour(juce::Colour(editingRight?0xffabb9c2:0xffe2b77b));
-  g.drawText("L   "+(leftLabel.isEmpty()?juce::String("No IR"):leftLabel),20,215,w-8,30,juce::Justification::centredLeft);
+  g.drawText("A   "+(leftLabel.isEmpty()?juce::String("No IR"):leftLabel),20,215,w-8,30,juce::Justification::centredLeft);
   g.setColour(juce::Colour(editingRight?0xffe2b77b:0xffabb9c2));
-  g.drawText("R   "+(rightLabel.isEmpty()?juce::String("Follows L until assigned"):rightLabel),20+w,215,w,30,juce::Justification::centredLeft);
+  g.drawText("B   "+(rightLabel.isEmpty()?juce::String("Follows A until assigned"):rightLabel),20+w,215,w,30,juce::Justification::centredLeft);
  }else g.drawText(leftLabel,20,215,getWidth()-40,30,juce::Justification::centredLeft);return;}}
  void resized() override {
  ampRoute.setBounds(getWidth()-388,12,112,30);const int navX=getWidth()-264;ampTab.setBounds(navX,10,108,34);irTab.setBounds(navX+108,10,140,34);
@@ -216,6 +257,12 @@ class Processor final : public juce::AudioProcessor {
  const int digitalChoices[]={10,48,47,11};for(int j=0;j<4;++j){auto& c=choices[digitalChoices[j]];auto r=juce::Rectangle<int>(30+knobW+j*comboW,76,comboW,48).reduced(4,0);c.label.setBounds(r.removeFromTop(18));c.box.setBounds(r.removeFromTop(28));}
 
  if(cabinetPage){
+ for(int i=0;i<4;i++){
+  const int w=(getWidth()-40)/4;
+  auto& k=irMixer[i];
+  k.label.setBounds(20+i*w,286,w,19);
+  k.slider.setBounds(24+i*w,305,w-8,28);
+ }
  const int cx=getWidth()/2-124;
  cabRoute.setBounds(cx,254,132,30);editLeft.setBounds(cx+140,254,50,30);editRight.setBounds(cx+196,254,50,30);
  toggles[5].button.setBounds(getWidth()-204,254,184,30);load.setBounds(20,174,110,32);browser.setBounds(140,174,getWidth()-260,32);previous.setBounds(getWidth()-110,174,40,32);next.setBounds(getWidth()-65,174,40,32);rename.setBounds(20,254,90,30);remove.setBounds(120,254,90,30);int y=getHeight()-310,w=getWidth()-40;for(int i=0;i<9;++i){auto r=juce::Rectangle<int>(20+(i%5)*w/5,y+(i/5)*105,w/5,105).reduced(4,0);knobs[18+i].label.setBounds(r.removeFromTop(22));knobs[18+i].slider.setBounds(r);}for(int i=0;i<2;++i){auto r=juce::Rectangle<int>(20+i*w/4,y+210,w/4,52).reduced(4,0);choices[59+i].label.setBounds(r.removeFromTop(20));choices[59+i].box.setBounds(r);}for(int i=0;i<2;++i)toggles[13+i].button.setBounds(20+i*w/2,y+270,w/2,30);return;}
@@ -302,8 +349,8 @@ class Processor final : public juce::AudioProcessor {
  void setStateInformation(const void* d,int n) override{
   auto xml=getXmlFromBinary(d,n);if(!xml)return;
   auto tree=juce::ValueTree::fromXml(*xml);if(!tree.hasType(state.state.getType()))return;
-  for(auto id:{"Amp routing","Cab routing"})if(!tree.getChildWithProperty("id",id).isValid()){
-   juce::ValueTree param("PARAM");param.setProperty("id",id,nullptr);param.setProperty("value",0.f,nullptr);
+  for(auto id:{"Amp routing","Cab routing","IR A Pan","IR A Level","IR B Pan","IR B Level"})if(!tree.getChildWithProperty("id",id).isValid()){
+   juce::ValueTree param("PARAM");param.setProperty("id",id,nullptr);auto* def=state.getParameter(id);param.setProperty("value",def->convertFrom0to1(def->getDefaultValue()),nullptr);
    tree.appendChild(param,nullptr);
   }
   auto restore=[&](bool right,juce::MemoryBlock& data,juce::String& name,const char* key,const char* label){

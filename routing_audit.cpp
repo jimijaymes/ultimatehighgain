@@ -49,13 +49,27 @@ int main(){
   p->loadIR(a.getFile());p->loadIR(b.getFile(),true);
   set(*p,"Amp routing",1);set(*p,"Cab routing",1);
   verifyIR(*p,false,3,9);verifyIR(*p,true,3,22);
+  set(*p,"IR A Pan",0);set(*p,"IR A Level",-6);
+  set(*p,"IR B Pan",-100);set(*p,"IR B Level",-60);
   p->getStateInformation(saved);
  }
  auto p=std::make_unique<Processor>();
  p->setStateInformation(saved.getData(),(int)saved.getSize());
  require(p->v("Amp routing")==1&&p->v("Cab routing")==1,"routing recall");
  verifyIR(*p,true,3,22);
+ require(std::abs(p->v("IR A Pan"))<.01f&&std::abs(p->v("IR A Level")+6)<.01f
+         &&p->v("IR B Pan")==-100&&p->v("IR B Level")==-60,"IR mixer recall");
  p->prepareToPlay(48000,128);
+ set(*p,"Signal check",1);set(*p,"Cabinet",1);
+ juce::AudioBuffer<float> impulseIn(2,128);impulseIn.clear();
+ impulseIn.setSample(0,0,.2f);impulseIn.setSample(1,0,.2f);
+ juce::MidiBuffer empty;
+ p->processBlock(impulseIn,empty);
+ require(std::abs(impulseIn.getSample(0,3))>1.e-5f,"missing centred A");
+ for(int i=0;i<128;i++){
+  require(std::abs(impulseIn.getSample(0,i)-impulseIn.getSample(1,i))<1.e-5f,"centre mismatch");
+  if(i!=3)require(std::abs(impulseIn.getSample(0,i))<1.e-5f,"muted B leaked");
+ }
  set(*p,"Signal check",1);set(*p,"Cabinet",0);
  juce::MidiBuffer midi;
  juce::AudioBuffer<float> audio(2,128);
