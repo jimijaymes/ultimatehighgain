@@ -40,13 +40,55 @@ template<class E> struct Split {
  struct Job {std::vector<float> in,out;std::vector<double> voltage;Control controls;int n=0,aa=0;};
  std::array<Job,32> jobs; std::thread preWorker,powerWorker; std::atomic<bool> ending{false};std::atomic<unsigned long long> submitted{0},preDone{0},powerDone{0};unsigned long long consumed=0,epochStart=0;int capacity=0;std::atomic<unsigned long long> underruns{0};
  void stopBuffered(){ending.store(true);if(preWorker.joinable())preWorker.join();if(powerWorker.joinable())powerWorker.join();}
- void reserveBuffered(int cap){for(auto& j:jobs){j.in.resize(cap);j.out.resize(cap);j.voltage.resize(size_t(cap)*16);}}
- void startBuffered(int cap){stopBuffered();if(cap<=0||size_t(cap)>jobs[0].in.size())return;capacity=cap;submitted=preDone=powerDone=0;consumed=epochStart=0;ending=false;
+ void reserveBuffered(int cap){outputBlock.resize(cap);for(auto& j:jobs){j.in.resize(cap);j.out.resize(cap);j.voltage.resize(size_t(cap)*16);}}
+ void startBuffered(int cap){stopBuffered();if(cap<=0||size_t(cap)>jobs[0].in.size())return;capacity=cap;submitted=preDone=powerDone=0;consumed=epochStart=0;offset=0;ending=false;
  preWorker=std::thread([this]{unsigned long long k=0;while(!ending.load()){if(k>=submitted.load(std::memory_order_acquire)){std::this_thread::sleep_for(std::chrono::microseconds(50));continue;}auto& j=jobs[k%32];pre.controls=j.controls;aaTrial=j.aa;for(int i=0;i<j.n;++i)first(j.in[i],&j.voltage[size_t(i)*16]);aaTrial=0;preDone.store(++k,std::memory_order_release);}});
  powerWorker=std::thread([this]{unsigned long long k=0;while(!ending.load()){if(k>=preDone.load(std::memory_order_acquire)){std::this_thread::sleep_for(std::chrono::microseconds(50));continue;}auto& j=jobs[k%32];power.controls=j.controls;for(int i=0;i<j.n;++i){double y=second(&j.voltage[size_t(i)*16]);j.out[i]=std::isfinite(y)?float(y):0.f;}powerDone.store(++k,std::memory_order_release);}});}
  bool drained() const {return powerDone.load(std::memory_order_acquire)==submitted.load(std::memory_order_acquire);}
- void beginEpoch(){consumed=epochStart=submitted.load(std::memory_order_relaxed);}
- bool buffered(float* x,int n,int aa,int delay,const Control& c){if(n<=0||n>capacity||!preWorker.joinable())return false;auto k=submitted.load(std::memory_order_relaxed);if(k-consumed>=32){const auto done=powerDone.load(std::memory_order_acquire);if(done>consumed)consumed=done;if(k-consumed>=32){++underruns;std::fill(x,x+n,0.f);return true;}}auto& j=jobs[k%32];std::copy(x,x+n,j.in.begin());j.n=n;j.aa=aa;j.controls=c;submitted.store(k+1,std::memory_order_release);if(k-epochStart<(unsigned)delay){std::fill(x,x+n,0.f);return true;}auto target=k-delay;if(target>=consumed&&powerDone.load(std::memory_order_acquire)>target){std::copy_n(jobs[target%32].out.begin(),n,x);consumed=target+1;}else{++underruns;std::fill(x,x+n,0.f);}return true;}
+ void beginEpoch(){offset=0;consumed=epochStart=submitted.load(std::memory_order_relaxed);}
+ // Host callbacks may cut a worker block anywhere, even between two
+ // consecutive samples. Keep the job size and reported latency constant.
+ std::vector<float> outputBlock;
+ int offset=0;
+ bool canSubmit=false;
+ bool bufferedSamples(float* x,int n,int frames,int aa,int delay,const Control& c){
+  if(n<=0||frames<=0||frames>capacity||!preWorker.joinable())return false;
+  while(n>0){
+   const auto k=submitted.load(std::memory_order_relaxed);
+   auto& j=jobs[k%jobs.size()];
+   if(offset==0){
+    const auto done=powerDone.load(std::memory_order_acquire);
+    if(k-epochStart<(unsigned)delay){
+     std::fill_n(outputBlock.begin(),frames,0.f);
+    }else{
+     const auto target=k-delay;
+     if(target>=consumed&&target<done){
+      std::copy_n(jobs[target%jobs.size()].out.begin(),frames,outputBlock.begin());
+      consumed=target+1;
+     }else{
+      ++underruns;
+      std::fill_n(outputBlock.begin(),frames,0.f);
+     }
+    }
+    // Never overwrite a slot still owned by the worker threads.
+    if(k-consumed>=jobs.size()&&done>consumed)consumed=done;
+    canSubmit=k-consumed<jobs.size();
+    if(canSubmit){j.n=frames;j.aa=aa;j.controls=c;}
+   }
+   const int take=std::min(n,frames-offset);
+   if(canSubmit)std::copy_n(x,take,j.in.begin()+offset);
+   std::copy_n(outputBlock.begin()+offset,take,x);
+   x+=take;n-=take;offset+=take;
+   if(offset==frames){
+    if(canSubmit)submitted.store(k+1,std::memory_order_release);
+    offset=0;
+   }
+  }
+  return true;
+ }
+ bool buffered(float* x,int n,int aa,int delay,const Control& c){
+  return bufferedSamples(x,n,n,aa,delay,c);
+ }
  Resampler up[3],mid[3],midSecond[3],out[3]; int pf,wf; double dc=0,alpha;
   Split()=default;
  void prepare(double rate,int p,int w,bool iir){pf=p;wf=w;alpha=1-exp(-2*pi*8/rate);dc=0;for(int j=0;j<3;++j){up[j]=Resampler{};mid[j]=Resampler{};midSecond[j]=Resampler{};out[j]=Resampler{};up[j].iir=mid[j].iir=midSecond[j].iir=out[j].iir=iir;}pre.prepare(rate*pf);power.prepare(rate*wf);}
