@@ -1,0 +1,70 @@
+name: Supply RC kernel
+on:
+  push:
+    branches: [integration/supply-core-dec22]
+jobs:
+  kernel:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - shell: bash
+        run: |
+          cat > supply_rc_test.cpp <<'CPP'
+          #include "supply_rc_tree.h"
+          #include <iostream>
+          #include <cstdlib>
+          #include <iomanip>
+          #include <limits>
+          #include <algorithm>
+          int main() {
+            std::cout << std::setprecision(17);
+            for(double fs : {48000.,192000.,768000.}) {
+              SupplyRcTree<3> s;
+              s.prepare({{{-1,1000,10e-6},{0,2000,10e-6},{0,3000,10e-6}}},fs);
+              s.reset({450,450,450});
+              for(int i=0;i<int(fs);++i) s.step(450,{.001,.002,.003});
+              auto v=s.step(450,{.001,.002,.003});
+              std::cout<<fs<<","<<v[0]<<","<<v[1]<<","<<v[2]<<"\n";
+              if(std::abs(v[0]-444)>1e-5 || std::abs(v[1]-440)>1e-5 || std::abs(v[2]-435)>1e-5) return 1;
+              // Independent one-pole analytic backward-Euler step and recovery.
+              SupplyRcTree<1> p;
+              p.prepare({{{-1,1000,10e-6}}},fs);
+              p.reset({450});
+              const double alpha=1/(1+1/(fs*.01));
+              double worst=0;
+              for(int i=1;i<=int(fs*.1);++i) {
+                double actual=p.step(450,{.01})[0];
+                double expected=440+10*std::pow(alpha,i);
+                if(!std::isfinite(actual)) return 2;
+                worst=std::max(worst,std::abs(actual-expected));
+              }
+              const double start=p.step(450,{.01})[0];
+              for(int i=1;i<=int(fs*.1);++i) {
+                double actual=p.step(450,{0})[0];
+                double expected=450+(start-450)*std::pow(alpha,i);
+                if(!std::isfinite(actual)) return 3;
+                worst=std::max(worst,std::abs(actual-expected));
+              }
+              std::cout<<fs<<",transient_max_error_V,"<<worst<<"\n";
+              if(worst>1e-7) return 4;
+            }
+          }
+          CPP
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            MSYS2_ARG_CONV_EXCL='*' cl.exe /nologo /std:c++17 /EHsc /O2 supply_rc_test.cpp /Fe:supply_rc_test.exe
+          else
+            g++ -std=c++17 -O2 supply_rc_test.cpp -o supply_rc_test.exe
+          fi
+          set -o pipefail
+          ./supply_rc_test.exe | tee supply-rc.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: supply-rc-${{ matrix.os }}
+          path: supply-rc.csv
+          if-no-files-found: error
