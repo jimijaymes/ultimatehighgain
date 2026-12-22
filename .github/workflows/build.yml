@@ -1,16 +1,23 @@
 name: Build Windows VST3
 on:
   push:
-    branches: [main]
+    branches: [main, trial/trident-transformer-feedback-20261222]
     paths-ignore:
       - '**/*.md'
       - '.github/workflows/**'
   workflow_dispatch:
+    inputs:
+      variant:
+        description: 'Independent VST3 variant (trial variants require the trial branch)'
+        type: choice
+        options: [production, trident, trident-2x, feedback, transformer, ripple]
+        default: production
 concurrency:
   group: windows-vst3-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.variant == 'production')
     runs-on: windows-2022
     permissions:
       contents: read
@@ -46,3 +53,45 @@ jobs:
           cmake --build build --config Release --target routing_audit --parallel 4
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ctest --test-dir build -C Release -R "^cabinet_routing$" --output-on-failure
+
+
+  trial-build:
+    if: github.ref == 'refs/heads/trial/trident-transformer-feedback-20261222'
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure independent trial VST3
+        id: trial
+        shell: pwsh
+        env:
+          REQUESTED: ${{ inputs.variant }}
+        run: |
+          $variant = $env:REQUESTED
+          if (!$variant -or $variant -eq 'production') { $variant = 'trident' }
+          $opts = @('-DUHG_BUILD_PLUGIN=ON')
+          $target = 'UltimateHighGain'
+          switch ($variant) {
+            'trident'    { $target = 'Trident' }
+            'trident-2x' { $target = 'Trident'; $opts += '-DTRIDENT_PREAMP_2X=ON' }
+            'feedback' { $opts += @('-DUHG_PLUGIN_CODE_OVERRIDE=E6f1','-DUHG_PLUGIN_LABEL=FeedbackTrial','-DUHG_TRIAL_FEEDBACK=ON') }
+            'transformer' { $opts += @('-DUHG_PLUGIN_CODE_OVERRIDE=E6t1','-DUHG_PLUGIN_LABEL=IronTrial','-DUHG_TRIAL_TRANSFORMER=ON') }
+            'ripple' { $opts += @('-DUHG_PLUGIN_CODE_OVERRIDE=E6r1','-DUHG_PLUGIN_LABEL=RippleTrial','-DUHG_TRIAL_RECTIFIED_SUPPLY=ON') }
+            default { throw 'Unknown trial variant' }
+          }
+          $buildArgs = @('-S','.','-B','build','-G','Visual Studio 17 2022','-A','x64') + $opts
+          cmake @buildArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "variant=$variant" >> $env:GITHUB_OUTPUT
+          "target=$target" >> $env:GITHUB_OUTPUT
+      - name: Build independent VST3 and DSP smoke
+        run: |
+          cmake --build build --config Release --target ${{ steps.trial.outputs.target }}_VST3 trident_dsp_test --parallel 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir build -C Release -R "^trident_dsp$" --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.trial.outputs.variant }}-Experimental-Windows-VST3
+          path: build/${{ steps.trial.outputs.target }}_artefacts/Release/VST3/
+          if-no-files-found: error
