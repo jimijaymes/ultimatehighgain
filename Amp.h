@@ -1,6 +1,7 @@
 #pragma once
 #include <cmath>
 #include <algorithm>
+#include <limits>
 #include "Circuits.h"
 #include "Tubes.h"
 #include "Preamp.h"
@@ -90,7 +91,7 @@ inline SpeakerLoadSpec speakerLoadSpec(ReactiveLoad load,double nominal=8.){
  if(load==ReactiveLoad::I)return {6.4*scale,95.,.018*scale,43.6*scale,.00015*scale,.00035*scale,18.*scale};
  return {nominal*.8,95.,.018,nominal*5.45,.0005,0.,0.};
 }
-struct Controls {VelociraptorControls velociraptor;ReactiveLoad reactiveLoad=ReactiveLoad::Legacy;double kongBoostLevel=.5;VintageControls vintage;bool ppimv=false;double ppimvLevel=1.;double orangePresence=.5;bool marshallModern=false,modernDeep=false,modernPunchy=false;double modernNfb=.75,modernPresenceC=100e-9,modernResonanceC=4.7e-9,modernResonance=.3;bool nonlinearPowerGrid=true;bool kongTight=true;int kongSlope=0;bool eqShift=false;int kongSmooth=0;int midBoost=0;bool kongHybrid=false;bool kongLowHT=false,kongCrunch=false,kongTitan=false;double kongTrim=.67;int kongBright2=8;bool uniformMaster=false;unsigned powerTrial=0;int joseStageMode=2;bool stockGainPlus=false,stockV2Boost=false;int stockNfb=0;int stockHT=0;bool joseCoupledClip=false;bool joseAdd=false,marshallLow=false,ac50Modern=false,ac50Hundred=false,ac50ValveRect=false,ac50Paraphase=false;bool ac50CutEnabled=false;double ac50Cut=.5;AC50Controls ac50;bool vhtBuffered=true;bool vhtCathodyne=true;bool vhtReferenceNetwork=false;double vhtGain=32.;double ac30CathodeR=47.;double boutiquePrimary=4000.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool maxAccuracy=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::BritishGold;double ac50Damping=.5,resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; bool rect5V4=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::BritishGold80s; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; BritishGoldArchitecture joseArchitecture=BritishGoldArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; AmericanDiamondVoice rectoVoice=AmericanDiamondVoice::EarlyRed; AmericanWhiteModernVoice evhVoice=AmericanWhiteModernVoice::Blue;};
+struct Controls {bool feedbackPredictor=true;VelociraptorControls velociraptor;ReactiveLoad reactiveLoad=ReactiveLoad::Legacy;double kongBoostLevel=.5;VintageControls vintage;bool ppimv=false;double ppimvLevel=1.;double orangePresence=.5;bool marshallModern=false,modernDeep=false,modernPunchy=false;double modernNfb=.75,modernPresenceC=100e-9,modernResonanceC=4.7e-9,modernResonance=.3;bool nonlinearPowerGrid=true;bool kongTight=true;int kongSlope=0;bool eqShift=false;int kongSmooth=0;int midBoost=0;bool kongHybrid=false;bool kongLowHT=false,kongCrunch=false,kongTitan=false;double kongTrim=.67;int kongBright2=8;bool uniformMaster=false;unsigned powerTrial=0;int joseStageMode=2;bool stockGainPlus=false,stockV2Boost=false;int stockNfb=0;int stockHT=0;bool joseCoupledClip=false;bool joseAdd=false,marshallLow=false,ac50Modern=false,ac50Hundred=false,ac50ValveRect=false,ac50Paraphase=false;bool ac50CutEnabled=false;double ac50Cut=.5;AC50Controls ac50;bool vhtBuffered=true;bool vhtCathodyne=true;bool vhtReferenceNetwork=false;double vhtGain=32.;double ac30CathodeR=47.;double boutiquePrimary=4000.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool maxAccuracy=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::BritishGold;double ac50Damping=.5,resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; bool rect5V4=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::BritishGold80s; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; BritishGoldArchitecture joseArchitecture=BritishGoldArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; AmericanDiamondVoice rectoVoice=AmericanDiamondVoice::EarlyRed; AmericanWhiteModernVoice evhVoice=AmericanWhiteModernVoice::Blue;};
 struct Triode {
  double cap=0, blocking=0;
  double process(double input,double dt,double supply,double cathodeR){
@@ -116,11 +117,15 @@ template<bool LightSolver> struct EngineImpl {
  static constexpr bool lightSolver=LightSolver;
  // Absolute voltage residual for the primary and same-sample feedback solves.
  double powerTolerance() const {
+#ifdef UHG_ISOLATION
+   if(auditToleranceOverride>0.)return auditToleranceOverride;
+#endif
    return LightSolver&&!controls.eco&&!controls.maxAccuracy?1e-4:1e-5;
  }
 #ifdef UHG_ISOLATION
  bool freezeCath=false,freezeScreen=false,freezeSupply=false,directGrid=false;
  unsigned long long auditFeedbackCalls=0,auditFeedbackExhausted=0; double maxMiss=0.,auditPiInput=0.,auditPreampVolts=0.,auditPiA=0.,auditPiB=0.;
+ double auditToleranceOverride=0.,auditFeedbackResidual=0.;
  double testCath=10.,testScreen=310.,testSupply=320.,testGrid1=0.,testGrid2=0.,testPrimaryResidual=0.,testScreenResidual=0.;
 #endif
  struct Prepared {double dt=0;PowerModel model=PowerModel::BritishGold;bool tubeRect=false,rect5V4=false,spongy=false,valid=false;double target=0;ReactiveLoad load=ReactiveLoad::Legacy;double speakerRe=0.,speakerG=0.,lossZ=0.,lossStep=0.;double invRatio,magStep,invFlux,capG,invG,coilG,invDen,indStep,rs,supplyStep,invSupplyR,screenAlpha,feedbackScale,reflectedZ,screenDrop,cathDen;PhaseInverterSpec ps;double cutA=0,cutDen=0,modernAlpha=0,outputAlpha=0;double presence=-1,modernGain=0,presenceR=0;Tube tube=Tube::EL34;bool tubeValid=false;TubeData tubeData{};double share=0,ref=0,u0=0,plateRef=0,plateSlopeDen=0,outputDen=0,magDen=0;}; Prepared coeff{};
@@ -135,9 +140,10 @@ template<bool LightSolver> struct EngineImpl {
  static constexpr double chupaRatio=325./350.;
  void prepare(double rate){fs=rate;dt=1/(oversampling*fs);reset();}
  // Numerical guesses only. The transformer seed persists across samples.
- double previousPrimary=0.;
+ double previousPrimary=0.,previousFeedback=0.,feedbackSlope=-1.;
+ bool previousFeedbackValid=false;
  struct ScreenSeeds { double a=-1.,b=-1.; };
- void reset(){previousPrimary=0.;auditInput={};auditOutput={};sagCurrentSum=sagScreenSum=0;sagCount=0;preamp={};vintagePreamp={};ac50Preamp={};paraReady=false;pi={};piSupplyNode=0.;rectoPiInputCap=rectoFilterA=rectoFilterB=0.;grid1={};grid2={};magI=0;presenceNet={};supply=circuit.B;screen=circuit.screen;fb=fbLow=flux=leak=capV=indI=coilI=bassZ=trebleZ=prev=gridBlock=peakPlate=0;active=controls.tube;outputDC=boutiqueCath2=cathodeV=cutState=modernState=0;ready=false;economyLow=economyHigh=economyCap=economyInd=economyCoil=lossI=economyLossI=0;}
+ void reset(){previousPrimary=previousFeedback=0.;feedbackSlope=-1.;previousFeedbackValid=false;auditInput={};auditOutput={};sagCurrentSum=sagScreenSum=0;sagCount=0;preamp={};vintagePreamp={};ac50Preamp={};paraReady=false;pi={};piSupplyNode=0.;rectoPiInputCap=rectoFilterA=rectoFilterB=0.;grid1={};grid2={};magI=0;presenceNet={};supply=circuit.B;screen=circuit.screen;fb=fbLow=flux=leak=capV=indI=coilI=bassZ=trebleZ=prev=gridBlock=peakPlate=0;active=controls.tube;outputDC=boutiqueCath2=cathodeV=cutState=modernState=0;ready=false;economyLow=economyHigh=economyCap=economyInd=economyCoil=lossI=economyLossI=0;}
  // Provisional EL84 local rail conditioning; native EL84 hosts remain unchanged.
  double el84PlateDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::BritishDiamond30&&m!=PowerModel::AmericanDiamondMini?std::max(0.,q.B-350.):0.;}
  double el84ScreenDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::BritishDiamond30&&m!=PowerModel::AmericanDiamondMini?std::max(0.,q.screen-330.):0.;}
@@ -277,9 +283,12 @@ template<bool LightSolver> struct EngineImpl {
  debugPreamp=std::isfinite(v)?std::clamp(v/30.,-1.,1.):0.;
  // KT88 retains the linear Economy path until it has a coupled current law.
  const bool fastPair=useEconomyPair(t);
+ // Economy remains on its separately approved, cheaper feedback path.
+ const bool predictFeedback=controls.feedbackPredictor&&!controls.eco;
+ if(!predictFeedback){previousFeedbackValid=false;feedbackSlope=-1.;}
  if(!fastPair&&controls.eco&&!controls.benchDirect&&!controls.inverterOnly)return economyClosedLoop(v,m,q,ps);
  const bool closed=!controls.disableFeedback&&!controls.inverterOnly&&m!=PowerModel::AmericanDiamondModern&&!miniModern()&&m!=PowerModel::BritishDiamond30&&m!=PowerModel::Boutique&&!(m==PowerModel::BritishDiamond50&&!controls.ac50Modern);
- if(!closed)return detailedTrial(v,m,q,t,ps,cathodeBias,target,0.,t.coupledPowerLaw?&previousPrimary:nullptr);
+ if(!closed){previousFeedbackValid=false;feedbackSlope=-1.;return detailedTrial(v,m,q,t,ps,cathodeBias,target,0.,t.coupledPowerLaw?&previousPrimary:nullptr);}
  // Preserve the stable same-sample feedback solver for all detailed modes.
  // Same implicit bracketed feedback algorithm as Economy; replay physical state.
  const auto oldPI=pi;const double oldFA=rectoFilterA,oldFB=rectoFilterB;const auto oldPresence=presenceNet;const auto oldGrid1=grid1,oldGrid2=grid2;
@@ -291,8 +300,33 @@ template<bool LightSolver> struct EngineImpl {
 #endif
  pi=oldPI;rectoFilterA=oldFA;rectoFilterB=oldFB;piSupplyNode=oldPiSupplyNode;presenceNet=oldPresence;grid1=oldGrid1;grid2=oldGrid2;supply=oldSupply;screen=oldScreen;cathodeV=oldCath;magI=oldMag;flux=oldFlux;capV=oldCap;indI=oldInd;coilI=oldCoil;lossI=oldLoss;peakPlate=oldPeak;cutState=oldCut;modernState=oldModern;return detailedTrial(v,m,q,t,ps,cathodeBias,target,terminal,t.coupledPowerLaw?&previousPrimary:nullptr,&screens);};
  double lo=-4096.,hi=4096.,estimate=std::clamp(fb,lo,hi),fl=0.,fh=0.;bool haveL=false,haveH=false;
+ // Predict only an initial root guess and first correction; never change the physical state,
+ // circuit, bracket, or accuracy acceptance criteria.
+ const double lastFeedback=fb;
+ if(predictFeedback&&previousFeedbackValid)
+  estimate=std::clamp(fb+std::clamp(fb-previousFeedback,-64.,64.),lo,hi);
  double powerPrevEstimate=0.,powerPrevF=0.;
- for(int k=0;k<(fastPair?48:32);++k){double y=trial(estimate);double f=fb-estimate;if(std::abs(f)<((controls.powerTrial&2048)?1e-2:(fastPair?1e-4:powerTolerance())))return y;if(f>0){lo=estimate;fl=f;haveL=true;}else{hi=estimate;fh=f;haveH=true;}double next=haveL&&haveH?lo+(hi-lo)*fl/(fl-fh):std::clamp(estimate+f*.25,lo,hi);
+ double bestEstimate=estimate,bestResidual=std::numeric_limits<double>::infinity();
+ auto remember=[&](){
+  if(predictFeedback){previousFeedback=lastFeedback;previousFeedbackValid=true;}
+ };
+ // Extra guarded iterations are reserved for rare difficult predicted roots.
+ // Regular samples still terminate at the original accuracy tolerance.
+ for(int k=0;k<(fastPair?48:(predictFeedback?40:32));++k){double y=trial(estimate);double f=fb-estimate;
+  if(predictFeedback&&std::abs(f)<bestResidual){bestResidual=std::abs(f);bestEstimate=estimate;}
+  if(k>0&&estimate!=powerPrevEstimate&&predictFeedback){
+   const double slope=(f-powerPrevF)/(estimate-powerPrevEstimate);
+   if(std::isfinite(slope)&&slope<-.1&&slope>-100.)feedbackSlope=slope;
+  }
+  if(std::abs(f)<((controls.powerTrial&2048)?1e-2:(fastPair?1e-4:powerTolerance()))){
+#ifdef UHG_ISOLATION
+   auditFeedbackResidual=std::abs(f);
+#endif
+   remember();return y;}if(f>0){lo=estimate;fl=f;haveL=true;}else{hi=estimate;fh=f;haveH=true;}double next=haveL&&haveH?lo+(hi-lo)*fl/(fl-fh):std::clamp(estimate+f*.25,lo,hi);
+  if(predictFeedback&&k==0){
+   const double candidate=estimate-f/feedbackSlope;
+   if(candidate>lo&&candidate<hi&&std::abs(candidate-estimate)<=4.*std::max(std::abs(f),.001))next=candidate;
+  }
   // Coupled power law: use the two most recent same-sample residuals to
   // extrapolate a feedback root even before both bracket signs are found.
   if(t.coupledPowerLaw&&k>0&&f!=powerPrevF){double sec=estimate-f*(estimate-powerPrevEstimate)/(f-powerPrevF);if(sec>lo&&sec<hi&&std::abs(sec-estimate)<=4.*std::max(std::abs(f),.001))next=sec;}
@@ -302,9 +336,13 @@ template<bool LightSolver> struct EngineImpl {
 #ifdef UHG_ISOLATION
  ++auditFeedbackExhausted;
 #endif
+ // On numerical exhaustion, prefer the best observed residual, not an
+ // untested extrapolation. Evaluate once to commit the matching physical state.
+ if(predictFeedback)estimate=bestEstimate;
  const auto fallback=trial(estimate);
+ previousFeedbackValid=false;feedbackSlope=-1.;
 #ifdef UHG_ISOLATION
- maxMiss=std::max(maxMiss,std::abs(fb-estimate));
+ auditFeedbackResidual=std::abs(fb-estimate);maxMiss=std::max(maxMiss,auditFeedbackResidual);
 #endif
  return fallback;
  }

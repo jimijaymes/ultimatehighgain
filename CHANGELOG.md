@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.82 — Feedback solver predictor
+- Promote guarded previous-sample feedback root prediction in Light, Standard and Max without changing their existing convergence tolerances or circuit physics. Reserve eight recovery iterations for difficult roots and commit the best tested residual on exhaustion. Economy and open-loop paths retain their prior behaviour.
+- See [feedback audit](docs/feedback-0482/README.md) for per-sample CPU and waveform measurements, stress and spectrum validation, and existing stability-test exceptions. Transformer, supply and TRIDENT trials remain separate.
+
 ## 0.4.70 — Velociraptor 80s recovery drive
 - Approved fixed Boost Level 9/10 (was 7) and fixed 2M audio saturation trim 6.5/10 (~409.97k, was 516.85k). Boost Level affects Boost On only; trim affects both. No changes to 90s, Godzilla, gain tracks, Bright, Smooth, power, master or solvers.
 - Local 88-case component trial: at 100mV peak, 1kHz, Gain 10, Boost On recovery fundamental rises 28.39 to 38.67Vrms; Gain 7 Boost Off THD falls 10.16% to 7.51%. Native 90s and Godzilla isolation regression retained. Windows VST3 and listening verification pending.

@@ -1,0 +1,33 @@
+0 eco=0 idle=8.7967e-05 signal=0.12692 tail=2.2142e-08 seconds=0.143484
+0 eco=1 idle=8.77037e-05 signal=0.126665 tail=4.36197e-07 seconds=0.117608
+1 eco=0 idle=5.66592e-05 signal=0.0813988 tail=2.79383e-08 seconds=0.139267
+1 eco=1 idle=5.64834e-05 signal=0.0815983 tail=2.91852e-07 seconds=0.108049
+2 eco=0 idle=4.85252e-05 signal=0.0871917 tail=2.8208e-08 seconds=0.145609
+2 eco=1 idle=4.78825e-05 signal=0.0874828 tail=2.00809e-07 seconds=0.125566
+3 eco=0 idle=0.000168618 signal=0.177469 tail=1.59257e-08 seconds=0.110036
+3 eco=1 idle=0.00016844 signal=0.186369 tail=1.56717e-08 seconds=0.0870737
+4 eco=0 idle=0.000640015 signal=0.0870749 tail=1.58988e-07 seconds=0.140399
+4 eco=1 idle=4.12813e-07 signal=0.0572541 tail=4.00272e-07 seconds=0.079482
+5 eco=0 idle=6.17572e-05 signal=0.0873073 tail=3.0818e-08 seconds=0.144203
+5 eco=1 idle=6.14212e-05 signal=0.0875548 tail=2.24259e-07 seconds=0.12169
+6 eco=0 idle=4.22999e-05 signal=0.177018 tail=7.82708e-09 seconds=0.135425
+6 eco=1 idle=4.23103e-05 signal=0.185425 tail=7.98125e-09 seconds=0.10176
+7 eco=0 idle=0.00109422 signal=0.180155 tail=2.32265e-07 seconds=0.121379
+7 eco=1 idle=0.00109084 signal=0.181564 tail=2.32134e-07 seconds=0.0992389
+8 eco=0 idle=3.72655e-05 signal=0.19622 tail=3.81003e-09 seconds=0.109509
+8 eco=1 idle=3.72577e-05 signal=0.205887 tail=3.45859e-09 seconds=0.0877076
+9 eco=0 idle=5.79788e-05 signal=0.0801307 tail=3.33489e-08 seconds=0.142684
+9 eco=1 idle=5.84358e-05 signal=0.0802661 tail=3.46185e-07 seconds=0.122712
+Marshall isolation eco=0 powerOnly=0 nofb=0 idle=8.7967e-05 signal=0.12692 tail=2.2142e-08 rail=439.255
+Marshall isolation eco=0 powerOnly=0 nofb=1 idle=9.06328e-05 signal=0.21068 tail=1.18816e-08 rail=439.254
+Marshall isolation eco=0 powerOnly=1 nofb=0 idle=2.06547e-08 signal=0.000675226 tail=1.96143e-08 rail=439.262
+Marshall isolation eco=0 powerOnly=1 nofb=1 idle=7.18121e-09 signal=0.0011352 tail=3.0381e-09 rail=439.262
+Marshall isolation eco=1 powerOnly=0 nofb=0 idle=8.77037e-05 signal=0.126665 tail=4.36197e-07 rail=439.27
+Marshall isolation eco=1 powerOnly=0 nofb=1 idle=9.02912e-05 signal=0.213166 tail=1.14652e-08 rail=439.269
+Marshall isolation eco=1 powerOnly=1 nofb=0 idle=4.35997e-07 signal=0.000672602 tail=4.36078e-07 rail=439.277
+Marshall isolation eco=1 powerOnly=1 nofb=1 idle=6.50804e-09 signal=0.00112802 tail=1.5602e-10 rail=439.277
+Preamp rail control mismatch model=0
+Preamp rail control mismatch model=0
+Preamp rail control mismatch model=0
+Max Marshall linked=0 idle=1.31736e-07 signal=0.0575153 tail=9.50072e-08 maxSag=0
+Max Marshall linked=1 idle=3.10447e-07 signal=0.0567108 tail=2.6505e-07 maxSag=14.3793
