@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.83 — Two shared-source production audition editions
+- Build the existing numbered UHG Reference and UHG Power as separately installable Windows VST3s from the same source and release commit. Reference retains 0.4.82 DSP; Power activates the transformer and physical supply trial in Light, Standard and Max. Economy remains identical.
+- Power includes tested Partridge-inspired Tight/AC50 Modern, revised 7k Mini, smoother AC30 core, and AC30 smoothing selector; component estimates remain provisional. Do not merge Power behaviour into Reference without listening approval. See [edition policy and parity audit](docs/power-editions-0483/README.md).
+
 ## 0.4.82 — Feedback solver predictor
 - Promote guarded previous-sample feedback root prediction in Light, Standard and Max without changing their existing convergence tolerances or circuit physics. Reserve eight recovery iterations for difficult roots and commit the best tested residual on exhaustion. Economy and open-loop paths retain their prior behaviour.
 - See [feedback audit](docs/feedback-0482/README.md) for per-sample CPU and waveform measurements, stress and spectrum validation, and existing stability-test exceptions. Transformer, supply and TRIDENT trials remain separate.

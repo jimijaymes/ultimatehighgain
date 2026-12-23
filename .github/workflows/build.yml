@@ -28,21 +28,29 @@ jobs:
           "short=$short" >> $env:GITHUB_OUTPUT
       - name: Configure
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DUHG_BUILD_PLUGIN=ON
-      - name: Build VST3
-        run: cmake --build build --config Release --target UltimateHighGain_VST3 --parallel 4
+      - name: Build both VST3 editions
+        run: cmake --build build --config Release --target UltimateHighGain_VST3 UltimateHighGainPower_VST3 --parallel 4
       - name: Record build identity
         shell: pwsh
         run: |
-          $bundle = Get-ChildItem build/UltimateHighGain_artefacts/Release/VST3 -Filter *.vst3 | Select-Object -First 1
-          if (-not $bundle) { throw "Missing VST3 bundle" }
-          @{version='${{ steps.revision.outputs.version }}';commit=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID;bundle=$bundle.Name} | ConvertTo-Json | Set-Content build/UltimateHighGain_artefacts/Release/VST3/build-manifest.json
+          foreach ($edition in @(@{target='UltimateHighGain';name='reference'},@{target='UltimateHighGainPower';name='power'})) {
+            $out = "build/$($edition.target)_artefacts/Release/VST3"
+            $bundle = Get-ChildItem $out -Filter *.vst3 | Select-Object -First 1
+            if (-not $bundle) { throw "Missing $($edition.name) VST3 bundle" }
+            @{version='${{ steps.revision.outputs.version }}';edition=$edition.name;commit=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID;bundle=$bundle.Name} | ConvertTo-Json | Set-Content "$out/build-manifest.json"
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: UltimateHighGain-v${{ steps.revision.outputs.version }}-${{ steps.revision.outputs.short }}-Windows-VST3
           path: build/UltimateHighGain_artefacts/Release/VST3/
           if-no-files-found: error
-      - name: Test mono amp and independent cabinet routing
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UltimateHighGain-Power-v${{ steps.revision.outputs.version }}-${{ steps.revision.outputs.short }}-Windows-VST3
+          path: build/UltimateHighGainPower_artefacts/Release/VST3/
+          if-no-files-found: error
+      - name: Test both editions and independent cabinet routing
         run: |
-          cmake --build build --config Release --target routing_audit --parallel 4
+          cmake --build build --config Release --target routing_audit routing_audit_power power_edition_test --parallel 4
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ctest --test-dir build -C Release -R "^cabinet_routing$" --output-on-failure
+          ctest --test-dir build -C Release -R "^(cabinet_routing|cabinet_routing_power|power_edition)$" --output-on-failure
