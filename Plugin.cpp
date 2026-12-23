@@ -27,7 +27,7 @@ class Processor final : public juce::AudioProcessor {
  cabParam("IR B Pan",-100,100,1,1,100);
  cabParam("IR B Level",-60,12,.1f,1,0);
  choice("British Diamond 30 smoothing",{"32 uF Standard","22 uF Vintage","44 uF Modern"},0);
- choice("Emerald voicing",{"High Gain","Boutique"},0);
+ choice("Emerald voicing",{"Modern","Classic"},0);
  return p; }
  public: AP state{*this,nullptr,"UHG_PARAMETERS",layout()}; uhg::CabinetRouting cab; uhg::CabinetPolisher cabPolisher; std::atomic<unsigned> irRevision{0}; std::array<uhg::Engine,2> engines; std::array<uhg::LightEngine,2> lightEngines; std::array<uhg::processing::Split<uhg::Engine>,2> mixed; std::array<uhg::processing::Split<uhg::LightEngine>,2> mixedLight; double hostRate=48000; int previousQuality=-1,previousProcessing=-1,previousSignal=-1,bufferFrames=128; int previousMode=-1; bool offlineRendering=false,rightIdle=false; int rightWarmup=0; juce::CriticalSection irLock; juce::MemoryBlock irData,rightData; juce::String irName,rightName; static juce::File library(){return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("UltimateHighGain").getChildFile("IR Library");}
  Processor():AudioProcessor(BusesProperties().withInput("Input",juce::AudioChannelSet::stereo(),true).withOutput("Output",juce::AudioChannelSet::stereo(),true)){}

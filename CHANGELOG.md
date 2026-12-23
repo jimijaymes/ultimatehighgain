@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.86 — Emerald mode names
+- Rename Emerald High Gain to Modern and Boutique to Classic in both editions, retaining the existing parameter ID, index order, default and DSP.
+
 ## 0.4.85 — Boutique gain-wiper wiring
 - Correct native Boutique High Gain and Emerald Boutique: 1.5nF from gain wiper to ground, not a bright capacitor; 470k series grid stopper per [Stray Cat 2019 layout](https://ceriatone.com/wp-content/uploads/2019/10/Stray-Cat-15-Oct-2019.jpg). Preserve native 250k/470k and Emerald dual 500k/240k track networks, respectively.
 - Fix capacitor history in the existing fixed track-shunt solver branch. Emerald HG and power-edition policies unchanged.
