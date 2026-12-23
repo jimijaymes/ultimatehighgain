@@ -1,0 +1,25 @@
+model,profile,mode,ns_per_sample,realtime_pct,replays,exhaust,finite
+American White,6,0,19783,94.9586,2.42275,0.00025,1
+American White,7,0,17783.5,85.361,2.42612,0.00025,1
+American White,6,1,15780,75.7439,2.28525,0.000125,1
+American White,7,1,15699.3,75.3564,2.28075,0.000125,1
+American White,6,2,22975.3,110.282,2.42738,0.000375,1
+American White,7,2,22468.5,107.849,2.4295,0.000375,1
+White Modern 6L6,6,0,13261,63.6528,3.43812,0,1
+White Modern 6L6,7,0,13112.2,62.9384,3.44037,0,1
+White Modern 6L6,6,1,12176.6,58.4475,3.1055,0,1
+White Modern 6L6,7,1,12021.3,57.7024,3.10537,0,1
+White Modern 6L6,6,2,16706.4,80.1909,3.43625,0,1
+White Modern 6L6,7,2,16228.7,77.8976,3.44188,0,1
+White Modern EL34,6,0,14147.7,67.9091,3.6735,0,1
+White Modern EL34,7,0,15650.2,75.1211,3.68063,0,1
+White Modern EL34,6,1,12779.8,61.3429,3.30888,0,1
+White Modern EL34,7,1,13802.1,66.25,3.308,0,1
+White Modern EL34,6,2,17415.4,83.5939,3.67362,0,1
+White Modern EL34,7,2,16816.3,80.7181,3.681,0,1
+American Grey SLO power,6,0,15976.7,76.6881,3.00663,0,1
+American Grey SLO power,7,0,16972.8,81.4697,3.01087,0.000125,1
+American Grey SLO power,6,1,15131.6,72.6316,2.7015,0,1
+American Grey SLO power,7,1,14306.1,68.6695,2.702,0,1
+American Grey SLO power,6,2,16083,77.1985,3.00725,0,1
+American Grey SLO power,7,2,16128.6,77.4174,3.006,0,1

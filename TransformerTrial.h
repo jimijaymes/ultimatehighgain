@@ -17,6 +17,12 @@ inline TransformerParasitics transformerParasitics(int id){
   case 2:return {52.,.25,260e-12,65000.};
   case 3:return {75.,.25,150e-12,220000.};
   case 4:return {95.,.35,210e-12,110000.};
+  // Hammond 1750U: primary DCR 31.92R, measured full 16-ohm tap 0.32R;
+  // 8-ohm tap .226 estimated from winding length; capacitance assumed.
+  // Rcore fitted to 1k/1V open-circuit series-L/|Z| data.
+  case 5:return {31.92,.22627417,260e-12,144078.01570127};
+  // SLO-like sensitivity trial: DCR, C, Rcore not measured.
+  case 6:case 7:return {40.,.25,180e-12,150000.};
   default:return {0.,0.,0.,0.};
  }
 }
