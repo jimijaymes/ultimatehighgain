@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.87 — Emerald Modern Ultra coupling
+- Use nominal 510pF and 3nF in first and second coupling networks (nearest E24 values to Diamond Ultra effective 500pF/2.97nF). Retain third 10nF cap, gain networks, EQ and power; Classic unchanged.
+- Matched TRIDENT 48kHz sine sweep with same power section: 80Hz preamp fundamental relative to 1kHz increases 3.23dB (gain 3, input .001), 3.46dB (gain 7, input .001), .96dB (gain 7, input .025). All 21 Classic cases identical at printed precision; 32 UHG integration and TRIDENT DSP tests passed locally. No topology/solver change; CPU and Windows listening/build not remeasured.
+
 ## 0.4.86 — Emerald mode names
 - Rename Emerald High Gain to Modern and Boutique to Classic in both editions, retaining the existing parameter ID, index order, default and DSP.
 
