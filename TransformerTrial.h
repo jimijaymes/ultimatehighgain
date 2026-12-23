@@ -23,6 +23,9 @@ inline TransformerParasitics transformerParasitics(int id){
   case 5:return {31.92,.22627417,260e-12,144078.01570127};
   // SLO-like sensitivity trial: DCR, C, Rcore not measured.
   case 6:case 7:return {40.,.25,180e-12,150000.};
+  // Exploratory values, not measured transformer specs.
+  case 8:case 9:return {150.,.35,220e-12,100000.};
+  case 10:case 11:return {100.,.40,250e-12,95000.};
   default:return {0.,0.,0.,0.};
  }
 }
@@ -52,3 +55,4 @@ inline TransformerCompanion transformerCompanion(TransformerCoreSpec s,double fl
  return {g/den,magnetizingCurrent(s,flux)/den,flux,dt,resistance};
 }
 }
+
