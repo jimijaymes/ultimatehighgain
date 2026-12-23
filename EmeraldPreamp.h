@@ -21,7 +21,7 @@ struct EmeraldPreamp {
  std::array<AC50Link,3> link{};
  SupplyNetwork<3> ht;
  ToneStack tone;
- double dc=0.,snubPlate=0.;
+ double dc=0.,snubPlate=0.,lastGain=-1.,gainTrack=0.;
  std::array<double,4> plates{},cathodes{};
  EmeraldVoice active=EmeraldVoice::Boutique; bool ready=false;
  double process(double input,double supply,double dt,double gain,double bass,double mid,double treble,double master,EmeraldVoice voice){
@@ -29,7 +29,10 @@ struct EmeraldPreamp {
   // same cascade. Reinitialise cap states in this offline trial; live switching
   // will require a short muted transition before production.
   if(!ready||active!=voice){*this=EmeraldPreamp{};active=voice;ready=true;}
-  const EmeraldCircuit c(voice);const double g=audioPot(gain);
+  const EmeraldCircuit c(voice);
+  // One physical dual 500k audio pot, 7% resistance at midpoint.
+  if(gain!=lastGain){lastGain=gain;constexpr double e=93./7.;static const double k=2.*std::log(e);gainTrack=gain<=0.?0.:gain>=1.?1.:std::expm1(k*gain)/(e*e-1.);}
+  const double g=gainTrack;
   for(auto& s:stage)s.useKoren=true;
   const auto cur=[&](int i){return stage[i].ready?stage[i].current:.001;};
   ht.advance(supply,dt,{22000.,22000.,22000.},{33e-6,22e-6,22e-6},{cur(3)+stage[3].follower/c.followerR,cur(1)+cur(2),cur(0)});
