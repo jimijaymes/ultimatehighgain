@@ -93,7 +93,7 @@ inline SpeakerLoadSpec speakerLoadSpec(ReactiveLoad load,double nominal=8.){
  if(load==ReactiveLoad::I)return {6.4*scale,95.,.018*scale,43.6*scale,.00015*scale,.00035*scale,18.*scale};
  return {nominal*.8,95.,.018,nominal*5.45,.0005,0.,0.};
 }
-struct Controls {bool feedbackPredictor=true;bool transformerTrial=false;int ac50IronOverride=0;int ironProfileOverride=0;double ironLeakageH=-1.;bool ironResistiveLoad=false,ironParasitics=false;double ac50SupplyFilterOverride=0.,ac50ChokeOverride=0.,ac50ChokeDCROverride=0.,ac50ScreenROverride=0.,ac50PiROverride=0.,ac50BiasOverride=0.;int supplyTrial=0;double supplyPeak=0.,mainsHz=50.,ac30FilterUF=32.;VelociraptorControls velociraptor;ReactiveLoad reactiveLoad=ReactiveLoad::Legacy;double kongBoostLevel=.5;VintageControls vintage;bool ppimv=false;double ppimvLevel=1.;double orangePresence=.5;bool marshallModern=false,modernDeep=false,modernPunchy=false;double modernNfb=.75,modernPresenceC=100e-9,modernResonanceC=4.7e-9,modernResonance=.3;bool nonlinearPowerGrid=true;bool kongTight=true;int kongSlope=0;bool eqShift=false;int kongSmooth=0;int midBoost=0;bool kongHybrid=false;bool kongLowHT=false,kongCrunch=false,kongTitan=false;double kongTrim=.67;int kongBright2=8;bool uniformMaster=false;unsigned powerTrial=0;int joseStageMode=2;bool stockGainPlus=false,stockV2Boost=false;int stockNfb=0;int stockHT=0;bool joseCoupledClip=false;bool joseAdd=false,marshallLow=false,ac50Modern=false,ac50Hundred=false,ac50ValveRect=false,ac50Paraphase=false;bool ac50CutEnabled=false;double ac50Cut=.5;AC50Controls ac50;bool vhtBuffered=true;bool vhtCathodyne=true;bool vhtReferenceNetwork=false;double vhtGain=32.;double ac30CathodeR=47.;double boutiquePrimary=4000.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool maxAccuracy=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::BritishGold;double ac50Damping=.5,resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; bool rect5V4=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::BritishGold80s; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; BritishGoldArchitecture joseArchitecture=BritishGoldArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; AmericanDiamondVoice rectoVoice=AmericanDiamondVoice::EarlyRed; AmericanWhiteModernVoice evhVoice=AmericanWhiteModernVoice::Blue;};
+struct Controls {bool feedbackPredictor=true;bool transformerTrial=false;bool boutiqueReferenceTrial=false;int ac50IronOverride=0;int ironProfileOverride=0;double ironLeakageH=-1.;bool ironResistiveLoad=false,ironParasitics=false;double ac50SupplyFilterOverride=0.,ac50ChokeOverride=0.,ac50ChokeDCROverride=0.,ac50ScreenROverride=0.,ac50PiROverride=0.,ac50BiasOverride=0.;int supplyTrial=0;double supplyPeak=0.,mainsHz=50.,ac30FilterUF=32.;VelociraptorControls velociraptor;ReactiveLoad reactiveLoad=ReactiveLoad::Legacy;double kongBoostLevel=.5;VintageControls vintage;bool ppimv=false;double ppimvLevel=1.;double orangePresence=.5;bool marshallModern=false,modernDeep=false,modernPunchy=false;double modernNfb=.75,modernPresenceC=100e-9,modernResonanceC=4.7e-9,modernResonance=.3;bool nonlinearPowerGrid=true;bool kongTight=true;int kongSlope=0;bool eqShift=false;int kongSmooth=0;int midBoost=0;bool kongHybrid=false;bool kongLowHT=false,kongCrunch=false,kongTitan=false;double kongTrim=.67;int kongBright2=8;bool uniformMaster=false;unsigned powerTrial=0;int joseStageMode=2;bool stockGainPlus=false,stockV2Boost=false;int stockNfb=0;int stockHT=0;bool joseCoupledClip=false;bool joseAdd=false,marshallLow=false,ac50Modern=false,ac50Hundred=false,ac50ValveRect=false,ac50Paraphase=false;bool ac50CutEnabled=false;double ac50Cut=.5;AC50Controls ac50;bool vhtBuffered=true;bool vhtCathodyne=true;bool vhtReferenceNetwork=false;double vhtGain=32.;double ac30CathodeR=47.;double boutiquePrimary=4000.;bool pittHi=true,pittBoost=false,pittEdge=false,pittShift=false;bool disableFeedback=false;bool inverterOnly=false;bool powerOnly=false;bool benchResistive=false;bool benchDirect=false;bool eco=false;bool light=false;bool maxAccuracy=false;bool autoTube=true;bool linkPower=true; PowerModel power=PowerModel::BritishGold;double ac50Damping=.5,resonance=0.,presence=.5, gain=.5, master=.25, bass=.5, mid=.5, treble=.5; bool spongy=false,tubeRect=false; bool rect5V4=false; Tube tube=Tube::EL34; PreampModel preamp=PreampModel::BritishGold80s; JoseEra joseEra=JoseEra::Zener20; bool joseExtraStage=true; double joseGain2=.7; double volume=1.; bool josePostEQ=false; bool joseSAT=false; int brightMode=1; BritishGoldArchitecture joseArchitecture=BritishGoldArchitecture::Legacy; ColdBias joseBias=ColdBias::Native; CathodeBypass joseBypass=CathodeBypass::Native; ColdBias coldBias=ColdBias::Native; CathodeBypass coldBypass=CathodeBypass::Native; AmericanDiamondVoice rectoVoice=AmericanDiamondVoice::EarlyRed; AmericanWhiteModernVoice evhVoice=AmericanWhiteModernVoice::Blue;};
 struct Triode {
  double cap=0, blocking=0;
  double process(double input,double dt,double supply,double cathodeR){
@@ -144,11 +144,11 @@ template<bool LightSolver> struct EngineImpl {
  // Numerical guesses only. The transformer seed persists across samples.
  double previousPrimary=0.,previousFeedback=0.,feedbackSlope=-1.;
  bool previousFeedbackValid=false;
- SupplyTrialCoefficients trialSupplyCoeff{}; SupplyTrialState trialSupplyState{};
+ SupplyNetwork<2> boutiquePiHT{};bool preparedBoutiqueSupply=false;SupplyTrialCoefficients trialSupplyCoeff{}; SupplyTrialState trialSupplyState{};
  TransformerCoreSpec trialCore{};TransformerCompanion trialMag{};double trialPrimaryV=0.,ironCapV=0.;TransformerParasitics trialParasitics{};int preparedParasitics=0;
  double preparedIronLeak=-1.;bool preparedIronResistive=false;int preparedSupplyTrial=-1;double preparedMains=0.,preparedFilter=0.;
  struct ScreenSeeds { double a=-1.,b=-1.; };
- void reset(){previousPrimary=previousFeedback=0.;trialSupplyState.reset();preparedSupplyTrial=-1;preparedIronLeak=-1.;preparedIronResistive=false;trialPrimaryV=ironCapV=0.;preparedParasitics=0;feedbackSlope=-1.;previousFeedbackValid=false;auditInput={};auditOutput={};sagCurrentSum=sagScreenSum=0;sagCount=0;preamp={};vintagePreamp={};ac50Preamp={};paraReady=false;pi={};piSupplyNode=0.;rectoPiInputCap=rectoFilterA=rectoFilterB=0.;grid1={};grid2={};magI=0;presenceNet={};supply=circuit.B;screen=circuit.screen;fb=fbLow=flux=leak=capV=indI=coilI=bassZ=trebleZ=prev=gridBlock=peakPlate=0;active=controls.tube;outputDC=boutiqueCath2=cathodeV=cutState=modernState=0;ready=false;economyLow=economyHigh=economyCap=economyInd=economyCoil=lossI=economyLossI=0;}
+ void reset(){previousPrimary=previousFeedback=0.;trialSupplyState.reset();boutiquePiHT.reset();preparedBoutiqueSupply=false;preparedSupplyTrial=-1;preparedIronLeak=-1.;preparedIronResistive=false;trialPrimaryV=ironCapV=0.;preparedParasitics=0;feedbackSlope=-1.;previousFeedbackValid=false;auditInput={};auditOutput={};sagCurrentSum=sagScreenSum=0;sagCount=0;preamp={};vintagePreamp={};ac50Preamp={};paraReady=false;pi={};piSupplyNode=0.;rectoPiInputCap=rectoFilterA=rectoFilterB=0.;grid1={};grid2={};magI=0;presenceNet={};supply=circuit.B;screen=circuit.screen;fb=fbLow=flux=leak=capV=indI=coilI=bassZ=trebleZ=prev=gridBlock=peakPlate=0;active=controls.tube;outputDC=boutiqueCath2=cathodeV=cutState=modernState=0;ready=false;economyLow=economyHigh=economyCap=economyInd=economyCoil=lossI=economyLossI=0;}
  // Provisional EL84 local rail conditioning; native EL84 hosts remain unchanged.
  double el84PlateDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::BritishDiamond30&&m!=PowerModel::AmericanDiamondMini?std::max(0.,q.B-350.):0.;}
  double el84ScreenDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::BritishDiamond30&&m!=PowerModel::AmericanDiamondMini?std::max(0.,q.screen-330.):0.;}
@@ -220,9 +220,13 @@ template<bool LightSolver> struct EngineImpl {
  }
 
  // Experimental profiles only; retain native 20 H branch when disabled.
+ int ironProfileId(PowerModel m) const {
+  return controls.ironProfileOverride>0?controls.ironProfileOverride:
+    m==PowerModel::Boutique&&controls.boutiqueReferenceTrial?4:0;
+ }
  TransformerCoreSpec transformerProfile(PowerModel m) const {
   // Supplied initial/peak inductances; transition and saturation knee are exploratory.
-  switch(controls.ironProfileOverride){
+  switch(ironProfileId(m)){
    case 1:return {22.,.9,.30,45.,.06}; // AC50
    case 2:return {20.,.85,.30,42.,.04}; // Dagnall
    case 3:return {50.,1.5,.16,150.,.03}; // large Partridge-inspired
@@ -259,7 +263,10 @@ template<bool LightSolver> struct EngineImpl {
    case PowerModel::AmericanGrey:return {q.reservoir,100e-6,10.,100.,true};
    case PowerModel::BritishDiamond30:{const double cap=std::clamp(controls.ac30FilterUF,22.,44.)*1e-6;return {cap,cap,15.,500.,true};}
    case PowerModel::BritishDiamond50:return {controls.ac50SupplyFilterOverride>0.?controls.ac50SupplyFilterOverride*1e-6:q.reservoir,controls.ac50SupplyFilterOverride>0.?controls.ac50SupplyFilterOverride*1e-6:activeAC50Hundred?50e-6:32e-6,controls.ac50ChokeOverride>0.?controls.ac50ChokeOverride:activeAC50Hundred?5.:10.,controls.ac50ChokeDCROverride>0.?controls.ac50ChokeDCROverride:activeAC50Hundred?100.:220.,true};
-   case PowerModel::Boutique:return {100e-6,33e-6,36.,450.,true}; // Hot Cat schematic; provisional UHG alignment
+   case PowerModel::Boutique:
+    // Stray Cat 2019: 33uF at OT CT; rectifier switch selects extra 100uF on silicon leg.
+    // Choke value not specified in layout; 36H/450R from related Hot Cat schematic.
+    return {controls.boutiqueReferenceTrial?(controls.tubeRect?33e-6:133e-6):100e-6,33e-6,36.,450.,true};
    // Native screen topologies not established: preserve existing conditioning.
    case PowerModel::AmericanTight:return {q.reservoir,100e-6,0.,100.,false};
    case PowerModel::AmericanDiamondMini:return {q.reservoir,47e-6,0.,2200.,false};
@@ -271,7 +278,7 @@ template<bool LightSolver> struct EngineImpl {
   if(trialIronActive()){flux=trialMag.nextFlux(trialPrimaryV);ironCapV=trialPrimaryV;magI=magnetizingCurrent(trialCore,flux);}
   if(trialSupplyActive()){
    const double downstream=measuredScreen+.008;
-   advanceSupplyTrial(trialSupplyCoeff,trialSupplyState,controls.supplyPeak>0.?controls.supplyPeak:1.08*target,
+   advanceSupplyTrial(trialSupplyCoeff,trialSupplyState,controls.supplyPeak>0.?controls.supplyPeak:m==PowerModel::Boutique&&controls.boutiqueReferenceTrial?325.*1.4142135623730951:1.08*target,
                       (measuredPlate1+measuredPlate2)*q.pairs,downstream,supply,screen);
    if(!trialSupplyCoeff.physical)screen+=coeff.screenAlpha*(clamp(supply-coeff.screenDrop-measuredScreen*100,30.,supply)-screen);
   }
@@ -280,9 +287,10 @@ template<bool LightSolver> struct EngineImpl {
  if((m==PowerModel::AmericanDiamondVintage||m==PowerModel::AmericanDiamondModern)&&(controls.powerTrial&512)){q.B=475.;q.screen=471.;}
  const bool modelChanged=!coeff.valid||coeff.model!=m;
  const bool rateChanged=!coeff.valid||coeff.dt!=dt;
- const double trialLeak=trialIronActive()&&controls.ironLeakageH>=0.?controls.ironLeakageH:q.leakage;
+ const bool boutiqueIron=trialIronActive()&&m==PowerModel::Boutique&&controls.boutiqueReferenceTrial;
+ const double trialLeak=trialIronActive()&&controls.ironLeakageH>=0.?controls.ironLeakageH:boutiqueIron?.012:q.leakage;
  const bool trialResistive=trialIronActive()&&controls.ironResistiveLoad;
- const int parasiticId=trialIronActive()&&controls.ironParasitics?controls.ironProfileOverride:0;
+ const int parasiticId=trialIronActive()&&(controls.ironParasitics||boutiqueIron)?ironProfileId(m):0;
  const bool ironLoadChanged=preparedIronLeak!=trialLeak||preparedIronResistive!=trialResistive||preparedParasitics!=parasiticId;
  const bool loadChanged=coeff.load!=controls.reactiveLoad||ironLoadChanged;
  if(ironLoadChanged){preparedIronLeak=trialLeak;preparedIronResistive=trialResistive;preparedParasitics=parasiticId;trialParasitics=transformerParasitics(parasiticId);}
@@ -323,10 +331,10 @@ template<bool LightSolver> struct EngineImpl {
  if(modelChanged||rectChanged)coeff.invSupplyR=1/(q.supplyR+(softer?125:valveRect?65:0));
  if(supplyChanged)coeff.target=q.B*(controls.spongy?.85:1.)-(softer?27:valveRect?20:0);
  if(modelChanged||rateChanged||coeff.presence!=controls.presence){coeff.presence=controls.presence;const double pr=1-clamp(controls.presence,0.,1.);coeff.presenceR=q.presenceR*pr;coeff.cutDen=1000.+250000.*(1-controls.presence)+100000.+coeff.cutA;coeff.modernGain=.65*(1-controls.presence);}
- if(trialSupplyActive()&&(modelChanged||rateChanged||rectChanged||preparedSupplyTrial!=controls.supplyTrial||preparedMains!=controls.mainsHz||preparedFilter!=controls.ac30FilterUF)){
+ if(trialSupplyActive()&&(modelChanged||rateChanged||rectChanged||preparedSupplyTrial!=controls.supplyTrial||preparedMains!=controls.mainsHz||preparedFilter!=controls.ac30FilterUF||preparedBoutiqueSupply!=controls.boutiqueReferenceTrial)){
   auto spec=supplyProfile(m,q);
   trialSupplyCoeff.prepare(spec,dt,1./(4.*coeff.invSupplyR),std::clamp(controls.mainsHz,45.,65.),controls.supplyTrial>=2);
-  preparedSupplyTrial=controls.supplyTrial;preparedMains=controls.mainsHz;preparedFilter=controls.ac30FilterUF;
+  preparedSupplyTrial=controls.supplyTrial;preparedMains=controls.mainsHz;preparedFilter=controls.ac30FilterUF;preparedBoutiqueSupply=controls.boutiqueReferenceTrial;
  }
  coeff.valid=true;coeff.dt=dt;coeff.model=m;coeff.tubeRect=valveRect;coeff.rect5V4=softer;coeff.spongy=controls.spongy;
  auto chosen=controls.autoTube?(m==PowerModel::AmericanWhiteModern&&controls.evhVoice==AmericanWhiteModernVoice::EL34Blue?Tube::EL34:nativeTube(m)):controls.tube;
@@ -428,6 +436,15 @@ template<bool LightSolver> struct EngineImpl {
  // Provisional AC-equivalent 12AT7 follower: finite swing and source impedance.
  // Bias supply and exact driver load line require revision-specific schematic validation.
  double piRail(PowerModel m) {
+  // Stray Cat: screen HT -> 22k/22uF G -> 22k/22uF M (PI).
+  // First node's preamp loading not coupled across split engines; retain existing
+  // lumped downstream supply load, rather than invent a preamp-current source.
+  if(m==PowerModel::Boutique&&controls.boutiqueReferenceTrial&&trialSupplyActive()&&trialSupplyCoeff.physical){
+   const double i=pi.initialized?std::max(0.,pi.tailEstimate/coeff.ps.tail):.002;
+   boutiquePiHT.advance(screen,dt,{22000.,22000.},{22e-6,22e-6},{0.,i});
+   piSupplyNode=std::max(1.,boutiquePiHT.voltage[1]);return piSupplyNode;
+  }
+
   if((m==PowerModel::AmericanDiamondVintage||m==PowerModel::AmericanDiamondModern)&&rectoSupplySelected()&&preamp.rectoPiRail>0.&&!controls.powerOnly&&!controls.inverterOnly){piSupplyNode=preamp.rectoPiRail;return piSupplyNode;}
   if(controls.powerTrial&32768)return m==PowerModel::AmericanTight&&controls.vhtBuffered?375.*supply/500.:supply*.72;
   // PI supply branch: upstream HT, series dropper and local reservoir.
