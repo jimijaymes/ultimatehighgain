@@ -41,8 +41,8 @@ template<class E> void configurePowerEdition(E& e,bool enabled,int ac30Smoothing
   // the service-voltage matched follow-up. Solid-state uses SS benchmark peak.
   peak=c.tubeRect?390.226560016:335.834953498;break;
  case PowerModel::BritishDiamond50:
-  if(c.ac50Hundred){peak=453.046;}
-  else if(c.ac50Modern){iron(3,.0065);peak=452.073;c.ac50ChokeOverride=8.;c.ac50ChokeDCROverride=116.;}
+  if(e.diamondHundred()){peak=453.046;}
+  else if(e.diamondModern()){iron(3,.0065);peak=452.073;c.ac50ChokeOverride=8.;c.ac50ChokeDCROverride=116.;}
   else {
    iron(1,.018);c.ac50SupplyFilterOverride=32.;c.ac50ChokeDCROverride=116.;
    if(c.ac50ValveRect){peak=467.924;c.ac50ChokeOverride=8.;}
