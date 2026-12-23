@@ -224,6 +224,7 @@ template<bool LightSolver> struct EngineImpl {
   if(controls.ironProfileOverride>0)return controls.ironProfileOverride;
   if(m==PowerModel::Boutique&&controls.boutiqueReferenceTrial)return 4;
   if(controls.highGainReferenceTrial){
+   if(m==PowerModel::AmericanTight)return 3; // Shared Partridge-inspired high-headroom profile
    if((m==PowerModel::BritishGold&&!activeVintage50)||m==PowerModel::AmericanDiamondModern)return 5;
    if(m==PowerModel::AmericanWhite||m==PowerModel::AmericanWhiteModern||m==PowerModel::AmericanGrey)return 7;
   }
@@ -297,8 +298,8 @@ template<bool LightSolver> struct EngineImpl {
  const bool rateChanged=!coeff.valid||coeff.dt!=dt;
  const bool boutiqueIron=trialIronActive()&&m==PowerModel::Boutique&&controls.boutiqueReferenceTrial;
  const int nativeTrialProfile=ironProfileId(m);
- const bool highGainIron=trialIronActive()&&controls.highGainReferenceTrial&&(nativeTrialProfile==5||nativeTrialProfile==6||nativeTrialProfile==7);
- const double trialLeak=trialIronActive()&&controls.ironLeakageH>=0.?controls.ironLeakageH:boutiqueIron?.012:highGainIron?(nativeTrialProfile==5?.00797:.006):q.leakage;
+ const bool highGainIron=trialIronActive()&&controls.highGainReferenceTrial&&(nativeTrialProfile==3||nativeTrialProfile==5||nativeTrialProfile==6||nativeTrialProfile==7);
+ const double trialLeak=trialIronActive()&&controls.ironLeakageH>=0.?controls.ironLeakageH:boutiqueIron?.012:highGainIron?(nativeTrialProfile==3?.0065:nativeTrialProfile==5?.00797:.006):q.leakage;
  const bool trialResistive=trialIronActive()&&controls.ironResistiveLoad;
  const int parasiticId=trialIronActive()&&(controls.ironParasitics||boutiqueIron||highGainIron)?nativeTrialProfile:0;
  const bool ironLoadChanged=preparedIronLeak!=trialLeak||preparedIronResistive!=trialResistive||preparedParasitics!=parasiticId;

@@ -1,0 +1,169 @@
+model,mode,master,production_core_pct,transformer_only_core_pct,supply_only_core_pct,combined_core_pct,combined_relative_delta_pct
+Gold 80s 100W,Standard,low,66.608,67.444,61.501,58.731,-11.826
+Gold 80s 100W,Standard,high,71.78,78.267,75.033,75.774,5.565
+Gold 80s 100W,Light,low,70.327,65.854,60.768,56.794,-19.243
+Gold 80s 100W,Light,high,81.755,78.444,72.928,73.891,-9.62
+Gold 80s 100W,Max,low,70.355,74.18,69.877,77.712,10.456
+Gold 80s 100W,Max,high,92.32,82.937,90.666,83.641,-9.401
+Gold Vintage 50W,Standard,low,57.566,64.305,64.179,64.989,12.894
+Gold Vintage 50W,Standard,high,66.585,65.186,71.695,71.583,7.506
+Gold Vintage 50W,Light,low,48.295,45.816,42.992,44.386,-8.095
+Gold Vintage 50W,Light,high,58.623,58.554,58.769,60.222,2.728
+Gold Vintage 50W,Max,low,60.742,56.784,57.603,59.414,-2.185
+Gold Vintage 50W,Max,high,68.036,71.909,70.766,70.471,3.578
+Gold Vintage 100W,Standard,low,49.841,47.7,48.832,49.487,-0.71
+Gold Vintage 100W,Standard,high,70.546,68.481,65.867,68.296,-3.189
+Gold Vintage 100W,Light,low,41.33,46.28,46.114,44.536,7.758
+Gold Vintage 100W,Light,high,56.053,55.667,56.08,55.321,-1.306
+Gold Vintage 100W,Max,low,55.848,56.901,57.673,57.581,3.104
+Gold Vintage 100W,Max,high,71.797,70.919,72.567,70.046,-2.439
+Gold Modded 80s,Standard,low,65.7,59.856,59.601,71.206,8.38
+Gold Modded 80s,Standard,high,71.457,69.998,72.541,71.886,0.601
+Gold Modded 80s,Light,low,54.981,54.213,54.833,59.068,7.434
+Gold Modded 80s,Light,high,62.681,64.623,66.642,63.628,1.511
+Gold Modded 80s,Max,low,65.854,68.755,69.246,70.073,6.407
+Gold Modded 80s,Max,high,78.706,82.844,82.566,89.185,13.314
+Godzilla,Standard,low,80.023,76.924,74.879,85.088,6.33
+Godzilla,Standard,high,88.527,81.399,85.327,87.07,-1.646
+Godzilla,Light,low,74.355,65.439,58.913,62.303,-16.209
+Godzilla,Light,high,81.951,85.431,93.991,79.643,-2.816
+Godzilla,Max,low,80.66,80.987,82.991,85.836,6.417
+Godzilla,Max,high,104.335,108.631,106.114,103.886,-0.43
+Velociraptor 80s,Standard,low,43.41,45.0,43.033,42.146,-2.912
+Velociraptor 80s,Standard,high,54.004,53.854,56.016,54.872,1.608
+Velociraptor 80s,Light,low,40.097,41.324,40.907,41.725,4.06
+Velociraptor 80s,Light,high,49.41,50.646,52.172,52.448,6.149
+Velociraptor 80s,Max,low,59.714,59.466,60.489,57.435,-3.817
+Velociraptor 80s,Max,high,65.48,66.673,71.759,78.441,19.794
+Velociraptor 90s,Standard,low,39.948,41.148,41.444,42.395,6.126
+Velociraptor 90s,Standard,high,52.986,54.707,54.002,51.926,-2.001
+Velociraptor 90s,Light,low,37.202,37.976,47.371,40.67,9.322
+Velociraptor 90s,Light,high,50.902,54.492,49.655,50.319,-1.145
+Velociraptor 90s,Max,low,47.289,48.26,48.065,47.693,0.854
+Velociraptor 90s,Max,high,70.181,75.018,62.955,72.377,3.13
+Rectifier Vintage SS,Standard,low,79.615,66.935,63.502,65.936,-17.182
+Rectifier Vintage SS,Standard,high,69.084,81.909,67.852,69.115,0.045
+Rectifier Vintage SS,Light,low,62.705,63.122,60.998,59.315,-5.406
+Rectifier Vintage SS,Light,high,66.07,65.365,67.186,65.852,-0.33
+Rectifier Vintage SS,Max,low,79.315,77.723,78.781,76.299,-3.802
+Rectifier Vintage SS,Max,high,79.399,84.124,90.692,80.576,1.481
+Rectifier Modern SS,Standard,low,49.25,49.12,50.831,48.525,-1.473
+Rectifier Modern SS,Standard,high,54.454,55.22,53.294,53.211,-2.282
+Rectifier Modern SS,Light,low,47.693,48.651,47.147,48.385,1.451
+Rectifier Modern SS,Light,high,47.866,52.57,50.373,49.804,4.049
+Rectifier Modern SS,Max,low,64.13,66.877,68.454,78.178,21.906
+Rectifier Modern SS,Max,high,69.212,75.963,66.011,68.881,-0.479
+Rectifier Modern Valve,Standard,low,58.751,54.656,55.701,56.023,-4.644
+Rectifier Modern Valve,Standard,high,53.082,52.57,52.39,53.143,0.116
+Rectifier Modern Valve,Light,low,47.32,46.459,46.244,46.815,-1.069
+Rectifier Modern Valve,Light,high,48.63,51.76,48.353,48.494,-0.281
+Rectifier Modern Valve,Max,low,72.077,66.899,67.166,75.418,4.635
+Rectifier Modern Valve,Max,high,67.03,65.872,67.604,67.279,0.372
+American White,Standard,low,74.949,83.244,84.739,81.399,8.606
+American White,Standard,high,82.463,81.317,85.535,81.136,-1.61
+American White,Light,low,65.919,68.207,65.006,66.567,0.984
+American White,Light,high,75.305,72.887,75.482,78.326,4.012
+American White,Max,low,120.512,117.868,110.18,111.818,-7.215
+American White,Max,high,124.266,115.446,110.974,118.573,-4.581
+White Modern 6L6,Standard,low,45.411,49.617,46.746,45.865,1.001
+White Modern 6L6,Standard,high,63.948,64.346,65.9,65.201,1.958
+White Modern 6L6,Light,low,43.595,47.871,45.742,45.108,3.471
+White Modern 6L6,Light,high,59.22,63.618,61.138,62.887,6.192
+White Modern 6L6,Max,low,57.207,62.601,65.631,68.924,20.481
+White Modern 6L6,Max,high,74.59,74.86,75.362,75.063,0.635
+White Modern EL34,Standard,low,48.847,50.41,48.916,50.606,3.601
+White Modern EL34,Standard,high,71.922,71.346,71.479,73.604,2.339
+White Modern EL34,Light,low,43.339,44.152,44.797,44.568,2.836
+White Modern EL34,Light,high,65.375,62.534,61.996,65.693,0.487
+White Modern EL34,Max,low,68.307,63.411,71.776,60.888,-10.861
+White Modern EL34,Max,high,91.193,88.467,83.834,85.29,-6.472
+American Tight KT88,Standard,low,46.71,48.923,46.841,47.275,1.211
+American Tight KT88,Standard,high,78.499,79.912,85.707,79.827,1.693
+American Tight KT88,Light,low,39.945,40.938,41.065,42.115,5.433
+American Tight KT88,Light,high,66.184,65.253,66.557,66.598,0.626
+American Tight KT88,Max,low,60.463,61.205,63.141,64.588,6.823
+American Tight KT88,Max,high,95.86,90.776,96.681,90.812,-5.266
+American Grey SLO power,Standard,low,57.447,58.27,56.924,61.437,6.945
+American Grey SLO power,Standard,high,71.028,70.835,74.719,81.17,14.278
+American Grey SLO power,Light,low,59.763,56.905,55.813,59.091,-1.125
+American Grey SLO power,Light,high,66.768,63.117,63.397,63.235,-5.291
+American Grey SLO power,Max,low,67.655,70.34,66.838,71.618,5.858
+American Grey SLO power,Max,high,82.255,82.963,83.271,91.415,11.136
+Diamond Mini,Standard,low,53.384,52.428,50.329,53.381,-0.006
+Diamond Mini,Standard,high,52.208,52.399,54.852,53.497,2.469
+Diamond Mini,Light,low,44.863,46.152,45.084,45.712,1.893
+Diamond Mini,Light,high,48.621,49.803,52.781,51.586,6.099
+Diamond Mini,Max,low,65.949,68.28,63.823,64.396,-2.354
+Diamond Mini,Max,high,67.644,71.21,69.796,70.203,3.783
+AC30 SS 32uF,Standard,low,30.149,29.54,29.842,30.169,0.065
+AC30 SS 32uF,Standard,high,33.679,31.866,31.197,31.914,-5.24
+AC30 SS 32uF,Light,low,24.92,24.997,26.789,26.093,4.709
+AC30 SS 32uF,Light,high,27.02,27.149,27.536,27.952,3.45
+AC30 SS 32uF,Max,low,31.244,31.079,31.917,30.968,-0.881
+AC30 SS 32uF,Max,high,34.289,34.314,33.985,33.941,-1.014
+AC30CC 22uF,Standard,low,27.749,30.272,28.918,29.396,5.937
+AC30CC 22uF,Standard,high,31.044,31.461,31.36,31.412,1.185
+AC30CC 22uF,Light,low,25.508,25.476,25.817,25.466,-0.162
+AC30CC 22uF,Light,high,28.014,28.686,29.103,34.176,21.994
+AC30CC 22uF,Max,low,35.827,34.09,36.928,34.016,-5.055
+AC30CC 22uF,Max,high,35.17,37.935,36.516,36.138,2.753
+AC30CC 44uF,Standard,low,30.756,32.003,31.226,32.54,5.798
+AC30CC 44uF,Standard,high,32.865,31.766,31.94,32.398,-1.421
+AC30CC 44uF,Light,low,24.912,25.873,25.81,26.525,6.475
+AC30CC 44uF,Light,high,27.039,27.961,27.716,28.374,4.938
+AC30CC 44uF,Max,low,29.577,29.945,31.009,30.395,2.767
+AC30CC 44uF,Max,high,32.613,33.218,32.376,32.405,-0.636
+AC50 MkII,Standard,low,27.859,28.336,29.548,29.998,7.677
+AC50 MkII,Standard,high,31.158,31.698,31.027,32.042,2.838
+AC50 MkII,Light,low,26.606,26.012,25.836,26.126,-1.805
+AC50 MkII,Light,high,27.422,28.383,31.106,31.262,14.002
+AC50 MkII,Max,low,30.819,31.727,31.045,31.331,1.659
+AC50 MkII,Max,high,33.6,35.597,34.08,34.246,1.922
+AC50 MkIII,Standard,low,29.832,29.837,30.156,29.74,-0.31
+AC50 MkIII,Standard,high,34.104,42.234,37.846,37.108,8.808
+AC50 MkIII,Light,low,26.781,28.13,27.151,27.826,3.903
+AC50 MkIII,Light,high,28.742,29.663,30.551,31.101,8.208
+AC50 MkIII,Max,low,32.693,40.592,35.084,33.868,3.592
+AC50 MkIII,Max,high,43.041,35.45,35.602,43.26,0.508
+AC50 MkIV,Standard,low,32.618,33.204,31.045,30.663,-5.994
+AC50 MkIV,Standard,high,32.222,32.576,34.154,33.345,3.485
+AC50 MkIV,Light,low,25.227,26.34,25.445,26.071,3.347
+AC50 MkIV,Light,high,30.944,28.485,31.699,29.874,-3.457
+AC50 MkIV,Max,low,32.51,31.832,34.038,35.524,9.27
+AC50 MkIV,Max,high,35.934,35.67,42.606,35.46,-1.322
+AC50 Modern,Standard,low,36.064,39.51,38.525,38.549,6.891
+AC50 Modern,Standard,high,40.641,42.469,42.29,41.197,1.367
+AC50 Modern,Light,low,29.695,29.622,31.948,36.746,23.748
+AC50 Modern,Light,high,38.483,37.071,38.675,37.757,-1.887
+AC50 Modern,Max,low,37.5,38.45,38.1,40.187,7.167
+AC50 Modern,Max,high,44.298,44.345,46.27,44.597,0.675
+AC100,Standard,low,39.03,35.358,35.717,37.226,-4.622
+AC100,Standard,high,33.826,35.225,35.624,33.593,-0.686
+AC100,Light,low,26.513,27.391,27.488,27.249,2.778
+AC100,Light,high,28.683,29.39,28.914,29.963,4.463
+AC100,Max,low,32.8,31.878,31.996,32.277,-1.597
+AC100,Max,high,35.582,36.286,37.46,36.456,2.458
+Boutique SS,Standard,low,63.972,63.727,63.955,66.053,3.253
+Boutique SS,Standard,high,65.759,68.808,68.158,67.578,2.767
+Boutique SS,Light,low,54.905,55.188,53.796,53.016,-3.441
+Boutique SS,Light,high,55.797,57.486,55.18,62.355,11.754
+Boutique SS,Max,low,71.056,69.511,69.523,69.865,-1.677
+Boutique SS,Max,high,73.412,71.584,70.69,72.308,-1.505
+Boutique Valve,Standard,low,60.283,59.89,61.283,59.675,-1.008
+Boutique Valve,Standard,high,67.741,65.439,65.137,65.75,-2.939
+Boutique Valve,Light,low,58.759,54.766,56.039,58.242,-0.88
+Boutique Valve,Light,high,55.999,56.549,56.091,55.068,-1.663
+Boutique Valve,Max,low,75.384,72.94,71.811,73.371,-2.67
+Boutique Valve,Max,high,71.931,73.033,70.72,70.854,-1.497
+Boutique HG SS,Standard,low,93.462,90.431,94.458,88.676,-5.121
+Boutique HG SS,Standard,high,93.246,90.429,98.869,106.421,14.129
+Boutique HG SS,Light,low,72.275,73.299,70.616,69.667,-3.61
+Boutique HG SS,Light,high,77.871,74.941,79.995,78.981,1.425
+Boutique HG SS,Max,low,110.177,110.573,107.403,105.436,-4.303
+Boutique HG SS,Max,high,106.972,112.566,114.782,110.382,3.187
+Boutique HG Valve,Standard,low,91.301,91.749,87.613,92.72,1.553
+Boutique HG Valve,Standard,high,86.293,84.916,86.106,102.087,18.303
+Boutique HG Valve,Light,low,73.055,69.583,73.977,79.857,9.311
+Boutique HG Valve,Light,high,74.318,76.495,77.206,77.136,3.792
+Boutique HG Valve,Max,low,104.037,102.006,102.947,101.945,-2.011
+Boutique HG Valve,Max,high,104.792,104.904,103.028,103.722,-1.021
