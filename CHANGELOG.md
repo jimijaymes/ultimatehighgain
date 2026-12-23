@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.88 — Emerald wider TMB
+- Both Emerald voices use 220pF treble capacitor and 50k linear mid pot. Retain 68k slope, 22nF capacitors and all other circuitry. At controls 5, matched clean and driven fundamental changes: +0.88dB/80Hz, +1.82dB/330Hz, +4.29dB/1kHz, +3.74dB/2kHz, +2.59dB/4kHz. Old reference is 0.4.87.
+- 32 UHG integration and TRIDENT DSP tests passed; CPU and Windows build/listening not reverified. Velociraptor unchanged.
+
 ## 0.4.87 — Emerald Modern Ultra coupling
 - Use nominal 510pF and 3nF in first and second coupling networks (nearest E24 values to Diamond Ultra effective 500pF/2.97nF). Retain third 10nF cap, gain networks, EQ and power; Classic unchanged.
 - Matched TRIDENT 48kHz sine sweep with same power section: 80Hz preamp fundamental relative to 1kHz increases 3.23dB (gain 3, input .001), 3.46dB (gain 7, input .001), .96dB (gain 7, input .025). All 21 Classic cases identical at printed precision; 32 UHG integration and TRIDENT DSP tests passed locally. No topology/solver change; CPU and Windows listening/build not remeasured.
