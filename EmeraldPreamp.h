@@ -11,7 +11,7 @@ struct EmeraldCircuit {
   rk1(high?2700.:1500.),rp2(high?100000.:220000.),rk2(high?2700.:1500.),
   ck2(high?2.2e-6:.1e-6),rk3(high?2700.:1500.),rk4(1200.),
   c1(high?470e-12:1.5e-9),c2(high?1.5e-9:22e-9),gainABright(high?0.:1.5e-9),
-  gainAShunt(high?0.:240000.),inter2Series(high?1.:470000.),inter2Leak(high?220000.:470000.),
+  gainAShunt(high?0.:240000.),inter2Series(470000.),inter2Leak(high?220000.:470000.),
   edgeR(high?0.:100000.),edgeC(high?0.:10e-9),snubber(high?680e-12:0.){}
  static constexpr double pot=500000.,driverSeries=470000.,driverCoupling=10e-9,
   driverLeak=470000.,gridStop=100000.,followerR=56000.;
@@ -35,15 +35,15 @@ struct EmeraldPreamp {
   ht.advance(supply,dt,{22000.,22000.,22000.},{33e-6,22e-6,22e-6},{cur(3)+stage[3].follower/c.followerR,cur(1)+cur(2),cur(0)});
   const double a=std::max(50.,ht.voltage[2]),b=std::max(50.,ht.voltage[1]),d=std::max(50.,ht.voltage[0]);
   double p=stage[0].process(input,a,dt,c.rk1,25e-6,false,false,220000.);
-  // Two mechanically linked 500k audio tracks. A remains after V1; B
-  // is relayed after V2 (turbo HG) or after V3 (Boutique Level).
+  // Two mechanically linked 500k audio tracks, permanently after V1 and V2.
+  // Both voices share the 470k series attenuator ahead of B.
   double v=link[0].process(p,dt,c.c1,g,c.gainABright,1.,c.high?1e6:0.,1e6,stage[1].cath,0.,c.pot,38000.,153e-12,-1.,0.,c.gainAShunt,0.,0.,c.gridStop);
   p=stage[1].process(v,b,dt,c.rk2,c.ck2,false,false,c.rp2);
-  v=link[1].process(p,dt,c.c2,c.high?g:1.,0.,c.inter2Series,0.,c.inter2Leak,stage[2].cath,0.,c.high?c.pot:1e12,38000.,153e-12,-1.,0.,0.,c.edgeR,c.edgeC,c.gridStop);
+  v=link[1].process(p,dt,c.c2,g,0.,c.inter2Series,0.,c.inter2Leak,stage[2].cath,0.,c.pot,38000.,153e-12,-1.,0.,0.,c.edgeR,c.edgeC,c.gridStop);
   p=stage[2].process(v,b,dt,c.rk3,1e-6,false,false,100000.);
   if(snubPlate==0.)snubPlate=p;
   snubPlate+=dt/(dt+38000.*c.snubber)*(p-snubPlate);
-  v=link[2].process(snubPlate,dt,c.driverCoupling,c.high?1.:g,0.,c.driverSeries,c.high?0.:270000.,c.driverLeak,stage[3].cath,0.,c.high?1e12:c.pot,38000.,153e-12,-1.,0.,0.,0.,0.,c.gridStop);
+  v=link[2].process(snubPlate,dt,c.driverCoupling,1.,0.,c.driverSeries,c.high?0.:270000.,c.driverLeak,stage[3].cath,0.,1e12,38000.,153e-12,-1.,0.,0.,0.,0.,c.gridStop);
   const double f=stage[3].process(v,d,dt,c.rk4,0.,true,true,100000.,c.followerR,0.,0.,0.,true);
   if(dc==0.)dc=f;
   dc+=dt/(.022+dt)*(f-dc);
