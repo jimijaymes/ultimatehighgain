@@ -1,6 +1,6 @@
 # UHG project state — start here
 
-Snapshot: 2026-12-23. Current CMake version: 0.4.83. This is a navigation and development guide, not evidence that every experiment is approved.
+Snapshot: 2026-12-23. Current CMake version: 0.4.85. This is a navigation and development guide, not evidence that every experiment is approved.
 
 ## Production audition editions (0.4.83 onward)
 - Both VST3s are generated from the **same main source tree and release version**. Reference (P-code namespace) retains the accepted power modelling; Power (Q-code namespace) activates the alternate supply and transformer profile policy in PowerEdition.h. The only edition-specific changes must be the power audition implementation, identity, and smoothing selector.

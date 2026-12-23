@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.85 — Boutique gain-wiper wiring
+- Correct native Boutique High Gain and Emerald Boutique: 1.5nF from gain wiper to ground, not a bright capacitor; 470k series grid stopper per [Stray Cat 2019 layout](https://ceriatone.com/wp-content/uploads/2019/10/Stray-Cat-15-Oct-2019.jpg). Preserve native 250k/470k and Emerald dual 500k/240k track networks, respectively.
+- Fix capacitor history in the existing fixed track-shunt solver branch. Emerald HG and power-edition policies unchanged.
+- Local 32-case Emerald integration passed at 48/96kHz across accuracy modes and both editions. Matched 27-case preamp sweep (80/1000/4000Hz, gain 3/7/10, normalized input peak .01, master 2.5) finite; Emerald HG fundamental and second harmonic exactly unchanged at printed precision. At gain 7 relative 4kHz/80Hz change is -1.47dB native, -7.87dB Emerald Boutique. These are driven fundamental measurements, not linear EQ transfer functions. Windows build/listening pending.
+
 ## 0.4.83 — Two shared-source production audition editions
 - Build the existing numbered UHG Reference and UHG Power as separately installable Windows VST3s from the same source and release commit. Reference retains 0.4.82 DSP; Power activates the transformer and physical supply trial in Light, Standard and Max. Economy remains identical.
 - Power includes tested Partridge-inspired Tight/AC50 Modern, revised 7k Mini, smoother AC30 core, and AC30 smoothing selector; component estimates remain provisional. Do not merge Power behaviour into Reference without listening approval. See [edition policy and parity audit](docs/power-editions-0483/README.md).
