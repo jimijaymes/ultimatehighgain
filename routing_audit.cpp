@@ -39,8 +39,42 @@ static void verifyIR(Processor& p,bool split,int l,int r){
  }
 }
 
+static void checkThreading(){
+ auto serial=std::make_unique<Processor>(),test=std::make_unique<Processor>();
+ juce::TemporaryFile a(".wav"),b(".wav");
+ impulse(a.getFile(),3,9);impulse(b.getFile(),15,22);
+ for(auto* p:{serial.get(),test.get()}){
+  p->loadIR(a.getFile());p->loadIR(b.getFile(),true);
+  set(*p,"CPU mode",2);set(*p,"Amp",6);set(*p,"Cabinet",1);
+  set(*p,"Processing mode",0);set(*p,"Anti-aliasing",1);set(*p,"OS filter",0);
+  p->prepareToPlay(48000,256);
+  require(p->getLatencySamples()==16,"latency before first block");
+ }
+ juce::MidiBuffer midi;
+ for(int k=0;k<36;++k){
+  const int sizes[]={17,64,127,256,1,128},n=sizes[k%6];
+  juce::AudioBuffer<float> left(2,n),right(2,n);
+  for(int ch=0;ch<2;++ch)for(int j=0;j<n;++j)left.setSample(ch,j,.04f*std::sin(float((j+251*k)*(ch?.11:.07))));
+  right.makeCopyOf(left);
+  int quality=(k/6)%3,filter=k/18;
+  for(auto* p:{serial.get(),test.get()}){
+   set(*p,"Amp routing",k%6==2||k%6==3?1:0);
+   set(*p,"Cab routing",k%6<4?1:0);
+   set(*p,"Anti-aliasing",float(quality));set(*p,"OS filter",float(filter));
+   p->setNonRealtime(k%2==1);
+  }
+  set(*test,"Processing mode",float(k%3==0?0:k%3==1?1:2));
+  serial->processBlock(left,midi);test->processBlock(right,midi);
+  const int latency=quality==0?0:quality==1?(filter?2:16):(filter?3:24);
+  require(test->getLatencySamples()==latency&&serial->getLatencySamples()==latency,"block delay");
+  for(int ch=0;ch<2;ch++)for(int i=0;i<n;i++)
+   require(std::abs(left.getSample(ch,i)-right.getSample(ch,i))<1e-6f,"threaded callback mismatch");
+ }
+ serial->releaseResources();test->releaseResources();
+}
 int main(){
  juce::ScopedJuceInitialiser_GUI init;
+ checkThreading();
  juce::MemoryBlock saved;
  {
   juce::TemporaryFile a(".wav"),b(".wav");

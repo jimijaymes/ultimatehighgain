@@ -62,8 +62,24 @@ struct Resampler {
   template<class F> void up(double x,F emit){if(shortTaps)shortFir.up(x,emit);else if(iir){emit(branch(x,false));emit(branch(x,true));}else fir.up(x,emit);}
   template<class F> void down(double x,double y,F emit){if(shortTaps)shortFir.down(x,y,emit);else if(iir)emit(.5*(branch(x,true)+branch(y,false)));else fir.down(x,y,emit);}
 };
-template<class E> struct Split {
-  E pre,power; std::thread worker; std::atomic<bool> quit{false}, pending{false}; std::atomic<int> ready{0}; const float* input=nullptr; int count=0, filter=0; std::vector<double> volts;
+// Production path. All nonlinear stages for one channel stay on one thread.
+template<class E> struct ChannelPath {
+ E pre,power;
+ Resampler up[3],mid[3],midSecond[3],out[3]; int pf,wf; double dc=0,alpha;
+
+ void prepare(double rate,int p,int w,bool iir,int shortTaps=0){pf=p;wf=w;alpha=1-exp(-2*pi*8/rate);dc=0;for(int j=0;j<3;++j){up[j]=Resampler{};mid[j]=Resampler{};midSecond[j]=Resampler{};out[j]=Resampler{};up[j].iir=mid[j].iir=midSecond[j].iir=out[j].iir=iir;for(auto* q:{&up[j],&mid[j],&midSecond[j],&out[j]}){q->shortTaps=shortTaps;if(shortTaps)q->shortFir.configure(shortTaps==49);}}pre.prepare(rate*pf);power.prepare(rate*wf);}
+   void first(double x,double* dst){realtimeOptTrial=15u;stageOptTrial=7u;double u[8]{x},v[8]{},tmp[8]{};for(int n=1,j=0;n<pf;n*=2,++j){int k=0;for(int i=0;i<n;++i)up[j].up(u[i],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+2*n,u);}const bool dual=pre.controls.preamp==PreampModel::BritishDiamond&&pre.controls.ac50.architecture>=3&&!pre.controls.vintage.enabled;for(int i=0;i<pf;++i){u[i]=pre.step(u[i],false,true);v[i]=dual?pre.ac50Preamp.strayNormal:0.;}for(int n=pf,j=0;n>wf;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)mid[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);k=0;for(int i=0;i<n;i+=2)midSecond[j].down(v[i],v[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,v);}std::copy(u,u+wf,dst);std::copy(v,v+wf,dst+8);}
+  double second(const double* src){realtimeOptTrial=15u;stageOptTrial=7u;double u[8]{},tmp[8]{};for(int i=0;i<wf;++i){power.ac50Preamp.strayNormal=src[8+i];u[i]=power.step(src[i],true);}for(int n=wf,j=0;n>1;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)out[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);}dc+=alpha*(u[0]-dc);return u[0]-dc;}
+
+};
+
+// Retain the historical pipeline solely for standalone comparison tools.
+template<class E> struct Split : ChannelPath<E> {
+ using ChannelPath<E>::pre;
+ using ChannelPath<E>::power;
+ using ChannelPath<E>::first;
+ using ChannelPath<E>::second;
+ std::thread worker; std::atomic<bool> quit{false}, pending{false}; std::atomic<int> ready{0}; const float* input=nullptr; int count=0, filter=0; std::vector<double> volts;
  ~Split(){stopBuffered();stop();}
  void stop(){if(worker.joinable()){quit.store(true,std::memory_order_release);worker.join();}quit.store(false,std::memory_order_relaxed);pending.store(false,std::memory_order_relaxed);}
  void start(int capacity){stop();volts.resize(size_t(capacity)*16);worker=std::thread([this]{for(;;){if(quit.load(std::memory_order_acquire))return;if(!pending.exchange(false,std::memory_order_acquire)){std::this_thread::sleep_for(std::chrono::microseconds(50));continue;}aaTrial=filter;for(int i=0;i<count;++i){first(input[i],&volts[size_t(i)*16]);ready.store(i+1,std::memory_order_release);}aaTrial=0;}});}
@@ -121,11 +137,6 @@ template<class E> struct Split {
  bool buffered(float* x,int n,int aa,int delay,const Control& c){
   return bufferedSamples(x,n,n,aa,delay,c);
  }
- Resampler up[3],mid[3],midSecond[3],out[3]; int pf,wf; double dc=0,alpha;
-  Split()=default;
- void prepare(double rate,int p,int w,bool iir,int shortTaps=0){pf=p;wf=w;alpha=1-exp(-2*pi*8/rate);dc=0;for(int j=0;j<3;++j){up[j]=Resampler{};mid[j]=Resampler{};midSecond[j]=Resampler{};out[j]=Resampler{};up[j].iir=mid[j].iir=midSecond[j].iir=out[j].iir=iir;for(auto* q:{&up[j],&mid[j],&midSecond[j],&out[j]}){q->shortTaps=shortTaps;if(shortTaps)q->shortFir.configure(shortTaps==49);}}pre.prepare(rate*pf);power.prepare(rate*wf);}
-   void first(double x,double* dst){realtimeOptTrial=15u;stageOptTrial=7u;double u[8]{x},v[8]{},tmp[8]{};for(int n=1,j=0;n<pf;n*=2,++j){int k=0;for(int i=0;i<n;++i)up[j].up(u[i],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+2*n,u);}const bool dual=pre.controls.preamp==PreampModel::BritishDiamond&&pre.controls.ac50.architecture>=3&&!pre.controls.vintage.enabled;for(int i=0;i<pf;++i){u[i]=pre.step(u[i],false,true);v[i]=dual?pre.ac50Preamp.strayNormal:0.;}for(int n=pf,j=0;n>wf;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)mid[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);k=0;for(int i=0;i<n;i+=2)midSecond[j].down(v[i],v[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,v);}std::copy(u,u+wf,dst);std::copy(v,v+wf,dst+8);}
-  double second(const double* src){realtimeOptTrial=15u;stageOptTrial=7u;double u[8]{},tmp[8]{};for(int i=0;i<wf;++i){power.ac50Preamp.strayNormal=src[8+i];u[i]=power.step(src[i],true);}for(int n=wf,j=0;n>1;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)out[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);}dc+=alpha*(u[0]-dc);return u[0]-dc;}
 
 };
 

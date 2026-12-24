@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.92 — channel-based multicore processing
+- Both editions keep each amp together. Serial is the default, Multicore offers the right channel to one persistent worker, and Offline MC only does so on non-realtime renders. Existing mode indices are preserved. No buffering delay is added to oversampling latency.
+- Mono uses one amp. On stereo buses the mono feed can drive two independent IRs. Separate IRs run per side before pan and level, linked stereo IRs stay together. No circuit or oversampling filter changes.
+
 ## 0.4.91 — power valve derivative reuse
 - Reference and Power share a guarded primary voltage predictor for detailed feedback replays. It uses the loaded grid derivatives of both valves. Existing outer feedback algorithm, tolerances, circuit parameters and scheduling remain unchanged.
 - The 288-case comparison against 0.4.90 retained 29 iteration-limit events and a worst relative RMS deviation of -133.0 dB. See the power-valve-solver-trials-0490 branch for measurements.
