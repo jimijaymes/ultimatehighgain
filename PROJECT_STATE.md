@@ -1,11 +1,13 @@
 # UHG project state — start here
 
-Snapshot: 2026-12-23. Current CMake version: 0.4.88. This is a navigation and development guide, not evidence that every experiment is approved.
+Snapshot: 2026-12-23. Current CMake version: 0.4.89. This is a navigation and development guide, not evidence that every experiment is approved.
 
 ## Production audition editions (0.4.83 onward)
 - Both VST3s are generated from the **same main source tree and release version**. Reference (P-code namespace) retains the accepted power modelling; Power (Q-code namespace) activates the alternate supply and transformer profile policy in PowerEdition.h. The only edition-specific changes must be the power audition implementation, identity, and smoothing selector.
 - All unrelated changes (preamp circuits, optimizations, UI, IR, routing) must be applied once to shared source and tested in both builds. Do not fork release branches or copy solvers between editions.
 - Keep the reference unchanged until listening approval of the alternative; both build artifacts are uploaded by the Windows build workflow. Economy stays on the accepted low-cost path. See docs/power-editions-0483/README.md.
+
+Uniform oversampling in 0.4.89: 1x/2x/4x, default 2x FIR, selectable HIIR-style allpass; both power editions share the same path. See docs/uniform-oversampling.md and uniform_production_test.cpp.
 
 ## First steps for every development task
 - Read this file and AGENTS.md first. Inspect only the relevant source symbols and current branch/commit.
