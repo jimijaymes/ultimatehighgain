@@ -12,7 +12,13 @@
 namespace uhg {
 inline double clamp(double x,double a,double b){return std::clamp(x,a,b);}
 // Interpolate feedback-divider magnitude uniformly in dB between the two damping endpoints.
-inline double ac50ModernFeedbackR(double damping){return 274700.*std::pow(51700./274700.,clamp(damping,0.,1.))-4700.;}
+inline double ac50ModernFeedbackR(double damping){
+ const double d=clamp(damping,0.,1.);
+ // Retain the original midpoint and upper half of the damping taper; extend loose end.
+ if(d>=.5)return 274700.*std::pow(51700./274700.,d)-4700.;
+ static const double mid=274700.*std::sqrt(51700./274700.);
+ return 474700.*std::pow(mid/474700.,2.*d)-4700.;
+}
 inline double lp(double x,double &z,double f,double dt){z+=(1-std::exp(-6.283185307*f*dt))*(x-z);return z;}
 // Reduced-order RC feedback divider, with series presence rheostat and capacitor.
 struct PresenceNetwork {
