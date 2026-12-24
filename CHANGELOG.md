@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.89 — uniform oversampling
+- Both separately installable UHG editions use full-amp 1x/2x/4x with selectable short FIR or HIIR-style allpass, default 2x FIR. No intermediate resampling or circuit value changes. Symmetric long FIR SSE2 enabled; short FIR scalar.
+- 840 direct DSP smoke configurations passed across amp families, rate, quality and both editions. Prior mixed-rate CPU/alias comparisons retained in docs. Windows VST3 and host PDC await CI/DAW verification.
+
 ## 0.4.88 — Emerald wider TMB
 - Both Emerald voices use 220pF treble capacitor and 50k linear mid pot. Retain 68k slope, 22nF capacitors and all other circuitry. At controls 5, matched clean and driven fundamental changes: +0.88dB/80Hz, +1.82dB/330Hz, +4.29dB/1kHz, +3.74dB/2kHz, +2.59dB/4kHz. Old reference is 0.4.87.
 - 32 UHG integration and TRIDENT DSP tests passed; CPU and Windows build/listening not reverified. Velociraptor unchanged.
