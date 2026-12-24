@@ -24,7 +24,12 @@ struct Half {
   Half(){double sum=0;for(int i=-64;i<=64;++i){double w=.42+.5*cos(pi*i/64)+.08*cos(2*pi*i/64);h[i+64]=(i?sin(pi*i/2)/(pi*i):.5)*w;sum+=h[i+64];}for(auto &v:h)v/=sum;}
   double oddSum() const {double y=0;if(stageOptTrial&4){const double* v=mirror+pos+129;
 #ifdef UHG_FIR_SSE2_ACTIVE
- __m128d sum=_mm_setzero_pd();for(int k=1;k<129;k+=4){sum=_mm_add_pd(sum,_mm_mul_pd(_mm_set_pd(h[k+2],h[k]),_mm_set_pd(v[-k-2],v[-k])));}double tmp[2];_mm_storeu_pd(tmp,sum);y=tmp[0]+tmp[1];
+ // Symmetric halfband taps: combine two mirrored pairs per SSE2 iteration.
+ __m128d sum=_mm_setzero_pd();for(int k=1;k<64;k+=4){
+  sum=_mm_add_pd(sum,_mm_mul_pd(_mm_set_pd(h[k+2],h[k]),_mm_set_pd(v[-k-2]+v[-(126-k)],v[-k]+v[-(128-k)])));
+ }double tmp[2];_mm_storeu_pd(tmp,sum);y=tmp[0]+tmp[1];
+#elif defined(UHG_FIR_SYMMETRIC_SCALAR)
+ for(int k=1;k<64;k+=2)y+=h[k]*(v[-k]+v[-(128-k)]);
 #else
  for(int k=1;k<129;k+=2)y+=h[k]*v[-k];
 #endif
@@ -45,11 +50,8 @@ struct ShortHalf {
  void next(){pos=(pos+1)&63;}
  double odd()const{const double* x=z+pos+64;double y=0.;
   
-#ifdef UHG_FIR_SSE2_ACTIVE
- __m128d v=_mm_setzero_pd();for(int k=1;k<n/2;k+=4){v=_mm_add_pd(v,_mm_mul_pd(_mm_set_pd(h[k+2],h[k]),_mm_set_pd(x[-k-2]+x[-(n-3-k)],x[-k]+x[-(n-1-k)])));}double out[2];_mm_storeu_pd(out,v);return out[0]+out[1];
-#else
+ // Short symmetric kernel won scalar in the isolated benchmark.
  for(int k=1;k<n/2;k+=2)y+=h[k]*(x[-k]+x[-(n-1-k)]);return y;
-#endif
  }
  template<class F>void up(double v,F emit){put(2*v);double a=.5*z[(pos-n/2)&63];next();put(0);double b=odd();next();emit(a);emit(b);}
  template<class F>void down(double a,double b,F emit){put(a);double y=odd()+.5*z[(pos-n/2)&63];next();put(b);next();emit(y);}
