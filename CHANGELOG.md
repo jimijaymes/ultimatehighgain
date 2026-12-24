@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.90 — wider Diamond Modern damping
+- Both power editions extend the loose end to 470k from 270k, maintaining the existing midpoint and 47k tight endpoint. The lower half of the dB-domain feedback taper is widened; controls and circuit values otherwise unchanged.
+
 ## 0.4.89 — uniform oversampling
 - Both separately installable UHG editions use full-amp 1x/2x/4x with selectable short FIR or HIIR-style allpass, default 2x FIR. No intermediate resampling or circuit value changes. Symmetric long FIR SSE2 enabled; short FIR scalar.
 - 840 direct DSP smoke configurations passed across amp families, rate, quality and both editions. Prior mixed-rate CPU/alias comparisons retained in docs. Windows VST3 and host PDC await CI/DAW verification.
