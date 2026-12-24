@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.91 — power valve derivative reuse
+- Reference and Power share a guarded primary voltage predictor for detailed feedback replays. It uses the loaded grid derivatives of both valves. Existing outer feedback algorithm, tolerances, circuit parameters and scheduling remain unchanged.
+- The 288-case comparison against 0.4.90 retained 29 iteration-limit events and a worst relative RMS deviation of -133.0 dB. See the power-valve-solver-trials-0490 branch for measurements.
+
 ## 0.4.90 — wider Diamond Modern damping
 - Both power editions extend the loose end to 470k from 270k, maintaining the existing midpoint and 47k tight endpoint. The lower half of the dB-domain feedback taper is widened; controls and circuit values otherwise unchanged.
 
