@@ -1,0 +1,86 @@
+--- a/Amp.h
++++ b/Amp.h
+@@ -48,7 +48,22 @@
+  double process(double tap,double dt,double rf,double rg,double rp,double c,double depth=0,double depthStrength=.75,double depthPot=0.,double depthC=4.7e-9,double seriesC=0.){
+   if(seriesC>0.){const double rs=rf+dt/seriesC, load=rp+dt/c;const double node=((tap-seriesCap)/rs+capacitor/load)/(1./rs+1./rg+1./load);seriesCap+=(tap-seriesCap-node)/rs*dt/seriesC;capacitor+=(node-capacitor)/load*dt/c;return node;}
+ 
++#ifdef UHG_CACHE_FEEDBACK_TRIAL
++  if(depthPot>0.){
++   struct Coeffs {double dt=-1,rf=0,rg=0,rp=0,c=0,rd=0,dc=0,gd=0,gc=0,gs=0,rs=0,load=0,den=0;};
++   static thread_local Coeffs k;
++   const double rd=depthPot*std::clamp(depth,0.,1.);
++   if(k.dt!=dt||k.rf!=rf||k.rg!=rg||k.rp!=rp||k.c!=c||k.rd!=rd||k.dc!=depthC){
++    k.dt=dt;k.rf=rf;k.rg=rg;k.rp=rp;k.c=c;k.rd=rd;k.dc=depthC;
++    const double gp=1./std::max(rd,1e-6);k.gd=depthC/dt;k.gc=c/dt;k.gs=gp+k.gd;k.rs=rf+1./k.gs;k.load=rp+1./k.gc;k.den=1./k.rs+1./rg+1./k.load;
++   }
++   const double source=tap-k.gd*depthCap/k.gs;
++   const double node=(source/k.rs+capacitor/k.load)/k.den;
++   depthCap=((source-node)/k.rs+k.gd*depthCap)/k.gs;capacitor+=(node-capacitor)/(k.load*k.gc);return node;
++  }
++#else
+   if(depthPot>0.){const double rd=depthPot*std::clamp(depth,0.,1.);const double gp=1./std::max(rd,1e-6),gd=depthC/dt, gc=c/dt;const double gs=gp+gd;const double rs=rf+1./gs;const double source=tap-gd*depthCap/gs;const double load=rp+1./gc;const double node=(source/rs+capacitor/load)/(1./rs+1./rg+1./load);depthCap=( (source-node)/rs+gd*depthCap)/gs;capacitor+=(node-capacitor)/(load*gc);return node;}
++#endif
+ 
+   depthLow+=(1-std::exp(-6.283185307*120.*dt))*(tap-depthLow);tap-=depthStrength*std::clamp(depth,0.,1.)*depthLow;
+   if(dt!=keyDt||rf!=keyRf||rg!=keyRg||rp!=keyRp||c!=keyC){keyDt=dt;keyRf=rf;keyRg=rg;keyRp=rp;keyC=c;rth=rf*rg/(rf+rg);a=dt/c;den=rth+rp+a;}
+@@ -153,12 +168,12 @@
+  void prepare(double rate){fs=rate;dt=1/(oversampling*fs);reset();}
+  // Numerical guesses only. The transformer seed persists across samples.
+  double previousPrimary=0.,previousFeedback=0.,feedbackSlope=-1.;
+- bool previousFeedbackValid=false;
++ bool previousFeedbackValid=false;double previousFeedbackDelta=0.;bool previousFeedbackDeltaValid=false;
+  SupplyNetwork<2> boutiquePiHT{};bool preparedBoutiqueSupply=false;SupplyTrialCoefficients trialSupplyCoeff{}; SupplyTrialState trialSupplyState{};
+  TransformerCoreSpec trialCore{};TransformerCompanion trialMag{};double trialPrimaryV=0.,ironCapV=0.;TransformerParasitics trialParasitics{};int preparedParasitics=0;
+  double preparedIronLeak=-1.;bool preparedIronResistive=false;int preparedSupplyTrial=-1;double preparedMains=0.,preparedFilter=0.;
+  struct ScreenSeeds { double a=-1.,b=-1.; };
+- void reset(){previousPrimary=previousFeedback=0.;trialSupplyState.reset();boutiquePiHT.reset();preparedBoutiqueSupply=false;preparedSupplyTrial=-1;preparedIronLeak=-1.;preparedIronResistive=false;trialPrimaryV=ironCapV=0.;preparedParasitics=0;feedbackSlope=-1.;previousFeedbackValid=false;auditInput={};auditOutput={};sagCurrentSum=sagScreenSum=0;sagCount=0;preamp={};vintagePreamp={};ac50Preamp={};emeraldPreamp={};paraReady=false;pi={};piSupplyNode=0.;rectoPiInputCap=rectoFilterA=rectoFilterB=0.;grid1={};grid2={};magI=0;presenceNet={};supply=circuit.B;screen=circuit.screen;fb=fbLow=flux=leak=capV=indI=coilI=bassZ=trebleZ=prev=gridBlock=peakPlate=0;active=controls.tube;outputDC=boutiqueCath2=cathodeV=cutState=modernState=0;ready=false;economyLow=economyHigh=economyCap=economyInd=economyCoil=lossI=economyLossI=0;}
++ void reset(){previousPrimary=previousFeedback=0.;previousFeedbackDelta=0.;previousFeedbackDeltaValid=false;trialSupplyState.reset();boutiquePiHT.reset();preparedBoutiqueSupply=false;preparedSupplyTrial=-1;preparedIronLeak=-1.;preparedIronResistive=false;trialPrimaryV=ironCapV=0.;preparedParasitics=0;feedbackSlope=-1.;previousFeedbackValid=false;auditInput={};auditOutput={};sagCurrentSum=sagScreenSum=0;sagCount=0;preamp={};vintagePreamp={};ac50Preamp={};emeraldPreamp={};paraReady=false;pi={};piSupplyNode=0.;rectoPiInputCap=rectoFilterA=rectoFilterB=0.;grid1={};grid2={};magI=0;presenceNet={};supply=circuit.B;screen=circuit.screen;fb=fbLow=flux=leak=capV=indI=coilI=bassZ=trebleZ=prev=gridBlock=peakPlate=0;active=controls.tube;outputDC=boutiqueCath2=cathodeV=cutState=modernState=0;ready=false;economyLow=economyHigh=economyCap=economyInd=economyCoil=lossI=economyLossI=0;}
+  // Provisional EL84 local rail conditioning; native EL84 hosts remain unchanged.
+  double el84PlateDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::BritishDiamond30&&m!=PowerModel::AmericanDiamondMini?std::max(0.,q.B-350.):0.;}
+  double el84ScreenDrop(PowerModel m,Tube t,const Circuit& q) const {return t==Tube::EL84&&m!=PowerModel::BritishDiamond30&&m!=PowerModel::AmericanDiamondMini?std::max(0.,q.screen-330.):0.;}
+@@ -400,11 +415,11 @@
+  const bool fastPair=useEconomyPair(t);
+  // Economy remains on its separately approved, cheaper feedback path.
+  const bool predictFeedback=controls.feedbackPredictor&&!controls.eco;
+- if(!predictFeedback){previousFeedbackValid=false;feedbackSlope=-1.;}
++ if(!predictFeedback){previousFeedbackValid=false;previousFeedbackDeltaValid=false;feedbackSlope=-1.;}
+  if(!fastPair&&controls.eco&&!controls.benchDirect&&!controls.inverterOnly)return economyClosedLoop(v,m,q,ps);
+  if(trialIronActive()){trialCore=transformerProfile(m);trialMag=transformerCompanion(trialCore,flux,dt,parasiticId?0.:100.);}
+  const bool closed=!controls.disableFeedback&&!controls.inverterOnly&&m!=PowerModel::AmericanDiamondModern&&!miniModern()&&m!=PowerModel::BritishDiamond30&&m!=PowerModel::Boutique&&!(m==PowerModel::BritishDiamond50&&!diamondModern());
+- if(!closed){previousFeedbackValid=false;feedbackSlope=-1.;const double y=detailedTrial(v,m,q,t,ps,cathodeBias,target,0.,t.coupledPowerLaw?&previousPrimary:nullptr);finishTrialPower(m,q,target);return y;}
++ if(!closed){previousFeedbackValid=false;previousFeedbackDeltaValid=false;feedbackSlope=-1.;const double y=detailedTrial(v,m,q,t,ps,cathodeBias,target,0.,t.coupledPowerLaw?&previousPrimary:nullptr);finishTrialPower(m,q,target);return y;}
+  // Preserve the stable same-sample feedback solver for all detailed modes.
+  // Same implicit bracketed feedback algorithm as Economy; replay physical state.
+  const auto oldPI=pi;const double oldFA=rectoFilterA,oldFB=rectoFilterB;const auto oldPresence=presenceNet;const auto oldGrid1=grid1,oldGrid2=grid2;
+@@ -419,12 +434,19 @@
+  // Predict only an initial root guess and first correction; never change the physical state,
+  // circuit, bracket, or accuracy acceptance criteria.
+  const double lastFeedback=fb;
+- if(predictFeedback&&previousFeedbackValid)
+-  estimate=std::clamp(fb+std::clamp(fb-previousFeedback,-64.,64.),lo,hi);
++ if(predictFeedback&&previousFeedbackValid){
++  const double delta=fb-previousFeedback;
++#ifdef UHG_QUADRATIC_FEEDBACK_TRIAL
++  const double curvature=previousFeedbackDeltaValid?std::clamp(delta-previousFeedbackDelta,-.5*std::abs(delta),.5*std::abs(delta)):0.;
++  estimate=std::clamp(fb+std::clamp(delta+curvature,-64.,64.),lo,hi);
++#else
++  estimate=std::clamp(fb+std::clamp(delta,-64.,64.),lo,hi);
++#endif
++ }
+  double powerPrevEstimate=0.,powerPrevF=0.;
+  double bestEstimate=estimate,bestResidual=std::numeric_limits<double>::infinity();
+  auto remember=[&](){
+-  if(predictFeedback){previousFeedback=lastFeedback;previousFeedbackValid=true;}
++  if(predictFeedback){previousFeedbackDeltaValid=previousFeedbackValid;previousFeedbackDelta=lastFeedback-previousFeedback;previousFeedback=lastFeedback;previousFeedbackValid=true;}
+  };
+  // Extra guarded iterations are reserved for rare difficult predicted roots.
+  // Regular samples still terminate at the original accuracy tolerance.
+@@ -456,7 +478,7 @@
+  // untested extrapolation. Evaluate once to commit the matching physical state.
+  if(predictFeedback)estimate=bestEstimate;
+  const auto fallback=trial(estimate);
+- previousFeedbackValid=false;feedbackSlope=-1.;
++ previousFeedbackValid=false;previousFeedbackDeltaValid=false;feedbackSlope=-1.;
+ #ifdef UHG_ISOLATION
+  auditFeedbackResidual=std::abs(fb-estimate);maxMiss=std::max(maxMiss,auditFeedbackResidual);
+ #endif
