@@ -28,3 +28,35 @@ Validation: Light American Diamond full-rate 2/4/8x at 44.1/48/96 kHz,
 allpass, FIR33 and FIR49 (27 configurations) passed finite/bounded signal
 checks. Processor syntax checked; full Windows VST3, full family/quality
 matrix, THD/aliasing, transients and callback deadline tests pending.
+
+
+## Follow-up SIMD trial
+Symmetric long FIR pair reduction plus SSE2 compared to scalar non-symmetric
+and symmetric scalar, with per-thread CPU timing:
+- long FIR: 88.2 ns (original scalar), 55.3 ns (symmetric scalar),
+  38.8 ns (symmetric SSE2).
+- 33/49 tap FIR remain scalar, since the previous short SIMD kernel was slower.
+- Maximum error relative to original 1.33e-15. Opt-in remains off by default.
+The SIMD-only audition also supports a separate improved-power build identity.
+
+`uniform_cpu_compare.cpp` benchmarks matched full amp short FIR mixed and
+uniform rate at 44.1/48/96 kHz. The optional argument enables the improved
+power edition (48 kHz only). Columns: sample rate, engine, model (0 Diamond,
+1 Velociraptor, 2 Emerald), preamp rate factor, power rate factor, FIR taps,
+ns/host sample (thread CPU median of three blocks), peak and RMS. Synthetic
+two-tone input, gain .75/master .5, one mono lane, no IR or GUI. Not a DAW
+meter or whole lineup test; CPU is hardware/settings dependent.
+
+The measured CSVs are `uniform_cpu_reference.csv` (72 cases) and
+`uniform_cpu_power.csv` (36 cases); both use matched short FIRs and one
+serial amp. No GPU or host processing included. Timing varies, so apparent
+cost savings in individual runs need repeat verification.
+
+`uniform_alias_compare.cpp` gives a separate coherent sine FFT proxy for the
+reference edition (Light, 48 kHz, 1700/5000 Hz, gain .75/master .5).
+`uniform_alias_reference.csv` records energy outside DC and integer harmonic
+bins relative to harmonic energy, last 4800 samples after 9600 settling.
+This includes nonharmonic dynamics, numerical noise and aliasing, and does not
+measure alias components coincident with in-band harmonics. It is not
+a pure alias measurement. Both tones show the greatest gain at 2x uniform;
+higher ratios yield more circuit-dependent benefit.
