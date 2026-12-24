@@ -34,7 +34,18 @@ class Processor final : public juce::AudioProcessor {
  float v(const char* id){const float raw=state.getRawParameterValue(id)->load();if(juce::StringRef(id)==juce::StringRef("British Gold Architecture")){constexpr int architectureRoutes[]={0,4,2,3,5,6,7};return (float)architectureRoutes[juce::jlimit(0,6,(int)raw)];}return raw;}
  bool isBusesLayoutSupported(const BusesLayout& l) const override {return l.getMainInputChannelSet()==l.getMainOutputChannelSet()&&(l.getMainOutputChannelSet()==juce::AudioChannelSet::mono()||l.getMainOutputChannelSet()==juce::AudioChannelSet::stereo());}
  void prepareToPlay(double sr,int n) override {hostRate=sr;bufferFrames=std::max(1,n);previousQuality=-1;for(auto& m:mixed){m.stopBuffered();m.reserveBuffered(std::max(n,1024));m.start(std::max(n,1024));m.startBuffered(std::max(n,1024));}for(auto& m:mixedLight){m.stopBuffered();m.reserveBuffered(std::max(n,1024));m.start(std::max(n,1024));m.startBuffered(std::max(n,1024));}for(auto& e:engines)e.prepare(sr);for(auto& e:lightEngines)e.prepare(sr);previousMode=-1; cab.prepare(sr,std::max(1,n),getTotalNumOutputChannels());cabPolisher.prepare(sr,n);}
- void releaseResources() override {for(auto& m:mixed){m.stopBuffered();m.stop();}for(auto& m:mixedLight){m.stopBuffered();m.stop();}} void processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer&) override {juce::ScopedNoDenormals no; if(b.getNumSamples()==0||b.getNumChannels()==0)return; offlineRendering=isNonRealtime(); b.applyGain(juce::Decibels::decibelsToGain(v("Input Trim"))); const int cpu=(int)v("CPU mode"); const int quality=juce::jlimit(0,4,(int)v("Anti-aliasing")); const int pf[]={1,2,4,8,8},wf[]={1,1,2,2,4}; const int processing=offlineRendering?2:(int)v("Processing mode"),signal=(int)v("Signal check");const bool buffered=processing==1&&(signal==0||signal==3);const int delay=quality<=1?8:16;if(previousQuality!=quality||previousMode!=cpu||previousProcessing!=processing||previousSignal!=signal){for(auto& m:mixed)if(!m.drained()){b.clear();return;}for(auto& m:mixedLight)if(!m.drained()){b.clear();return;}for(auto& m:mixed)m.beginEpoch();for(auto& m:mixedLight)m.beginEpoch();for(auto& m:mixed)m.prepare(hostRate,pf[quality],wf[quality],false);for(auto& m:mixedLight)m.prepare(hostRate,pf[quality],wf[quality],false);rightIdle=false;rightWarmup=0;previousQuality=quality; const int latency=(quality==0?0:quality==1?32:quality==2?64:quality==3?80:72);previousProcessing=processing;previousSignal=signal;setLatencySamples((signal==0||signal==3?latency:0)+(buffered?delay*bufferFrames:0));} if(previousMode!=cpu){for(auto& e:engines)e.reset();for(auto& e:lightEngines)e.reset();previousMode=cpu;}  
+ void releaseResources() override {for(auto& m:mixed){m.stopBuffered();m.stop();}for(auto& m:mixedLight){m.stopBuffered();m.stop();}} void processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer&) override {juce::ScopedNoDenormals no; if(b.getNumSamples()==0||b.getNumChannels()==0)return; offlineRendering=isNonRealtime(); b.applyGain(juce::Decibels::decibelsToGain(v("Input Trim"))); const int cpu=(int)v("CPU mode"); const int quality=juce::jlimit(0,4,(int)v("Anti-aliasing")); const int pf[]={1,2,4,8,8};
+#ifdef UHG_UNIFORM_OS
+ const int wf[]={1,2,4,8,8};
+ #ifdef UHG_UNIFORM_IIR
+ const bool osIIR=true;const int osTaps=0;const int osLatency[]={0,2,3,3,3};
+ #else
+ const bool osIIR=false;const int osTaps=quality==4?49:33;const int osLatency[]={0,16,24,28,42};
+ #endif
+#else
+ const int wf[]={1,1,2,2,4};const bool osIIR=false;const int osTaps=0;const int osLatency[]={0,32,64,80,72};
+#endif
+  const int processing=offlineRendering?2:(int)v("Processing mode"),signal=(int)v("Signal check");const bool buffered=processing==1&&(signal==0||signal==3);const int delay=quality<=1?8:16;if(previousQuality!=quality||previousMode!=cpu||previousProcessing!=processing||previousSignal!=signal){for(auto& m:mixed)if(!m.drained()){b.clear();return;}for(auto& m:mixedLight)if(!m.drained()){b.clear();return;}for(auto& m:mixed)m.beginEpoch();for(auto& m:mixedLight)m.beginEpoch();for(auto& m:mixed)m.prepare(hostRate,pf[quality],wf[quality],osIIR,osTaps);for(auto& m:mixedLight)m.prepare(hostRate,pf[quality],wf[quality],osIIR,osTaps);rightIdle=false;rightWarmup=0;previousQuality=quality; const int latency=osLatency[quality];previousProcessing=processing;previousSignal=signal;setLatencySamples((signal==0||signal==3?latency:0)+(buffered?delay*bufferFrames:0));} if(previousMode!=cpu){for(auto& e:engines)e.reset();for(auto& e:lightEngines)e.reset();previousMode=cpu;}  
  const bool stereoBus=b.getNumChannels()==2;
  const bool monoAmp=stereoBus&&v("Amp routing")>.5f;
  if(monoAmp){
@@ -44,7 +55,7 @@ class Processor final : public juce::AudioProcessor {
  }else if(stereoBus&&rightIdle&&mixed[1].drained()&&mixedLight[1].drained()){
   // Discard the old right tail only after its workers have finished.
   auto restart=[&](auto& engine,auto& split){
-   engine.reset();split.beginEpoch();split.prepare(hostRate,pf[quality],wf[quality],false);
+   engine.reset();split.beginEpoch();split.prepare(hostRate,pf[quality],wf[quality],osIIR,osTaps);
   };
   if(cpu==2)restart(lightEngines[1],mixedLight[1]);
   else restart(engines[1],mixed[1]);
