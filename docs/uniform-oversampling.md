@@ -60,3 +60,17 @@ This includes nonharmonic dynamics, numerical noise and aliasing, and does not
 measure alias components coincident with in-band harmonics. It is not
 a pure alias measurement. Both tones show the greatest gain at 2x uniform;
 higher ratios yield more circuit-dependent benefit.
+
+## Production 0.4.89
+
+Both independent UHG editions now use the shared full-rate path by default.
+The OS selector is 1x (bypass), 2x (default), 4x; selectable short FIR or
+the existing HIIR-style polyphase allpass. One interpolation before the
+full amplifier and one decimation afterwards. No intermediate conversion.
+Cabinet and existing diagnostic signal-check modes remain host rate.
+FIR converter delays 0/16/24 samples; IIR approximate 0/2/3 samples.
+Normal buffered processing retains its existing separately reported delay.
+Long FIR symmetric SSE2 is enabled on supported x86 builds, with scalar
+fallback; short filters remain scalar (faster in measured trials).
+The earlier numbered releases and benchmark CSVs retain the mixed-rate
+reference. No circuit/transformer/supply values or solver algorithms changed.
