@@ -1,0 +1,4 @@
+#!/bin/bash
+set -e
+g++ -std=c++17 -pthread -O3 -ffp-contract=off -I"$1" harness/bench.cpp -o "$1/run"
+"$1/run" "$1/out.bin" 1 > "$1/test.csv"
