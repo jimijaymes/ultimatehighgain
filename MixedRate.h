@@ -6,6 +6,10 @@
 #include <atomic>
 #include <array>
 #include <chrono>
+#if defined(UHG_SIMD_FIR) && (defined(__SSE2__) || defined(_M_X64) || defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+#include <emmintrin.h>
+#define UHG_FIR_SSE2_ACTIVE 1
+#endif
 namespace uhg::processing {
 constexpr double pi=3.141592653589793;
 struct FIR {
@@ -18,17 +22,43 @@ struct Half {
   bool mirrorValid=false;
   void put(double x){z[pos]=x;if(stageOptTrial&4){if(!mirrorValid){std::copy(z,z+129,mirror);std::copy(z,z+129,mirror+129);mirrorValid=true;}else mirror[pos]=mirror[pos+129]=x;}else mirrorValid=false;}
   Half(){double sum=0;for(int i=-64;i<=64;++i){double w=.42+.5*cos(pi*i/64)+.08*cos(2*pi*i/64);h[i+64]=(i?sin(pi*i/2)/(pi*i):.5)*w;sum+=h[i+64];}for(auto &v:h)v/=sum;}
-  double oddSum() const {double y=0;if(stageOptTrial&4){const double* v=mirror+pos+129;for(int k=1;k<129;k+=2)y+=h[k]*v[-k];}else if(realtimeOptTrial&8){int j=pos-1;if(j<0)j+=129;for(int k=1;k<129;k+=2){y+=h[k]*z[j];j-=2;if(j<0)j+=129;}}else for(int k=1;k<129;k+=2)y+=h[k]*z[(pos-k+129)%129];return y;}
+  double oddSum() const {double y=0;if(stageOptTrial&4){const double* v=mirror+pos+129;
+#ifdef UHG_FIR_SSE2_ACTIVE
+ __m128d sum=_mm_setzero_pd();for(int k=1;k<129;k+=4){sum=_mm_add_pd(sum,_mm_mul_pd(_mm_set_pd(h[k+2],h[k]),_mm_set_pd(v[-k-2],v[-k])));}double tmp[2];_mm_storeu_pd(tmp,sum);y=tmp[0]+tmp[1];
+#else
+ for(int k=1;k<129;k+=2)y+=h[k]*v[-k];
+#endif
+ }else if(realtimeOptTrial&8){int j=pos-1;if(j<0)j+=129;for(int k=1;k<129;k+=2){y+=h[k]*z[j];j-=2;if(j<0)j+=129;}}else for(int k=1;k<129;k+=2)y+=h[k]*z[(pos-k+129)%129];return y;}
   double push(double x,bool output){put(x);double y=0;if(output){y=oddSum();y+=h[64]*z[(pos-64+129)%129];}pos=(pos+1)%129;return y;}
   template<class F> void up(double x,F emit){put(2*x);double a=h[64]*z[(pos-64+129)%129];pos=(pos+1)%129;put(0.);double b=oddSum();pos=(pos+1)%129;emit(a);emit(b);}
   template<class F> void down(double a,double b,F emit){push(a,false);emit(push(b,true));}
 };
 struct AP {double x=0,y=0;double tick(double v,double a){double o=a*(v-y)+x;x=v;y=o;return o;}};
+struct ShortHalf {
+ double z[128]{};int pos=0,n=33;const double* h=nullptr;
+ static constexpr double a[]={
+0,-0.00017430009376125292,0,0.00097174897909694906,0,-0.0033418568830382443,0,0.0089010771338506062,0,-0.020271159189583426,0,0.042541610644675376,0,-0.091958183997022644,0,0.31333106340578265,0.5,0.31333106340578265,0,-0.091958183997022644,0,0.042541610644675376,0,-0.020271159189583426,0,0.0089010771338506062,0,-0.0033418568830382443,0,0.00097174897909694906,0,-0.00017430009376125292,0};
+ static constexpr double b[]={
+0,-6.8820480392711581e-05,0,0.00027262835514083207,0,-0.00076617923112913609,0,0.0017740980627137953,0,-0.0036153288014962978,0,0.0067246769788765863,0,-0.011707831460378489,0,0.019501985124118448,0,-0.031872972255309759,0,0.053198433463737815,0,-0.099503746245201183,0,0.31606305648932015,0.5,0.31606305648932015,0,-0.099503746245201183,0,0.053198433463737815,0,-0.031872972255309759,0,0.019501985124118448,0,-0.011707831460378489,0,0.0067246769788765863,0,-0.0036153288014962978,0,0.0017740980627137953,0,-0.00076617923112913609,0,0.00027262835514083207,0,-6.8820480392711581e-05,0};
+ void configure(bool strong){*this=ShortHalf{};n=strong?49:33;h=strong?b:a;}
+ void put(double x){z[pos]=z[pos+64]=x;}
+ void next(){pos=(pos+1)&63;}
+ double odd()const{const double* x=z+pos+64;double y=0.;
+  
+#ifdef UHG_FIR_SSE2_ACTIVE
+ __m128d v=_mm_setzero_pd();for(int k=1;k<n/2;k+=4){v=_mm_add_pd(v,_mm_mul_pd(_mm_set_pd(h[k+2],h[k]),_mm_set_pd(x[-k-2]+x[-(n-3-k)],x[-k]+x[-(n-1-k)])));}double out[2];_mm_storeu_pd(out,v);return out[0]+out[1];
+#else
+ for(int k=1;k<n/2;k+=2)y+=h[k]*(x[-k]+x[-(n-1-k)]);return y;
+#endif
+ }
+ template<class F>void up(double v,F emit){put(2*v);double a=.5*z[(pos-n/2)&63];next();put(0);double b=odd();next();emit(a);emit(b);}
+ template<class F>void down(double a,double b,F emit){put(a);double y=odd()+.5*z[(pos-n/2)&63];next();put(b);next();emit(y);}
+};
 struct Resampler {
-  Half fir; AP a[3],b[3]; bool iir=false;
+  Half fir; AP a[3],b[3]; bool iir=false; ShortHalf shortFir; int shortTaps=0;
   double branch(double x,bool odd){static constexpr double c[]={.036681502163648,.274631759379454,.561098969787919,.769741833862266,.892260818003879,.962094548378084};for(int k=0;k<3;++k)x=(odd?b[k]:a[k]).tick(x,c[2*k+odd]);return x;}
-  template<class F> void up(double x,F emit){if(iir){emit(branch(x,false));emit(branch(x,true));}else fir.up(x,emit);}
-  template<class F> void down(double x,double y,F emit){if(iir)emit(.5*(branch(x,true)+branch(y,false)));else fir.down(x,y,emit);}
+  template<class F> void up(double x,F emit){if(shortTaps)shortFir.up(x,emit);else if(iir){emit(branch(x,false));emit(branch(x,true));}else fir.up(x,emit);}
+  template<class F> void down(double x,double y,F emit){if(shortTaps)shortFir.down(x,y,emit);else if(iir)emit(.5*(branch(x,true)+branch(y,false)));else fir.down(x,y,emit);}
 };
 template<class E> struct Split {
   E pre,power; std::thread worker; std::atomic<bool> quit{false}, pending{false}; std::atomic<int> ready{0}; const float* input=nullptr; int count=0, filter=0; std::vector<double> volts;
@@ -91,7 +121,7 @@ template<class E> struct Split {
  }
  Resampler up[3],mid[3],midSecond[3],out[3]; int pf,wf; double dc=0,alpha;
   Split()=default;
- void prepare(double rate,int p,int w,bool iir){pf=p;wf=w;alpha=1-exp(-2*pi*8/rate);dc=0;for(int j=0;j<3;++j){up[j]=Resampler{};mid[j]=Resampler{};midSecond[j]=Resampler{};out[j]=Resampler{};up[j].iir=mid[j].iir=midSecond[j].iir=out[j].iir=iir;}pre.prepare(rate*pf);power.prepare(rate*wf);}
+ void prepare(double rate,int p,int w,bool iir,int shortTaps=0){pf=p;wf=w;alpha=1-exp(-2*pi*8/rate);dc=0;for(int j=0;j<3;++j){up[j]=Resampler{};mid[j]=Resampler{};midSecond[j]=Resampler{};out[j]=Resampler{};up[j].iir=mid[j].iir=midSecond[j].iir=out[j].iir=iir;for(auto* q:{&up[j],&mid[j],&midSecond[j],&out[j]}){q->shortTaps=shortTaps;if(shortTaps)q->shortFir.configure(shortTaps==49);}}pre.prepare(rate*pf);power.prepare(rate*wf);}
    void first(double x,double* dst){realtimeOptTrial=15u;stageOptTrial=7u;double u[8]{x},v[8]{},tmp[8]{};for(int n=1,j=0;n<pf;n*=2,++j){int k=0;for(int i=0;i<n;++i)up[j].up(u[i],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+2*n,u);}const bool dual=pre.controls.preamp==PreampModel::BritishDiamond&&pre.controls.ac50.architecture>=3&&!pre.controls.vintage.enabled;for(int i=0;i<pf;++i){u[i]=pre.step(u[i],false,true);v[i]=dual?pre.ac50Preamp.strayNormal:0.;}for(int n=pf,j=0;n>wf;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)mid[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);k=0;for(int i=0;i<n;i+=2)midSecond[j].down(v[i],v[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,v);}std::copy(u,u+wf,dst);std::copy(v,v+wf,dst+8);}
   double second(const double* src){realtimeOptTrial=15u;stageOptTrial=7u;double u[8]{},tmp[8]{};for(int i=0;i<wf;++i){power.ac50Preamp.strayNormal=src[8+i];u[i]=power.step(src[i],true);}for(int n=wf,j=0;n>1;n/=2,++j){int k=0;for(int i=0;i<n;i+=2)out[j].down(u[i],u[i+1],[&](double a){tmp[k++]=a;});std::copy(tmp,tmp+n/2,u);}dc+=alpha*(u[0]-dc);return u[0]-dc;}
 
