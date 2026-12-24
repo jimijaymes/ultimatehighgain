@@ -61,10 +61,10 @@ public:
   for(auto* s:{&left,&right})s->mono.prepare({sr,(juce::uint32)n,1});
   previous=0;
  }
- bool process(juce::AudioBuffer<float>& b,bool enabled,bool split,CabMixSettings mix={}){
+ int begin(bool enabled,bool split,bool stereo){
   accept(left);accept(right);
   // Until R is assigned, retain the original linked response.
-  const bool pair=split&&b.getNumChannels()==2&&right.loaded;
+  const bool pair=split&&stereo&&right.loaded;
   const int mode=!enabled?0:pair?2:left.loaded?1:0;
   if(mode!=previous){
    mixer.reset();
@@ -72,19 +72,31 @@ public:
    if(mode==2){left.mono.reset();right.mono.reset();}
    previous=mode;
   }
+  return mode;
+ }
+ // Each mono convolution owns its history. Only the host accepts changes and mixes.
+ void processSide(int ch,float* data,int frames){
+  auto& slot=ch?right:left;
+  if(!slot.loaded)return;
+  float* samples[]={data};
+  juce::dsp::AudioBlock<float> side(samples,1,(size_t)frames);
+  slot.mono.process(juce::dsp::ProcessContextReplacing<float>(side));
+ }
+ bool finish(juce::AudioBuffer<float>& b,int mode,CabMixSettings mix){
   if(!mode)return false;
-  juce::dsp::AudioBlock<float> block(b);
-  if(mode==1)linked.process(juce::dsp::ProcessContextReplacing<float>(block));
-  else for(int ch=0;ch<2;++ch){
-   auto& slot=ch?right:left;
-   if(!slot.loaded)continue;
-   auto side=block.getSingleChannelBlock((size_t)ch);
-   slot.mono.process(juce::dsp::ProcessContextReplacing<float>(side));
+  if(mode==1){
+   juce::dsp::AudioBlock<float> block(b);
+   linked.process(juce::dsp::ProcessContextReplacing<float>(block));
   }
   if(mode==2&&left.loaded)
    mixer.process(b.getWritePointer(0),b.getWritePointer(1),b.getNumSamples(),mix);
   else mixer.reset();
   return true;
+ }
+ bool process(juce::AudioBuffer<float>& b,bool enabled,bool split,CabMixSettings mix={}){
+  const int mode=begin(enabled,split,b.getNumChannels()==2);
+  if(mode==2)for(int ch=0;ch<2;ch++)processSide(ch,b.getWritePointer(ch),b.getNumSamples());
+  return finish(b,mode,mix);
  }
 };
 }
