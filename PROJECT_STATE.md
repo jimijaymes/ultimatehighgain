@@ -1,6 +1,6 @@
 # UHG project state — start here
 
-Snapshot: 2026-12-23. Current CMake version: 0.4.92. This is a navigation and development guide, not evidence that every experiment is approved.
+Snapshot: 2026-12-26. Current CMake version: 0.4.93. This is a navigation and development guide, not evidence that every experiment is approved.
 
 ## Production audition editions (0.4.83 onward)
 - Both VST3s are generated from the **same main source tree and release version**. Reference (P-code namespace) retains the accepted power modelling; Power (Q-code namespace) activates the alternate supply and transformer profile policy in PowerEdition.h. The only edition-specific changes must be the power audition implementation, identity, and smoothing selector.
@@ -8,6 +8,9 @@ Snapshot: 2026-12-23. Current CMake version: 0.4.92. This is a navigation and de
 - Keep the reference unchanged until listening approval of the alternative; both build artifacts are uploaded by the Windows build workflow. Economy stays on the accepted low-cost path. See docs/power-editions-0483/README.md.
 
 Uniform oversampling in 0.4.89: 1x/2x/4x, default 2x FIR, selectable HIIR-style allpass; both power editions share the same path. See docs/uniform-oversampling.md and uniform_production_test.cpp.
+
+## Precision Koren current lookup (0.4.93)
+Standard and Light use the shared exponent/mantissa Koren power term in full and preamp-only processing. Economy and Max retain their approved paths. No circuit values change. See docs/trials/2026-12-26-high-os/release/README.md and koren_precision_test.cpp.
 
 ## Production scheduling in 0.4.92
 ChannelPath in MixedRate.h keeps preamp and power processing together. ChannelWorker.h dispatches independent stereo channels or separate mono-fed IRs. The legacy Split pipeline is only for historical diagnostics. The Processing mode parameter keeps indices 0 Serial, 1 Multicore, 2 Offline MC. FIR/HIIR latency is independent of threading. Run channel_worker_test and both routing audits.
@@ -60,3 +63,4 @@ These are candidate entry points, not claims of comprehensive coverage. Check ea
 
 ## Economy optimisation coverage (0.4.77)
 Apply approved shared and Light CPU optimisations to Economy where applicable. Keep cheaper existing paths when they already save more CPU. Compare matched Economy waveforms, solver limits and timings before promotion. Include both two-tone and filtered white noise. Economy retains its reduced power stage. See docs/economy-0477.md.
+

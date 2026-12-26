@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.93 — shared precision Koren lookup
+- Standard and Light now use the same high-precision fractional-power lookup in both production editions; Economy and Max are unchanged. No circuit or stage-selection changes.
+- Native parity, convergence, DC/harmonic, overload and threading regressions passed; standalone median CPU savings vary by grid (Standard 4.6–11.5%, Light 4.7–8.1%). See docs/trials/2026-12-26-high-os/release/README.md. Windows/Cubase verification pending.
+
 ## 0.4.92 — channel-based multicore processing
 - Both editions keep each amp together. Serial is the default, Multicore offers the right channel to one persistent worker, and Offline MC only does so on non-realtime renders. Existing mode indices are preserved. No buffering delay is added to oversampling latency.
 - Mono uses one amp. On stereo buses the mono feed can drive two independent IRs. Separate IRs run per side before pan and level, linked stereo IRs stay together. No circuit or oversampling filter changes.

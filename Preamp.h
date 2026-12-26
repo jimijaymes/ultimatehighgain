@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <limits>
 #include <cstring>
 #include "Circuits.h"
 #include "SupplyNetwork.h"
@@ -235,16 +236,17 @@ struct KorenPower {
  KorenPower(){for(int j=0;j<=2048;j++)a[j]=std::pow(j/512.,.8);}
 };
 inline const KorenPower powers{};
-// High-accuracy exponent/mantissa table trial for Standard and Light.
+// High-accuracy exponent/mantissa table for Standard and Light.
 // Preserve Economy and Max paths.
-struct StandardKorenPowerTrial {
+struct PrecisionKorenPower {
  static constexpr unsigned N=2048;
  double mantissa[N+2]{},scale[512]{};
- StandardKorenPowerTrial(){
+ PrecisionKorenPower(){
   for(unsigned i=0;i<N+2;i++)mantissa[i]=std::pow(1.+(double(i)-1.)/N,.4);
   for(int i=0;i<512;i++)scale[i]=std::pow(2.,.4*(i-256));
  }
  template<bool current> double get(double x)const{
+  static_assert(sizeof(double)==sizeof(uint64_t)&&std::numeric_limits<double>::is_iec559,"IEEE-754 double required");
   uint64_t bits;std::memcpy(&bits,&x,sizeof bits);
   const int exp=int((bits>>52)&2047)-1023;
   if(!(x>0.)||exp< -256||exp>=256)return std::pow(x,current?1.4:.4);
@@ -255,11 +257,11 @@ struct StandardKorenPowerTrial {
   return current?x*v:v;
  }
 };
-inline const StandardKorenPowerTrial standardPowerTrial{};
+inline const PrecisionKorenPower precisionKorenPower{};
 inline thread_local bool quadraticKoren=false;
-inline thread_local bool highPrecisionLightTrial=false;
+inline thread_local bool precisionLightKorenPower=false;
 template<bool current> inline double korenPower(double x){
- if(quadraticKoren&&(!lightKorenPower||highPrecisionLightTrial))return standardPowerTrial.get<current>(x);
+ if(quadraticKoren&&(!lightKorenPower||precisionLightKorenPower))return precisionKorenPower.get<current>(x);
  if(!lightKorenPower||!(x>=1e-4&&x<16.))return std::pow(x,current?1.4:.4);
  double t=std::sqrt(x)*512.;int i=std::min(2047,int(t+.5));double f=t-i;
  auto& a=powers.a;
@@ -282,12 +284,12 @@ inline double korenSoftplus(double x,double& d){
 struct KorenScope {
  const bool previous=quadraticKoren;
  const bool previousPower=lightKorenPower;
- const bool previousHighPrecisionLight=highPrecisionLightTrial;
+ const bool previousHighPrecisionLight=precisionLightKorenPower;
  explicit KorenScope(bool enabled,bool light=false,bool highPrecisionLight=false){
    quadraticKoren=enabled;
-   lightKorenPower=enabled&&light;highPrecisionLightTrial=enabled&&highPrecisionLight;
+   lightKorenPower=enabled&&light;precisionLightKorenPower=enabled&&highPrecisionLight;
  }
- ~KorenScope(){quadraticKoren=previous;lightKorenPower=previousPower;highPrecisionLightTrial=previousHighPrecisionLight;}
+ ~KorenScope(){quadraticKoren=previous;lightKorenPower=previousPower;precisionLightKorenPower=previousHighPrecisionLight;}
 };
 inline double marshallKoren(double vp,double vg){
  if(vp<=0)return 0.;

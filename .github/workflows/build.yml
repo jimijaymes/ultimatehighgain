@@ -51,6 +51,6 @@ jobs:
           if-no-files-found: error
       - name: Test both editions and independent cabinet routing
         run: |
-          cmake --build build --config Release --target routing_audit routing_audit_power power_edition_test --parallel 4
+          cmake --build build --config Release --target routing_audit routing_audit_power power_edition_test koren_precision_test --parallel 4
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ctest --test-dir build -C Release -R "^(cabinet_routing|cabinet_routing_power|power_edition)$" --output-on-failure
+          ctest --test-dir build -C Release -R "^(cabinet_routing|cabinet_routing_power|power_edition|koren_precision)$" --output-on-failure
