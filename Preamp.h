@@ -235,8 +235,8 @@ struct KorenPower {
  KorenPower(){for(int j=0;j<=2048;j++)a[j]=std::pow(j/512.,.8);}
 };
 inline const KorenPower powers{};
-// Standard-only high-accuracy exponent/mantissa table trial.
-// No change to the Light approximation or the Max analytic path.
+// High-accuracy exponent/mantissa table trial for Standard and Light.
+// Preserve Economy and Max paths.
 struct StandardKorenPowerTrial {
  static constexpr unsigned N=2048;
  double mantissa[N+2]{},scale[512]{};
@@ -257,8 +257,9 @@ struct StandardKorenPowerTrial {
 };
 inline const StandardKorenPowerTrial standardPowerTrial{};
 inline thread_local bool quadraticKoren=false;
+inline thread_local bool highPrecisionLightTrial=false;
 template<bool current> inline double korenPower(double x){
- if(quadraticKoren&&!lightKorenPower)return standardPowerTrial.get<current>(x);
+ if(quadraticKoren&&(!lightKorenPower||highPrecisionLightTrial))return standardPowerTrial.get<current>(x);
  if(!lightKorenPower||!(x>=1e-4&&x<16.))return std::pow(x,current?1.4:.4);
  double t=std::sqrt(x)*512.;int i=std::min(2047,int(t+.5));double f=t-i;
  auto& a=powers.a;
@@ -281,11 +282,12 @@ inline double korenSoftplus(double x,double& d){
 struct KorenScope {
  const bool previous=quadraticKoren;
  const bool previousPower=lightKorenPower;
- explicit KorenScope(bool enabled,bool light=false){
+ const bool previousHighPrecisionLight=highPrecisionLightTrial;
+ explicit KorenScope(bool enabled,bool light=false,bool highPrecisionLight=false){
    quadraticKoren=enabled;
-   lightKorenPower=enabled&&light;
+   lightKorenPower=enabled&&light;highPrecisionLightTrial=enabled&&highPrecisionLight;
  }
- ~KorenScope(){quadraticKoren=previous;lightKorenPower=previousPower;}
+ ~KorenScope(){quadraticKoren=previous;lightKorenPower=previousPower;highPrecisionLightTrial=previousHighPrecisionLight;}
 };
 inline double marshallKoren(double vp,double vg){
  if(vp<=0)return 0.;
