@@ -1,6 +1,6 @@
 # UHG project state — start here
 
-Snapshot: 2026-12-26. Current CMake version: 0.4.93. This is a navigation and development guide, not evidence that every experiment is approved.
+Snapshot: 2026-12-26. Current CMake version: 0.4.94. This is a navigation and development guide, not evidence that every experiment is approved.
 
 ## Production audition editions (0.4.83 onward)
 - Both VST3s are generated from the **same main source tree and release version**. Reference (P-code namespace) retains the accepted power modelling; Power (Q-code namespace) activates the alternate supply and transformer profile policy in PowerEdition.h. The only edition-specific changes must be the power audition implementation, identity, and smoothing selector.
@@ -11,6 +11,9 @@ Uniform oversampling in 0.4.89: 1x/2x/4x, default 2x FIR, selectable HIIR-style 
 
 ## Precision Koren current lookup (0.4.93)
 Standard and Light use the shared exponent/mantissa Koren power term in full and preamp-only processing. Economy and Max retain their approved paths. No circuit values change. See docs/trials/2026-12-26-high-os/release/README.md and koren_precision_test.cpp.
+
+## Guarded simultaneous LTP solver (0.4.94)
+User approved on 2026-12-26. Standard and Light now use the simultaneous two-plate-current/shared-tail solver, with tighter residual guards and the original nested fallback. Economy and Max retain the approved nested solve; paraphase and cathodyne are unchanged. Both production editions share this implementation. No circuit or feedback tolerances changed. See docs/trials/2026-12-26-pi-joint/README.md for measured costs, residuals, remaining control-change convergence exceptions and reproduction; 840-config uniform and integrated smoke tests passed on the trial before promotion. Windows packaging/listening remain unverified at promotion.
 
 ## Production scheduling in 0.4.92
 ChannelPath in MixedRate.h keeps preamp and power processing together. ChannelWorker.h dispatches independent stereo channels or separate mono-fed IRs. The legacy Split pipeline is only for historical diagnostics. The Processing mode parameter keeps indices 0 Serial, 1 Multicore, 2 Offline MC. FIR/HIIR latency is independent of threading. Run channel_worker_test and both routing audits.

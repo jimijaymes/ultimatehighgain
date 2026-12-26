@@ -82,3 +82,15 @@ uses 4 Diamond Vintage, 5 White Modern, 6 British Diamond Modern,
 7 British Diamond with unlinked 30 W power amp, 8 American Tight.
 Quality: 0 Standard, 1 Economy, 2 Light, 3 Max. Power=0 Reference, 1 Power.
 Stimulus 0 sine, 1 two-tone, 2 filtered deterministic noise.
+
+## Promotion: 0.4.94
+
+User approved the tested Standard/Light solver on 2026-12-26. The trial's
+DSP changes are promoted unchanged to the shared Reference/Power production
+source. The additional uniform production regression completed all 840
+configurations (three host rates, both editions, all modes, seven model
+families, 1x/2x/4x FIR/IIR as applicable); integrated test.cpp smoke also
+completed successfully. See the promotion logs. The reported individual
+control-change outer-feedback limit exceptions remain; no physical
+accuracy extension, Max change or oversampling feature was included in
+this release. Windows VST3 packaging and DAW/listening remain to verify.
