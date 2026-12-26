@@ -1,0 +1,35 @@
+--- a/Circuits.h
++++ b/Circuits.h
+@@ -66,6 +66,7 @@
+  return (a*(gridSlope-1.01)-b)/(1+a*r/100.+b*r);
+  }
+  double feedbackCap=0; double gridReference=0;
++ double lastPlateCurrent1=0.,lastPlateCurrent2=0.;
+  double tailEstimate=0, cachedDt=0, alpha=0, cachedBias=0,cachedTail=0,gridFactor=0;
+  void process(double input,double feedback,double supply,double dt,double &o1,double &o2,PhaseInverterSpec spec={},bool eco=false,double secondInput=0.){
+  if(cachedDt!=dt){cachedDt=dt;alpha=1-std::exp(-6.283185307*2*dt);}if(cachedBias!=spec.biasR||cachedTail!=spec.tail){cachedBias=spec.biasR;cachedTail=spec.tail;gridFactor=1-spec.biasR/spec.tail;}
+@@ -75,11 +76,12 @@
+  double lo=std::min(0.,feedback),hi=supply;double i1=0,i2=0;
+  double cath=initialized?std::clamp(tailEstimate,lo,hi):supply*.03;
+  double prevCath=0.,prevF=0.;bool havePrev=false;
+- double seed1=0.,seed2=0.;
++ double seed1=lastPlateCurrent1,seed2=lastPlateCurrent2;
++ const bool reuseCurrentSeed=initialized&&!eco;
+  for(int k=0;k<(eco?14:20);++k){
+  double gridDC=initialized?gridReference:(cath-feedback)*gridFactor;
+- i1=current(input+gridDC,cath,supply,spec.plate1,k?&seed1:nullptr);
+- i2=current(gridFeedback+gridDC,cath,supply,spec.plate2,k?&seed2:nullptr);
++ i1=current(input+gridDC,cath,supply,spec.plate1,(k||reuseCurrentSeed)?&seed1:nullptr);
++ i2=current(gridFeedback+gridDC,cath,supply,spec.plate2,(k||reuseCurrentSeed)?&seed2:nullptr);
+  seed1=i1;seed2=i2;
+ 
+  double f=feedback+(i1+i2)*spec.tail-cath;
+@@ -94,7 +96,7 @@
+  if(std::isfinite(nr)&&nr>lo&&nr<hi)next=nr;
+  prevCath=cath;prevF=f;havePrev=true;cath=next;
+  }
+- tailEstimate=cath;
++ tailEstimate=cath;lastPlateCurrent1=i1;lastPlateCurrent2=i2;
+  if(!initialized) gridReference=(cath-feedback)*gridFactor;
+  else gridReference += dt/(0.022+dt)*((cath-feedback)*gridFactor-gridReference);
+  double p1=supply-i1*spec.plate1,p2=supply-i2*spec.plate2;if(!initialized){dc1=p1;dc2=p2;initialized=true;}dc1+=alpha*(p1-dc1);dc2+=alpha*(p2-dc2);o1=dc1-p1;o2=dc2-p2;
