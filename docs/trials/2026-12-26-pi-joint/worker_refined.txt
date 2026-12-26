@@ -1,0 +1,1 @@
+120 stereo configurations, variable blocks, exact parity; 12000 dispatches passed
