@@ -57,3 +57,23 @@ g++ -std=c++17 -O3 -pthread atrociraptor_frequency_trial.cpp -o /tmp/atro_freq
 | 10 | 68.2% | 62.3% | 58.6% |
 
 German clips earlier and has more H2 at gain 5 (33.2% of H1 vs 11.2% Normal and 21.1% Crunch), then becomes more H3-dominant at gain 8 and 10. Small-signal 80Hz/1kHz at gain 5: Normal -13.7dB, Crunch -6.9dB, German -22.2dB; 4kHz/1kHz: -8.7dB, -11.7dB, -3.4dB respectively. The German voice is substantially tighter/brighter in the preamp at this setting, not proven thicker or smoother across all regimes. At full gain/100mV, fundamental ratios change materially with frequency-dependent clipping. Future tests should include full power amp, reactive loads, oversampling, noise/transients and listening. No production files modified.
+
+## Revision 3 — fixed recovery divider switch
+Replace the recovery-pot control with `AtrociraptorRecovery::{Low,High}`, default Low. Physical resistance between input, junction, and ground:
+- Low: 955.5k upper, 322k lower (former 3/10).
+- High: 555.5k upper, 722k lower (former 7/10).
+- Retain the existing 180k feed and 6.5/10 saturation trim, which is separate from recovery. Each divider has 1.2775M total unloaded resistance; actual grid loading and coupling are solved as before. A physical two-pole implementation can switch an additional 400k between the upper and lower arms. Values are exact schematic targets, not standard resistor-series approximations.
+- The shared nodal solver evaluates the two fixed resistor arms using a constant 2-ohm computational track at .5, subtracting 1 ohm from each arm's fixed parameter so the effective resistances are exactly the intended values. There is no variable recovery position in the public trial controls or circuit. Changing `controls.recovery` updates the divider without resetting the circuit state. This is a trial DSP switch, not yet a production GUI control.
+
+### Validation
+```sh
+# From repository root, restore the original reference for the regression test:
+git show e8d0dff4432fd1cfcff2ac63d35c4d34f47faea7:AtrociraptorTrial.h > AtrociraptorTrialReference.h
+g++ -std=c++17 -O3 -pthread atro_recovery_regression.cpp -o /tmp/atro_recovery
+/tmp/atro_recovery
+# Current gain sweep supports only .3 (Low) and .7 (High):
+g++ -std=c++17 -O3 -pthread atro_trial.cpp -o /tmp/atro_trial
+/tmp/atro_trial .3
+/tmp/atro_trial .7
+```
+432 differential cases, 4,147,200 sample comparisons, all bit-identical (zero error) vs the old adjustable pot at corresponding positions, including live switching Low→High→Low. Three voicings, both Smooth and Bright states, gain 2/5/10, 100/300mV peak, 1kHz sine and deterministic low-pass-filtered noise, 48kHz, 400V preamp input supply. 144 subsequent gain/THD cases across both positions passed; Low reproduced all 72 revision-2 comparison metrics exactly. `atro_recovery_regression.csv` and `atro_recovery_sweep.csv` archive results. This does not establish real-time plugin UI switching, click-free behavior, oversampling performance, or measured hardware equivalence; the comparison verifies the fixed resistors reproduce the previous solver behavior.
