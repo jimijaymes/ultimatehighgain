@@ -15,7 +15,10 @@ struct AtrociraptorCircuit {
  AtrociraptorRecovery recoveryActive=AtrociraptorRecovery::Low;
  struct ResistorDivider { double upper,lower; };
  static constexpr ResistorDivider recoveryDivider(AtrociraptorRecovery mode){
-  return mode==AtrociraptorRecovery::High?ResistorDivider{555500.,722000.}:ResistorDivider{955500.,322000.};
+  // E12 parts: common 560k upper and 330k lower, with a 390k
+  // switched resistor in either arm (opposite DPDT bypasses).
+  constexpr double upper=560e3,lower=330e3,switched=390e3;
+  return mode==AtrociraptorRecovery::High?ResistorDivider{upper,lower+switched}:ResistorDivider{upper+switched,lower};
  }
  void setRecovery(AtrociraptorRecovery mode){
   auto r=recoveryDivider(mode);
