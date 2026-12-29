@@ -77,3 +77,13 @@ g++ -std=c++17 -O3 -pthread atro_trial.cpp -o /tmp/atro_trial
 /tmp/atro_trial .7
 ```
 432 differential cases, 4,147,200 sample comparisons, all bit-identical (zero error) vs the old adjustable pot at corresponding positions, including live switching Low→High→Low. Three voicings, both Smooth and Bright states, gain 2/5/10, 100/300mV peak, 1kHz sine and deterministic low-pass-filtered noise, 48kHz, 400V preamp input supply. 144 subsequent gain/THD cases across both positions passed; Low reproduced all 72 revision-2 comparison metrics exactly. `atro_recovery_regression.csv` and `atro_recovery_sweep.csv` archive results. This does not establish real-time plugin UI switching, click-free behavior, oversampling performance, or measured hardware equivalence; the comparison verifies the fixed resistors reproduce the previous solver behavior.
+
+## Revision 4 — practical standard resistor values
+Use common E12 values rather than the ideal mathematical equivalents:
+- Fixed upper 560k, fixed lower 330k, switched 390k. A DPDT arrangement can alternately bypass one of two 390k resistors in opposite arms.
+- Low: 950k upper (560k + 390k), 330k lower. High: 560k upper, 720k lower (330k + 390k).
+- Total unloaded divider resistance = 1.28M in both states, unchanged 180k series feed. Default remains Low; no additional user control.
+- All 144 gain-sweep cases passed. Versus rev3's ideal resistance values, largest observed RMS level change 0.162 dB; largest THD difference 0.764 percentage points. At gain 5/100mV/Smooth off, THD Low/High: Normal 25.15/39.17%, Crunch 35.30/44.32%, German 39.32/45.35%.
+- Current regression harness adapts the old rev2 reference's physical fixed end resistors to give the same E12 arms (Low 250k/30k, High 260k/20k). Prior ideal comparison data remains historical. New standard-value results are in `atro_recovery_standard_sweep.csv` and `atro_recovery_standard_regression.csv`. No change to other stages, solvers, or production plugin.
+
+All 432 standard-value differential cases passed: 4,147,200/4,147,200 samples bit-identical to the old nodal divider with the same actual resistor arms, including live switching, both Smooth and Bright states, all three modes, sine and filtered noise. This is solver equivalence, not bit identity to revision 3 ideal values.
