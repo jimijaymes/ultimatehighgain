@@ -52,13 +52,15 @@ struct AtrociraptorCircuit {
    // factory schematic. Preserve the Atrociraptor four-stage topology,
    // ganged pots, recovery divider, rail network, and tone-stack architecture.
    // Channel-4-style extra stage followed by the two warm stages.
-   first.rp=120e3;first.rk=2200.;first.ck=47e-6;
+   // Revision 5: finite input bypass, less extreme warm bias and
+   // local cathode degeneration at recovery preserve pick contrast.
+   first.rp=120e3;first.rk=2200.;first.ck=2.2e-6;
    boost.rp=120e3;boost.rk=3300.;boost.ck=1e-6;boost.cc=1e-9;
    boost.seriesR=220e3;boost.peakC=0.;boost.stopR=47e3;
-   warm.rp=120e3;warm.rk=680.;warm.ck=1e-6;warm.cc=2.2e-9;
+   warm.rp=120e3;warm.rk=1500.;warm.ck=1e-6;warm.cc=2.2e-9;
    warm.seriesR=470e3;warm.peakC=0.;warm.stopR=47e3;warm.gridC=0.;warm.rg=3.3e6;
    n[2].after=false;n[2].shunt=1./220e3;
-   recovery.rp=120e3;recovery.rk=680.;recovery.ck=2.2e-6;recovery.cc=4.7e-9;
+   recovery.rp=120e3;recovery.rk=680.;recovery.ck=0.;recovery.cc=4.7e-9;
    recovery.stopR=470e3;
   }
   if(c.smooth){
