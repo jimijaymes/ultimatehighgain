@@ -15,6 +15,14 @@
 #include <cstdint>
 #include <stdexcept>
 using namespace uhg;
+// Express the same standard-value fixed arms in the old variable-pot solver,
+// as an independent reference. Both arms sum to 1.28M in either position.
+void referenceResistors(ReferenceTrial& a,bool high){
+ a.controls.recoveryLevel=high?.7:.3;
+ auto& stage=a.circuit.p.stages[3];
+ stage.potTopFixed=high?260e3:250e3;
+ stage.potBottomFixed=high?20e3:30e3;
+}
 int main(){
  constexpr double dt=1./48000.;
  const double pi=acos(-1.);
@@ -23,14 +31,14 @@ int main(){
  for(double gain:{.2,.5,1.})for(double amp:{.1,.3})for(int stimulus=0;stimulus<2;++stimulus){
   AtrociraptorTrialControls c;c.voice=static_cast<AtrociraptorVoice>(voice);c.smooth=smooth;c.bright=bright;c.recovery=mode==1?AtrociraptorRecovery::High:AtrociraptorRecovery::Low;
   ReferenceControls r;r.voice=static_cast<ReferenceVoice>(voice);r.smooth=smooth;r.bright=bright;r.recoveryLevel=mode==1?.7:.3;
-  AtrociraptorTrial newA(c);ReferenceTrial refA(r);
+  AtrociraptorTrial newA(c);ReferenceTrial refA(r);referenceResistors(refA,mode==1);
   const int count=9600;
   double maxAbs=0.,errorEnergy=0.,signalEnergy=0.,noiseLP=0.;int exact=0;uint32_t rng=0x185f1473;
   for(int i=0;i<count;++i){
    if(mode==2&&(i==3200||i==6400)){
     bool high=i==3200;
     newA.controls.recovery=high?AtrociraptorRecovery::High:AtrociraptorRecovery::Low;
-    refA.controls.recoveryLevel=high?.7:.3;
+    referenceResistors(refA,high);
    }
    rng=1664525u*rng+1013904223u;
    double white=(double(rng)/4294967295.)*2.-1.;noiseLP+=.2*(white-noiseLP);
